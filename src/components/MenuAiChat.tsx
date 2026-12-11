@@ -95,8 +95,19 @@ export function MenuAiChat({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, sending]);
+    if (open && messages.length > 0) {
+      const timer = window.setTimeout(() => {
+        endRef.current?.scrollIntoView({ behavior: 'auto' });
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [open, messages.length]);
+
+  useEffect(() => {
+    if (open) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, sending, open]);
 
   // Auto-resize textarea and switch UI smoothly between single-line pill and multi-line composer
   useEffect(() => {
@@ -232,7 +243,7 @@ export function MenuAiChat({
       </div>
 
       {/* ChatMessages Area */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 min-h-[300px] max-h-[58vh] bg-white">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-4 min-h-[300px] max-h-[58vh] bg-white">
         {messages.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
@@ -278,7 +289,7 @@ export function MenuAiChat({
                 }`}
               >
                 <div
-                  className={`max-w-[85%] px-4 py-2.5 rounded-[18px] text-[14px] leading-[1.45] whitespace-pre-wrap ${
+                  className={`max-w-[85%] px-4 py-2.5 rounded-[18px] text-[14px] leading-[1.45] whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
                     msg.role === 'user'
                       ? 'bg-black text-white rounded-br-[6px]'
                       : 'bg-[#F2F2F7] text-black rounded-bl-[6px]'
