@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  animate,
   AnimatePresence,
   motion,
   useDragControls,
+  useMotionValue,
   type PanInfo,
 } from 'motion/react';
 
@@ -31,6 +33,7 @@ export function IosSheet({
 }: IosSheetProps) {
   const dragControls = useDragControls();
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const y = useMotionValue(0);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
   );
@@ -43,6 +46,12 @@ export function IosSheet({
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
   }, []);
+
+  useEffect(() => {
+    if (open) {
+      y.set(0);
+    }
+  }, [open, y]);
 
   // Lock background page scroll while any sheet/modal is open
   useEffect(() => {
@@ -64,20 +73,27 @@ export function IosSheet({
   }, [open, onClose]);
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (info.offset.y > 90 || info.velocity.y > 380) {
+    if (info.offset.y > 85 || info.velocity.y > 350) {
       onClose();
+    } else {
+      animate(y, 0, { type: 'spring', stiffness: 420, damping: 34 });
     }
   };
 
-  // Allow pulling down from anywhere on the sheet when inner scrollable area is at top (scrollTop === 0)
+  // Start drag from non-scrollable areas, or from scrollable areas only if they don't overflow
   const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isDesktop) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, input, textarea, select, a, [role="button"]')) {
       return;
     }
-    const scrollable = sheetRef.current?.querySelector('.overflow-y-auto') as HTMLElement | null;
-    if (!scrollable || scrollable.scrollTop <= 2) {
+    const scrollable = target?.closest('.overflow-y-auto') as HTMLElement | null;
+    if (!scrollable) {
+      dragControls.start(e);
+      return;
+    }
+    const hasOverflow = scrollable.scrollHeight > scrollable.clientHeight + 2;
+    if (!hasOverflow) {
       dragControls.start(e);
     }
   };
@@ -98,6 +114,7 @@ export function IosSheet({
         >
           <motion.div
             ref={sheetRef}
+            style={isDesktop ? undefined : { y }}
             initial={
               isDesktop
                 ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
@@ -122,7 +139,7 @@ export function IosSheet({
             dragControls={dragControls}
             dragListener={false}
             dragConstraints={{ top: 0 }}
-            dragElastic={{ top: 0.04, bottom: 0.6 }}
+            dragElastic={{ top: 0, bottom: 0.65 }}
             onDragEnd={handleDragEnd}
             onPointerDown={handleSheetPointerDown}
             onClick={(e) => e.stopPropagation()}
