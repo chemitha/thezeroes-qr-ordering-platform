@@ -1,0 +1,726 @@
+{
+  "restaurants": [
+    {
+      "id": "rest-ceylon-roast",
+      "slug": "ceylon-roast",
+      "name": "Ceylon Roast Café",
+      "nameSi": "සිලෝන් රෝස්ට් කැෆේ",
+      "tagline": "Colombo specialty coffee, hoppers & all-day Sri Lankan brunch",
+      "address": "42 Galle Road, Colombo 03",
+      "contactPhone": "+94 11 234 5678",
+      "contactEmail": "hello@ceylonroast.lk",
+      "openingHours": "07:00 AM – 10:30 PM",
+      "logoColor": "#2563EB",
+      "logoInitials": "CR",
+      "isOpen": true,
+      "isActive": true,
+      "trialStartsAt": "2026-12-07T17:45:18.643Z",
+      "trialEndsAt": "2026-12-21T17:45:18.643Z",
+      "planName": "Starter Trial (14 Days)",
+      "createdAt": "2026-12-07T17:45:18.643Z"
+    },
+    {
+      "id": "rest-kandy-spice",
+      "slug": "kandy-spice",
+      "name": "Kandy Spice Kitchen",
+      "nameSi": "මහනුවර ස්පයිස් කිචන්",
+      "tagline": "Heritage highland rice & curry, wood-fired roti & Ceylon tea",
+      "address": "118 Peradeniya Road, Kandy",
+      "contactPhone": "+94 81 223 9044",
+      "contactEmail": "orders@kandyspice.lk",
+      "openingHours": "08:00 AM – 10:00 PM",
+      "logoColor": "#0F172A",
+      "logoInitials": "KS",
+      "isOpen": true,
+      "isActive": true,
+      "trialStartsAt": "2026-12-03T17:45:18.643Z",
+      "trialEndsAt": "2026-12-17T17:45:18.643Z",
+      "planName": "Growth Café",
+      "createdAt": "2026-12-03T17:45:18.643Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-cr-coffee",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "Coffee & Tea",
+      "nameSi": "කෝපි සහ තේ",
+      "sortOrder": 1
+    },
+    {
+      "id": "cat-cr-brunch",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "Sri Lankan Brunch",
+      "nameSi": "උදෑසන ආහාර",
+      "sortOrder": 2
+    },
+    {
+      "id": "cat-cr-mains",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "Kottu & Mains",
+      "nameSi": "කොත්තු සහ ප්‍රධාන ආහාර",
+      "sortOrder": 3
+    },
+    {
+      "id": "cat-cr-sweet",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "Coolers & Desserts",
+      "nameSi": "සිසිල් බීම සහ අතුරුපස",
+      "sortOrder": 4
+    },
+    {
+      "id": "cat-ks-rice",
+      "restaurantId": "rest-kandy-spice",
+      "name": "Highland Plates",
+      "nameSi": "උඩරට බත් සහ ව්‍යංජන",
+      "sortOrder": 1
+    },
+    {
+      "id": "cat-ks-tea",
+      "restaurantId": "rest-kandy-spice",
+      "name": "Tea & Refreshments",
+      "nameSi": "තේ සහ බීම",
+      "sortOrder": 2
+    }
+  ],
+  "menuItems": [
+    {
+      "id": "item-iced-cinnamon-latte",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-coffee",
+      "name": "Iced Ceylon Cinnamon Latte",
+      "nameSi": "අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ",
+      "description": "Double-shot highland espresso layered over chilled milk with pure Alba cinnamon.",
+      "descriptionSi": "පිරිසිදු සිලෝන් කුරුඳු සුවඳ සමඟ ද්විත්ව එස්ප්‍රෙසෝ සහ සිසිල් කිරි.",
+      "price": 980,
+      "imageUrl": "/src/assets/images/dish_ceylon_iced_latte_1796923876536.jpg",
+      "soldOut": false,
+      "prepMinutes": 5,
+      "optionGroups": [
+        {
+          "id": "og-size",
+          "name": "Cup Size",
+          "nameSi": "ප්‍රමාණය",
+          "required": true,
+          "choices": [
+            {
+              "id": "ch-reg",
+              "label": "Regular",
+              "labelSi": "සාමාන්‍ය",
+              "priceDelta": 0
+            },
+            {
+              "id": "ch-large",
+              "label": "Large",
+              "labelSi": "විශාල",
+              "priceDelta": 240
+            }
+          ]
+        },
+        {
+          "id": "og-milk",
+          "name": "Milk Choice",
+          "nameSi": "කිරි වර්ගය",
+          "required": false,
+          "choices": [
+            {
+              "id": "ch-fresh",
+              "label": "Fresh Dairy",
+              "labelSi": "නැවුම් කිරි",
+              "priceDelta": 0
+            },
+            {
+              "id": "ch-oat",
+              "label": "Oat Milk",
+              "labelSi": "ඕට් කිරි",
+              "priceDelta": 220
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "item-ceylon-ginger-tea",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-coffee",
+      "name": "Spiced Ginger Plain Tea",
+      "nameSi": "ඉඟුරු කහට තේ",
+      "description": "Nuwara Eliya single-estate BOP brewed with crushed fresh ginger and kithul jaggery.",
+      "descriptionSi": "නුවරඑළිය තේ සමඟ තැලූ නැවුම් ඉඟුරු සහ කිතුල් හකුරු.",
+      "price": 420,
+      "visualKey": "ceylon_tea",
+      "soldOut": true,
+      "prepMinutes": 4,
+      "optionGroups": [
+        {
+          "id": "og-sweet",
+          "name": "Sweetness",
+          "nameSi": "පැණි රස",
+          "required": true,
+          "choices": [
+            {
+              "id": "ch-jaggery",
+              "label": "Kithul Jaggery",
+              "labelSi": "කිතුල් හකුරු සමඟ",
+              "priceDelta": 0
+            },
+            {
+              "id": "ch-nosugar",
+              "label": "Unsweetened",
+              "labelSi": "සීනි රහිත",
+              "priceDelta": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "item-egg-hopper",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-brunch",
+      "name": "Crispy Egg Hopper & Seeni Sambol",
+      "nameSi": "බිත්තර ආප්ප සහ සීනි සම්බෝල",
+      "description": "Lacy fermented coconut-milk hopper baked to order with soft yolk and spiced caramelized onion sambol.",
+      "descriptionSi": "පොල් කිරි මිශ්‍ර කර සෑදූ බිත්තර ආප්පය සහ රසවත් සීනි සම්බෝල.",
+      "price": 680,
+      "imageUrl": "/src/assets/images/dish_hoppers_egg_1796924108253.jpg",
+      "soldOut": false,
+      "prepMinutes": 8,
+      "optionGroups": [
+        {
+          "id": "og-hopper-addon",
+          "name": "Extra Hoppers",
+          "nameSi": "අමතර ආප්ප",
+          "required": false,
+          "choices": [
+            {
+              "id": "ch-plain1",
+              "label": "+1 Plain Hopper",
+              "labelSi": "+1 සාමාන්‍ය ආප්ප",
+              "priceDelta": 180
+            },
+            {
+              "id": "ch-milk1",
+              "label": "+1 Milk Hopper",
+              "labelSi": "+1 කිරි ආප්ප",
+              "priceDelta": 240
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "item-pol-roti-platter",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-brunch",
+      "name": "Pol Roti & Lunu Miris Brunch",
+      "nameSi": "පොල් රොටී සහ ලුණු මිරිස්",
+      "description": "Three warm grated-coconut flatbreads with fiery red chili sambol and a sunny-side egg.",
+      "descriptionSi": "උණුසුම් පොල් රොටී 3ක්, ලුණු මිරිස් සහ බැදපු බිත්තරයක්.",
+      "price": 920,
+      "imageUrl": "/src/assets/images/dish_pol_roti_brunch_1796924156435.jpg",
+      "soldOut": false,
+      "prepMinutes": 10,
+      "optionGroups": [
+        {
+          "id": "og-spice-roti",
+          "name": "Sambol Heat",
+          "nameSi": "සැර ප්‍රමාණය",
+          "required": true,
+          "choices": [
+            {
+              "id": "ch-mild",
+              "label": "Mild",
+              "labelSi": "සැර අඩු",
+              "priceDelta": 0
+            },
+            {
+              "id": "ch-colombo",
+              "label": "Colombo Hot",
+              "labelSi": "සැර වැඩි",
+              "priceDelta": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "item-chicken-kottu",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-mains",
+      "name": "Roast Chicken Kottu Roti",
+      "nameSi": "චිකන් කොත්තු රොටී",
+      "description": "Hand-chopped godamba roti wok-tossed with spiced roast chicken, leeks, curry leaves and gravy.",
+      "descriptionSi": "රෝස්ට් කළ කුකුල් මස්, කරපිංචා සහ හොදි සමඟ රසවත් කොත්තු රොටී.",
+      "price": 1650,
+      "imageUrl": "/src/assets/images/dish_kottu_roti_1796923873998.jpg",
+      "soldOut": false,
+      "prepMinutes": 14,
+      "optionGroups": [
+        {
+          "id": "og-kottu-style",
+          "name": "Finish",
+          "nameSi": "විශේෂ එකතු කිරීම්",
+          "required": false,
+          "choices": [
+            {
+              "id": "ch-cheese",
+              "label": "Add Melted Cheese",
+              "labelSi": "චීස් එකතු කරන්න",
+              "priceDelta": 380
+            },
+            {
+              "id": "ch-extra-gravy",
+              "label": "Extra Chicken Gravy",
+              "labelSi": "අමතර මස් හොදි",
+              "priceDelta": 150
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "item-string-hopper-curry",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-mains",
+      "name": "Red Rice String Hoppers & Kiri Hodi",
+      "nameSi": "රතු ඉඳිආප්ප සහ කිරි හොදි",
+      "description": "Steamed red-rice string hoppers paired with creamy coconut kiri hodi and pol sambol.",
+      "descriptionSi": "රතු කැකුළු ඉඳිආප්ප 10ක්, කිරි හොදි සහ පොල් සම්බෝල.",
+      "price": 890,
+      "visualKey": "string_hoppers",
+      "soldOut": false,
+      "prepMinutes": 9,
+      "optionGroups": []
+    },
+    {
+      "id": "item-passion-cooler",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-sweet",
+      "name": "Passionfruit & Mint Cooler",
+      "nameSi": "වැල් දොඩම් සහ මින්චි සිසිල් බීම",
+      "description": "Fresh local passionfruit pulp shaken with lime juice, garden mint and sparkling soda.",
+      "descriptionSi": "නැවුම් වැල් දොඩම්, දෙහි සහ මින්චි කොළ මිශ්‍ර සිසිල් පානය.",
+      "price": 750,
+      "imageUrl": "/src/assets/images/dish_passion_mojito_1796923882628.jpg",
+      "soldOut": false,
+      "prepMinutes": 4,
+      "optionGroups": []
+    },
+    {
+      "id": "item-wattalapam",
+      "restaurantId": "rest-ceylon-roast",
+      "categoryId": "cat-cr-sweet",
+      "name": "Cardamom Kithul Wattalapam",
+      "nameSi": "කිතුල් හකුරු වටලප්පන්",
+      "description": "Silky steamed coconut custard sweetened with pure kithul jaggery and topped with roasted cashews.",
+      "descriptionSi": "කිතුල් හකුරු, කරදමුංගු සහ බැදපු කජු සහිත සාම්ප්‍රදායික වටලප්පන්.",
+      "price": 690,
+      "imageUrl": "/src/assets/images/dish_wattalapam_cake_1796923887130.jpg",
+      "soldOut": false,
+      "prepMinutes": 3,
+      "optionGroups": []
+    },
+    {
+      "id": "item-ks-kottu",
+      "restaurantId": "rest-kandy-spice",
+      "categoryId": "cat-ks-rice",
+      "name": "Highland Clay-Pot Chicken Kottu",
+      "nameSi": "උඩරට කුකුල් මස් කොත්තු",
+      "description": "Slow-braised pepper chicken tossed with flaky godamba roti and aromatic curry leaves.",
+      "descriptionSi": "ගම්මිරිස් සහ කරපිංචා සුවඳින් යුත් උඩරට කුකුල් මස් කොත්තු.",
+      "price": 1580,
+      "imageUrl": "/src/assets/images/dish_kottu_roti_1796923873998.jpg",
+      "soldOut": false,
+      "prepMinutes": 15,
+      "optionGroups": []
+    },
+    {
+      "id": "item-ks-latte",
+      "restaurantId": "rest-kandy-spice",
+      "categoryId": "cat-ks-tea",
+      "name": "Kandy Cinnamon Iced Coffee",
+      "nameSi": "මහනුවර කුරුඳු අයිස් කෝපි",
+      "description": "Single-origin Kandy arabica chilled with cinnamon syrup and condensed milk.",
+      "descriptionSi": "මහනුවර කෝපි සහ කුරුඳු රසැති සිසිල් කෝපි පානය.",
+      "price": 890,
+      "imageUrl": "/src/assets/images/dish_ceylon_iced_latte_1796923876536.jpg",
+      "soldOut": false,
+      "prepMinutes": 5,
+      "optionGroups": []
+    }
+  ],
+  "tables": [
+    {
+      "id": "tbl-cr-1",
+      "restaurantId": "rest-ceylon-roast",
+      "number": "T01",
+      "label": "Window 01",
+      "seats": 2,
+      "qrCodeToken": "cr-t01",
+      "active": true
+    },
+    {
+      "id": "tbl-cr-2",
+      "restaurantId": "rest-ceylon-roast",
+      "number": "T02",
+      "label": "Veranda 02",
+      "seats": 4,
+      "qrCodeToken": "cr-t02",
+      "active": true
+    },
+    {
+      "id": "tbl-cr-3",
+      "restaurantId": "rest-ceylon-roast",
+      "number": "T03",
+      "label": "Courtyard 03",
+      "seats": 4,
+      "qrCodeToken": "cr-t03",
+      "active": true
+    },
+    {
+      "id": "tbl-cr-4",
+      "restaurantId": "rest-ceylon-roast",
+      "number": "T04",
+      "label": "Corner Booth 04",
+      "seats": 2,
+      "qrCodeToken": "cr-t04",
+      "active": true
+    },
+    {
+      "id": "tbl-cr-5",
+      "restaurantId": "rest-ceylon-roast",
+      "number": "T05",
+      "label": "Lounge 05",
+      "seats": 6,
+      "qrCodeToken": "cr-t05",
+      "active": true
+    },
+    {
+      "id": "tbl-cr-6",
+      "restaurantId": "rest-ceylon-roast",
+      "number": "T06",
+      "label": "Patio 06",
+      "seats": 4,
+      "qrCodeToken": "cr-t06",
+      "active": true
+    },
+    {
+      "id": "tbl-ks-1",
+      "restaurantId": "rest-kandy-spice",
+      "number": "T01",
+      "label": "Terrace 01",
+      "seats": 4,
+      "qrCodeToken": "ks-t01",
+      "active": true
+    },
+    {
+      "id": "tbl-ks-2",
+      "restaurantId": "rest-kandy-spice",
+      "number": "T02",
+      "label": "Hall 02",
+      "seats": 2,
+      "qrCodeToken": "ks-t02",
+      "active": true
+    },
+    {
+      "id": "tbl-ks-3",
+      "restaurantId": "rest-kandy-spice",
+      "number": "T03",
+      "label": "Garden 03",
+      "seats": 6,
+      "qrCodeToken": "ks-t03",
+      "active": true
+    }
+  ],
+  "orders": [
+    {
+      "id": "ord-269e5c1c70d9",
+      "orderNumber": "ORD-104",
+      "restaurantId": "rest-ceylon-roast",
+      "restaurantSlug": "ceylon-roast",
+      "tableId": "tbl-cr-4",
+      "tableNumber": "T04",
+      "status": "served",
+      "items": [
+        {
+          "id": "oi-d0d00d0e",
+          "menuItemId": "item-iced-cinnamon-latte",
+          "name": "Iced Ceylon Cinnamon Latte",
+          "nameSi": "අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ",
+          "unitPrice": 1440,
+          "quantity": 1,
+          "selectedOptions": [
+            {
+              "groupId": "og-size",
+              "groupName": "Cup Size",
+              "choiceId": "ch-large",
+              "choiceLabel": "Large",
+              "priceDelta": 240
+            },
+            {
+              "groupId": "og-milk",
+              "groupName": "Milk Choice",
+              "choiceId": "ch-oat",
+              "choiceLabel": "Oat Milk",
+              "priceDelta": 220
+            }
+          ],
+          "notes": "Less sugar, extra cinnamon",
+          "lineTotal": 1440
+        }
+      ],
+      "customerNotes": "Table by window",
+      "subtotal": 1440,
+      "idempotencyKey": "dabefb07-8439-407e-bff9-f2ad73cdf292",
+      "createdAt": "2026-12-10T17:47:36.715Z",
+      "updatedAt": "2026-12-10T17:49:42.674Z"
+    },
+    {
+      "id": "ord-seed-101",
+      "orderNumber": "ORD-101",
+      "restaurantId": "rest-ceylon-roast",
+      "restaurantSlug": "ceylon-roast",
+      "tableId": "tbl-cr-2",
+      "tableNumber": "T02",
+      "status": "preparing",
+      "items": [
+        {
+          "id": "oi-1",
+          "menuItemId": "item-chicken-kottu",
+          "name": "Roast Chicken Kottu Roti",
+          "nameSi": "චිකන් කොත්තු රොටී",
+          "unitPrice": 2030,
+          "quantity": 1,
+          "selectedOptions": [
+            {
+              "groupId": "og-kottu-style",
+              "groupName": "Finish",
+              "choiceId": "ch-cheese",
+              "choiceLabel": "Add Melted Cheese",
+              "priceDelta": 380
+            }
+          ],
+          "notes": "Extra curry leaves, less chili",
+          "lineTotal": 2030
+        },
+        {
+          "id": "oi-2",
+          "menuItemId": "item-passion-cooler",
+          "name": "Passionfruit & Mint Cooler",
+          "nameSi": "වැල් දොඩම් සහ මින්චි සිසිල් බීම",
+          "unitPrice": 750,
+          "quantity": 2,
+          "selectedOptions": [],
+          "notes": "",
+          "lineTotal": 1500
+        }
+      ],
+      "customerNotes": "Serve coolers together with kottu please.",
+      "subtotal": 3530,
+      "idempotencyKey": "seed-101",
+      "createdAt": "2026-12-10T17:36:18.643Z",
+      "updatedAt": "2026-12-10T17:39:18.643Z"
+    },
+    {
+      "id": "ord-seed-102",
+      "orderNumber": "ORD-102",
+      "restaurantId": "rest-ceylon-roast",
+      "restaurantSlug": "ceylon-roast",
+      "tableId": "tbl-cr-5",
+      "tableNumber": "T05",
+      "status": "ready",
+      "items": [
+        {
+          "id": "oi-3",
+          "menuItemId": "item-iced-cinnamon-latte",
+          "name": "Iced Ceylon Cinnamon Latte",
+          "nameSi": "අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ",
+          "unitPrice": 1220,
+          "quantity": 2,
+          "selectedOptions": [
+            {
+              "groupId": "og-size",
+              "groupName": "Cup Size",
+              "choiceId": "ch-large",
+              "choiceLabel": "Large",
+              "priceDelta": 240
+            }
+          ],
+          "notes": "Light ice",
+          "lineTotal": 2440
+        }
+      ],
+      "customerNotes": "",
+      "subtotal": 2440,
+      "idempotencyKey": "seed-102",
+      "createdAt": "2026-12-10T17:31:18.643Z",
+      "updatedAt": "2026-12-10T17:43:18.643Z"
+    },
+    {
+      "id": "ord-seed-103",
+      "orderNumber": "ORD-103",
+      "restaurantId": "rest-ceylon-roast",
+      "restaurantSlug": "ceylon-roast",
+      "tableId": "tbl-cr-1",
+      "tableNumber": "T01",
+      "status": "received",
+      "items": [
+        {
+          "id": "oi-4",
+          "menuItemId": "item-egg-hopper",
+          "name": "Crispy Egg Hopper & Seeni Sambol",
+          "nameSi": "බිත්තර ආප්ප සහ සීනි සම්බෝල",
+          "unitPrice": 860,
+          "quantity": 2,
+          "selectedOptions": [
+            {
+              "groupId": "og-hopper-addon",
+              "groupName": "Extra Hoppers",
+              "choiceId": "ch-plain1",
+              "choiceLabel": "+1 Plain Hopper",
+              "priceDelta": 180
+            }
+          ],
+          "notes": "Runny yolk please",
+          "lineTotal": 1720
+        }
+      ],
+      "customerNotes": "Table near the window.",
+      "subtotal": 1720,
+      "idempotencyKey": "seed-103",
+      "createdAt": "2026-12-10T17:43:18.643Z",
+      "updatedAt": "2026-12-10T17:43:18.643Z"
+    },
+    {
+      "id": "ord-seed-100",
+      "orderNumber": "ORD-100",
+      "restaurantId": "rest-ceylon-roast",
+      "restaurantSlug": "ceylon-roast",
+      "tableId": "tbl-cr-6",
+      "tableNumber": "T06",
+      "status": "served",
+      "items": [
+        {
+          "id": "oi-0",
+          "menuItemId": "item-pol-roti-platter",
+          "name": "Pol Roti & Lunu Miris Brunch",
+          "nameSi": "පොල් රොටී සහ ලුණු මිරිස්",
+          "unitPrice": 920,
+          "quantity": 2,
+          "selectedOptions": [],
+          "notes": "",
+          "lineTotal": 1840
+        }
+      ],
+      "customerNotes": "",
+      "subtotal": 1840,
+      "idempotencyKey": "seed-100",
+      "createdAt": "2026-12-10T17:00:18.643Z",
+      "updatedAt": "2026-12-10T17:15:18.643Z"
+    },
+    {
+      "id": "ord-ks-101",
+      "orderNumber": "ORD-101",
+      "restaurantId": "rest-kandy-spice",
+      "restaurantSlug": "kandy-spice",
+      "tableId": "tbl-ks-1",
+      "tableNumber": "T01",
+      "status": "received",
+      "items": [
+        {
+          "id": "oi-ks-1",
+          "menuItemId": "item-ks-kottu",
+          "name": "Highland Clay-Pot Chicken Kottu",
+          "nameSi": "උඩරට කුකුල් මස් කොත්තු",
+          "unitPrice": 1580,
+          "quantity": 1,
+          "selectedOptions": [],
+          "notes": "Medium spice",
+          "lineTotal": 1580
+        }
+      ],
+      "customerNotes": "",
+      "subtotal": 1580,
+      "idempotencyKey": "seed-ks-101",
+      "createdAt": "2026-12-10T17:41:18.643Z",
+      "updatedAt": "2026-12-10T17:41:18.643Z"
+    }
+  ],
+  "tableRequests": [
+    {
+      "id": "req-bc85143982",
+      "restaurantId": "rest-ceylon-roast",
+      "restaurantSlug": "ceylon-roast",
+      "tableId": "tbl-cr-4",
+      "tableNumber": "T04",
+      "type": "call_waiter",
+      "status": "acknowledged",
+      "createdAt": "2026-12-10T17:47:50.194Z",
+      "acknowledgedAt": "2026-12-10T17:49:44.839Z"
+    },
+    {
+      "id": "req-seed-1",
+      "restaurantId": "rest-ceylon-roast",
+      "restaurantSlug": "ceylon-roast",
+      "tableId": "tbl-cr-3",
+      "tableNumber": "T03",
+      "type": "call_waiter",
+      "status": "open",
+      "createdAt": "2026-12-10T17:42:18.643Z"
+    }
+  ],
+  "users": [
+    {
+      "id": "usr-super-1",
+      "restaurantId": null,
+      "name": "Senul Pitigala",
+      "email": "admin@thezeroes.lk",
+      "role": "super_admin",
+      "active": true,
+      "createdAt": "2026-12-10T17:45:18.643Z"
+    },
+    {
+      "id": "usr-cr-owner",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "Kavindi Perera",
+      "email": "owner@ceylonroast.lk",
+      "role": "restaurant_owner",
+      "active": true,
+      "createdAt": "2026-12-10T17:45:18.643Z"
+    },
+    {
+      "id": "usr-cr-kitchen",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "Nuwan Silva",
+      "email": "kitchen@ceylonroast.lk",
+      "role": "kitchen",
+      "active": true,
+      "createdAt": "2026-12-10T17:45:18.643Z"
+    },
+    {
+      "id": "usr-cr-waiter",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "Dilshan Fernando",
+      "email": "waiter@ceylonroast.lk",
+      "role": "waiter",
+      "active": true,
+      "createdAt": "2026-12-10T17:45:18.643Z"
+    },
+    {
+      "id": "usr-ks-owner",
+      "restaurantId": "rest-kandy-spice",
+      "name": "Tharindu Bandara",
+      "email": "owner@kandyspice.lk",
+      "role": "restaurant_owner",
+      "active": true,
+      "createdAt": "2026-12-10T17:45:18.643Z"
+    }
+  ],
+  "errorLogs": [],
+  "orderSeqByRestaurant": {
+    "rest-ceylon-roast": 104,
+    "rest-kandy-spice": 101
+  },
+  "lastDailyBackupDate": "2026-12-10"
+}

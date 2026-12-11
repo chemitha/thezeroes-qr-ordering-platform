@@ -1,0 +1,1445 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  BackupMeta,
+  CafeTable,
+  Category,
+  ErrorLogEntry,
+  MenuItem,
+  Order,
+  Restaurant,
+  StaffUser,
+  TableAccessRequest,
+  TableRequest,
+  TableSession,
+} from '../src/shared/types';
+import {
+  isOpaqueQrUid,
+  normalizeLocationType,
+  normalizeServiceMode,
+  normalizeStaffServiceScope,
+  resolveEffectiveServiceMode,
+} from '../src/shared/orderLogic';
+import { hashPassword } from './auth';
+
+export interface StoredStaffUser extends StaffUser {
+  passwordHash: string;
+}
+
+export interface DatabaseState {
+  restaurants: Restaurant[];
+  categories: Category[];
+  menuItems: MenuItem[];
+  tables: CafeTable[];
+  orders: Order[];
+  tableRequests: TableRequest[];
+  tableSessions: TableSession[];
+  tableAccessRequests: TableAccessRequest[];
+  users: StoredStaffUser[];
+  errorLogs: ErrorLogEntry[];
+  orderSeqByRestaurant: Record<string, number>;
+  lastDailyBackupDate: string;
+}
+
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'thezeroes-data')
+  : path.resolve(process.cwd(), 'data');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const DB_PATH = path.join(DATA_DIR, 'db.json');
+
+function ensureDirs(): void {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+}
+
+export function generateTablePinCode(): string {
+  return crypto.randomInt(1000, 10000).toString();
+}
+
+export function generateUniqueQrUid(existingTables: Pick<CafeTable, 'qrCodeToken'>[]): string {
+  const used = new Set(existingTables.map((t) => t.qrCodeToken.toLowerCase()));
+  let candidate = crypto.randomBytes(8).toString('hex');
+  while (used.has(candidate.toLowerCase())) {
+    candidate = crypto.randomBytes(8).toString('hex');
+  }
+  return candidate;
+}
+
+function daysFromNowIso(days: number): string {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function minutesAgoIso(minutes: number): string {
+  return new Date(Date.now() - minutes * 60 * 1000).toISOString();
+}
+
+function localDayHourIso(daysAgo: number, hour: number, minute: number): string {
+  const d = new Date();
+  d.setHours(hour, minute, 0, 0);
+  d.setDate(d.getDate() - daysAgo);
+  return d.toISOString();
+}
+
+function createInitialSeedState(): DatabaseState {
+  const nowIso = new Date().toISOString();
+
+  const restaurants: Restaurant[] = [
+    {
+      id: 'rest-ceylon-roast',
+      slug: 'ceylon-roast',
+      name: 'Ceylon Roast Hotel & Café',
+      nameSi: 'සිලෝන් රෝස්ට් හෝටලය සහ කැෆේ',
+      tagline: 'Colombo boutique hotel, specialty coffee, hoppers & in-room dining',
+      address: '42 Galle Road, Colombo 03',
+      contactPhone: '+94 11 234 5678',
+      contactEmail: 'hello@ceylonroast.lk',
+      openingHours: '07:00 AM – 10:30 PM',
+      logoColor: '#2563EB',
+      logoInitials: 'CR',
+      isOpen: true,
+      isActive: true,
+      trialStartsAt: minutesAgoIso(60 * 24 * 3),
+      trialEndsAt: daysFromNowIso(11),
+      planName: 'Starter Trial (14 Days)',
+      provisionedServiceMode: 'tables_rooms',
+      activeServiceMode: 'tables_rooms',
+      createdAt: minutesAgoIso(60 * 24 * 3),
+    },
+    {
+      id: 'rest-kandy-spice',
+      slug: 'kandy-spice',
+      name: 'Kandy Spice Villa & Kitchen',
+      nameSi: 'මහනුවර ස්පයිස් විලා සහ කිචන්',
+      tagline: 'Heritage highland rice & curry, wood-fired roti & suite room service',
+      address: '118 Peradeniya Road, Kandy',
+      contactPhone: '+94 81 223 9044',
+      contactEmail: 'orders@kandyspice.lk',
+      openingHours: '08:00 AM – 10:00 PM',
+      logoColor: '#0F172A',
+      logoInitials: 'KS',
+      isOpen: true,
+      isActive: true,
+      trialStartsAt: minutesAgoIso(60 * 24 * 7),
+      trialEndsAt: daysFromNowIso(7),
+      planName: 'Growth Hospitality',
+      provisionedServiceMode: 'tables_rooms',
+      activeServiceMode: 'tables_rooms',
+      createdAt: minutesAgoIso(60 * 24 * 7),
+    },
+  ];
+
+  const categories: Category[] = [
+    { id: 'cat-cr-coffee', restaurantId: 'rest-ceylon-roast', name: 'Coffee & Tea', nameSi: 'කෝපි සහ තේ', sortOrder: 1 },
+    { id: 'cat-cr-brunch', restaurantId: 'rest-ceylon-roast', name: 'Sri Lankan Brunch', nameSi: 'උදෑසන ආහාර', sortOrder: 2 },
+    { id: 'cat-cr-mains', restaurantId: 'rest-ceylon-roast', name: 'Kottu & Mains', nameSi: 'කොත්තු සහ ප්‍රධාන ආහාර', sortOrder: 3 },
+    { id: 'cat-cr-sweet', restaurantId: 'rest-ceylon-roast', name: 'Coolers & Desserts', nameSi: 'සිසිල් බීම සහ අතුරුපස', sortOrder: 4 },
+    { id: 'cat-ks-rice', restaurantId: 'rest-kandy-spice', name: 'Highland Plates', nameSi: 'උඩරට බත් සහ ව්‍යංජන', sortOrder: 1 },
+    { id: 'cat-ks-tea', restaurantId: 'rest-kandy-spice', name: 'Tea & Refreshments', nameSi: 'තේ සහ බීම', sortOrder: 2 },
+  ];
+
+  const menuItems: MenuItem[] = [
+    {
+      id: 'item-iced-cinnamon-latte',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-coffee',
+      name: 'Iced Ceylon Cinnamon Latte',
+      nameSi: 'අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ',
+      description: 'Double-shot highland espresso layered over chilled milk with pure Alba cinnamon.',
+      descriptionSi: 'පිරිසිදු සිලෝන් කුරුඳු සුවඳ සමඟ ද්විත්ව එස්ප්‍රෙසෝ සහ සිසිල් කිරි.',
+      price: 980,
+      imageUrl: '/src/assets/images/dish_ceylon_iced_latte_1796923876536.jpg',
+      soldOut: false,
+      prepMinutes: 5,
+      optionGroups: [
+        {
+          id: 'og-size',
+          name: 'Cup Size',
+          nameSi: 'ප්‍රමාණය',
+          required: true,
+          choices: [
+            { id: 'ch-reg', label: 'Regular', labelSi: 'සාමාන්‍ය', priceDelta: 0 },
+            { id: 'ch-large', label: 'Large', labelSi: 'විශාල', priceDelta: 240 },
+          ],
+        },
+        {
+          id: 'og-milk',
+          name: 'Milk Choice',
+          nameSi: 'කිරි වර්ගය',
+          required: false,
+          choices: [
+            { id: 'ch-fresh', label: 'Fresh Dairy', labelSi: 'නැවුම් කිරි', priceDelta: 0 },
+            { id: 'ch-oat', label: 'Oat Milk', labelSi: 'ඕට් කිරි', priceDelta: 220 },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'item-ceylon-ginger-tea',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-coffee',
+      name: 'Spiced Ginger Plain Tea',
+      nameSi: 'ඉඟුරු කහට තේ',
+      description: 'Nuwara Eliya single-estate BOP brewed with crushed fresh ginger and kithul jaggery.',
+      descriptionSi: 'නුවරඑළිය තේ සමඟ තැලූ නැවුම් ඉඟුරු සහ කිතුල් හකුරු.',
+      price: 420,
+      visualKey: 'ceylon_tea',
+      soldOut: false,
+      prepMinutes: 4,
+      optionGroups: [
+        {
+          id: 'og-sweet',
+          name: 'Sweetness',
+          nameSi: 'පැණි රස',
+          required: true,
+          choices: [
+            { id: 'ch-jaggery', label: 'Kithul Jaggery', labelSi: 'කිතුල් හකුරු සමඟ', priceDelta: 0 },
+            { id: 'ch-nosugar', label: 'Unsweetened', labelSi: 'සීනි රහිත', priceDelta: 0 },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'item-egg-hopper',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-brunch',
+      name: 'Crispy Egg Hopper & Seeni Sambol',
+      nameSi: 'බිත්තර ආප්ප සහ සීනි සම්බෝල',
+      description: 'Lacy fermented coconut-milk hopper baked to order with soft yolk and spiced caramelized onion sambol.',
+      descriptionSi: 'පොල් කිරි මිශ්‍ර කර සෑදූ බිත්තර ආප්පය සහ රසවත් සීනි සම්බෝල.',
+      price: 680,
+      imageUrl: '/src/assets/images/dish_hoppers_egg_1796924108253.jpg',
+      soldOut: false,
+      prepMinutes: 8,
+      optionGroups: [
+        {
+          id: 'og-hopper-addon',
+          name: 'Extra Hoppers',
+          nameSi: 'අමතර ආප්ප',
+          required: false,
+          choices: [
+            { id: 'ch-plain1', label: '+1 Plain Hopper', labelSi: '+1 සාමාන්‍ය ආප්ප', priceDelta: 180 },
+            { id: 'ch-milk1', label: '+1 Milk Hopper', labelSi: '+1 කිරි ආප්ප', priceDelta: 240 },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'item-pol-roti-platter',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-brunch',
+      name: 'Pol Roti & Lunu Miris Brunch',
+      nameSi: 'පොල් රොටී සහ ලුණු මිරිස්',
+      description: 'Three warm grated-coconut flatbreads with fiery red chili sambol and a sunny-side egg.',
+      descriptionSi: 'උණුසුම් පොල් රොටී 3ක්, ලුණු මිරිස් සහ බැදපු බිත්තරයක්.',
+      price: 920,
+      imageUrl: '/src/assets/images/dish_pol_roti_brunch_1796924156435.jpg',
+      soldOut: false,
+      prepMinutes: 10,
+      optionGroups: [
+        {
+          id: 'og-spice-roti',
+          name: 'Sambol Heat',
+          nameSi: 'සැර ප්‍රමාණය',
+          required: true,
+          choices: [
+            { id: 'ch-mild', label: 'Mild', labelSi: 'සැර අඩු', priceDelta: 0 },
+            { id: 'ch-colombo', label: 'Colombo Hot', labelSi: 'සැර වැඩි', priceDelta: 0 },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'item-chicken-kottu',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-mains',
+      name: 'Roast Chicken Kottu Roti',
+      nameSi: 'චිකන් කොත්තු රොටී',
+      description: 'Hand-chopped godamba roti wok-tossed with spiced roast chicken, leeks, curry leaves and gravy.',
+      descriptionSi: 'රෝස්ට් කළ කුකුල් මස්, කරපිංචා සහ හොදි සමඟ රසවත් කොත්තු රොටී.',
+      price: 1650,
+      imageUrl: '/src/assets/images/dish_kottu_roti_1796923873998.jpg',
+      soldOut: false,
+      prepMinutes: 14,
+      optionGroups: [
+        {
+          id: 'og-kottu-style',
+          name: 'Finish',
+          nameSi: 'විශේෂ එකතු කිරීම්',
+          required: false,
+          choices: [
+            { id: 'ch-cheese', label: 'Add Melted Cheese', labelSi: 'චීස් එකතු කරන්න', priceDelta: 380 },
+            { id: 'ch-extra-gravy', label: 'Extra Chicken Gravy', labelSi: 'අමතර මස් හොදි', priceDelta: 150 },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'item-string-hopper-curry',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-mains',
+      name: 'Red Rice String Hoppers & Kiri Hodi',
+      nameSi: 'රතු ඉඳිආප්ප සහ කිරි හොදි',
+      description: 'Steamed red-rice string hoppers paired with creamy coconut kiri hodi and pol sambol.',
+      descriptionSi: 'රතු කැකුළු ඉඳිආප්ප 10ක්, කිරි හොදි සහ පොල් සම්බෝල.',
+      price: 890,
+      visualKey: 'string_hoppers',
+      soldOut: false,
+      prepMinutes: 9,
+      optionGroups: [],
+    },
+    {
+      id: 'item-passion-cooler',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-sweet',
+      name: 'Passionfruit & Mint Cooler',
+      nameSi: 'වැල් දොඩම් සහ මින්චි සිසිල් බීම',
+      description: 'Fresh local passionfruit pulp shaken with lime juice, garden mint and sparkling soda.',
+      descriptionSi: 'නැවුම් වැල් දොඩම්, දෙහි සහ මින්චි කොළ මිශ්‍ර සිසිල් පානය.',
+      price: 750,
+      imageUrl: '/src/assets/images/dish_passion_mojito_1796923882628.jpg',
+      soldOut: false,
+      prepMinutes: 4,
+      optionGroups: [],
+    },
+    {
+      id: 'item-wattalapam',
+      restaurantId: 'rest-ceylon-roast',
+      categoryId: 'cat-cr-sweet',
+      name: 'Cardamom Kithul Wattalapam',
+      nameSi: 'කිතුල් හකුරු වටලප්පන්',
+      description: 'Silky steamed coconut custard sweetened with pure kithul jaggery and topped with roasted cashews.',
+      descriptionSi: 'කිතුල් හකුරු, කරදමුංගු සහ බැදපු කජු සහිත සාම්ප්‍රදායික වටලප්පන්.',
+      price: 690,
+      imageUrl: '/src/assets/images/dish_wattalapam_cake_1796923887130.jpg',
+      soldOut: false,
+      prepMinutes: 3,
+      optionGroups: [],
+    },
+    // Second tenant: Kandy Spice Kitchen
+    {
+      id: 'item-ks-kottu',
+      restaurantId: 'rest-kandy-spice',
+      categoryId: 'cat-ks-rice',
+      name: 'Highland Clay-Pot Chicken Kottu',
+      nameSi: 'උඩරට කුකුල් මස් කොත්තු',
+      description: 'Slow-braised pepper chicken tossed with flaky godamba roti and aromatic curry leaves.',
+      descriptionSi: 'ගම්මිරිස් සහ කරපිංචා සුවඳින් යුත් උඩරට කුකුල් මස් කොත්තු.',
+      price: 1580,
+      imageUrl: '/src/assets/images/dish_kottu_roti_1796923873998.jpg',
+      soldOut: false,
+      prepMinutes: 15,
+      optionGroups: [],
+    },
+    {
+      id: 'item-ks-latte',
+      restaurantId: 'rest-kandy-spice',
+      categoryId: 'cat-ks-tea',
+      name: 'Kandy Cinnamon Iced Coffee',
+      nameSi: 'මහනුවර කුරුඳු අයිස් කෝපි',
+      description: 'Single-origin Kandy arabica chilled with cinnamon syrup and condensed milk.',
+      descriptionSi: 'මහනුවර කෝපි සහ කුරුඳු රසැති සිසිල් කෝපි පානය.',
+      price: 890,
+      imageUrl: '/src/assets/images/dish_ceylon_iced_latte_1796923876536.jpg',
+      soldOut: false,
+      prepMinutes: 5,
+      optionGroups: [],
+    },
+  ];
+
+  const tables: CafeTable[] = [
+    { id: 'tbl-cr-1', restaurantId: 'rest-ceylon-roast', locationType: 'table', number: 'T01', label: 'Window 01', seats: 2, qrCodeToken: '4b9e2a71c0d84f12', active: true },
+    { id: 'tbl-cr-2', restaurantId: 'rest-ceylon-roast', locationType: 'table', number: 'T02', label: 'Veranda 02', seats: 4, qrCodeToken: '8f1c3d59a4b72e08', active: true },
+    { id: 'tbl-cr-3', restaurantId: 'rest-ceylon-roast', locationType: 'table', number: 'T03', label: 'Courtyard 03', seats: 4, qrCodeToken: '2e6a8c14f9d30b75', active: true },
+    { id: 'tbl-cr-4', restaurantId: 'rest-ceylon-roast', locationType: 'table', number: 'T04', label: 'Corner Booth 04', seats: 2, qrCodeToken: 'a94f2c8e1b7d3061', active: true },
+    { id: 'tbl-cr-5', restaurantId: 'rest-ceylon-roast', locationType: 'table', number: 'T05', label: 'Lounge 05', seats: 6, qrCodeToken: '6d0e5b93c2a18f47', active: true },
+    { id: 'tbl-cr-6', restaurantId: 'rest-ceylon-roast', locationType: 'table', number: 'T06', label: 'Patio 06', seats: 4, qrCodeToken: 'c37b4f10e8d29a54', active: true },
+    { id: 'rm-cr-101', restaurantId: 'rest-ceylon-roast', locationType: 'room', number: 'R101', label: 'Deluxe Garden Room', seats: 2, qrCodeToken: '91d4e6a2b7c3085f', active: true },
+    { id: 'rm-cr-102', restaurantId: 'rest-ceylon-roast', locationType: 'room', number: 'R102', label: 'Ocean Balcony Room', seats: 2, qrCodeToken: '5f82a1c9d4e073b6', active: true },
+    { id: 'rm-cr-201', restaurantId: 'rest-ceylon-roast', locationType: 'room', number: 'R201', label: 'Colombo Family Suite', seats: 4, qrCodeToken: '7c3e91b4a0d825f1', active: true },
+    { id: 'rm-cr-301', restaurantId: 'rest-ceylon-roast', locationType: 'room', number: 'S301', label: 'Penthouse Suite', seats: 4, qrCodeToken: 'e19a4c7d2f068b35', active: true },
+    { id: 'tbl-ks-1', restaurantId: 'rest-kandy-spice', locationType: 'table', number: 'T01', label: 'Terrace 01', seats: 4, qrCodeToken: '3b5f8e12c9a47d06', active: true },
+    { id: 'tbl-ks-2', restaurantId: 'rest-kandy-spice', locationType: 'table', number: 'T02', label: 'Hall 02', seats: 2, qrCodeToken: 'd72a94c6e1b80f53', active: true },
+    { id: 'tbl-ks-3', restaurantId: 'rest-kandy-spice', locationType: 'table', number: 'T03', label: 'Garden 03', seats: 6, qrCodeToken: '0f6c3a85b2d94e17', active: true },
+    { id: 'rm-ks-101', restaurantId: 'rest-kandy-spice', locationType: 'room', number: 'R101', label: 'Hilltop Villa 101', seats: 2, qrCodeToken: 'b84e1d73a9f25c60', active: true },
+    { id: 'rm-ks-102', restaurantId: 'rest-kandy-spice', locationType: 'room', number: 'R102', label: 'River View Suite 102', seats: 4, qrCodeToken: 'f2a79c40d1e83b65', active: true },
+  ];
+
+  const orders: Order[] = [
+    {
+      id: 'ord-seed-101',
+      orderNumber: 'ORD-101',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-2',
+      tableNumber: 'T02',
+      status: 'preparing',
+      items: [
+        {
+          id: 'oi-1',
+          menuItemId: 'item-chicken-kottu',
+          name: 'Roast Chicken Kottu Roti',
+          nameSi: 'චිකන් කොත්තු රොටී',
+          unitPrice: 2030,
+          quantity: 1,
+          selectedOptions: [
+            {
+              groupId: 'og-kottu-style',
+              groupName: 'Finish',
+              choiceId: 'ch-cheese',
+              choiceLabel: 'Add Melted Cheese',
+              priceDelta: 380,
+            },
+          ],
+          notes: 'Extra curry leaves, less chili',
+          lineTotal: 2030,
+        },
+        {
+          id: 'oi-2',
+          menuItemId: 'item-passion-cooler',
+          name: 'Passionfruit & Mint Cooler',
+          nameSi: 'වැල් දොඩම් සහ මින්චි සිසිල් බීම',
+          unitPrice: 750,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1500,
+        },
+      ],
+      customerNotes: 'Serve coolers together with kottu please.',
+      subtotal: 3530,
+      idempotencyKey: 'seed-101',
+      createdAt: minutesAgoIso(9),
+      updatedAt: minutesAgoIso(6),
+    },
+    {
+      id: 'ord-seed-102',
+      orderNumber: 'ORD-102',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-5',
+      tableNumber: 'T05',
+      status: 'ready',
+      items: [
+        {
+          id: 'oi-3',
+          menuItemId: 'item-iced-cinnamon-latte',
+          name: 'Iced Ceylon Cinnamon Latte',
+          nameSi: 'අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ',
+          unitPrice: 1220,
+          quantity: 2,
+          selectedOptions: [
+            {
+              groupId: 'og-size',
+              groupName: 'Cup Size',
+              choiceId: 'ch-large',
+              choiceLabel: 'Large',
+              priceDelta: 240,
+            },
+          ],
+          notes: 'Light ice',
+          lineTotal: 2440,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 2440,
+      idempotencyKey: 'seed-102',
+      createdAt: minutesAgoIso(14),
+      updatedAt: minutesAgoIso(2),
+    },
+    {
+      id: 'ord-seed-103',
+      orderNumber: 'ORD-103',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-1',
+      tableNumber: 'T01',
+      status: 'received',
+      items: [
+        {
+          id: 'oi-4',
+          menuItemId: 'item-egg-hopper',
+          name: 'Crispy Egg Hopper & Seeni Sambol',
+          nameSi: 'බිත්තර ආප්ප සහ සීනි සම්බෝල',
+          unitPrice: 860,
+          quantity: 2,
+          selectedOptions: [
+            {
+              groupId: 'og-hopper-addon',
+              groupName: 'Extra Hoppers',
+              choiceId: 'ch-plain1',
+              choiceLabel: '+1 Plain Hopper',
+              priceDelta: 180,
+            },
+          ],
+          notes: 'Runny yolk please',
+          lineTotal: 1720,
+        },
+      ],
+      customerNotes: 'Table near the window.',
+      subtotal: 1720,
+      idempotencyKey: 'seed-103',
+      createdAt: minutesAgoIso(2),
+      updatedAt: minutesAgoIso(2),
+    },
+    {
+      id: 'ord-seed-100',
+      orderNumber: 'ORD-100',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-6',
+      tableNumber: 'T06',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-0',
+          menuItemId: 'item-pol-roti-platter',
+          name: 'Pol Roti & Lunu Miris Brunch',
+          nameSi: 'පොල් රොටී සහ ලුණු මිරිස්',
+          unitPrice: 920,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1840,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 1840,
+      idempotencyKey: 'seed-100',
+      createdAt: minutesAgoIso(45),
+      updatedAt: minutesAgoIso(30),
+    },
+    // Deterministic 7-day historical service orders for analytics
+    {
+      id: 'ord-seed-099',
+      orderNumber: 'ORD-099',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-3',
+      tableNumber: 'T03',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-1',
+          menuItemId: 'item-chicken-kottu',
+          name: 'Roast Chicken Kottu Roti',
+          nameSi: 'චිකන් කොත්තු රොටී',
+          unitPrice: 1650,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 3300,
+        },
+        {
+          id: 'oi-h-2',
+          menuItemId: 'item-wattalapam',
+          name: 'Cardamom Kithul Wattalapam',
+          nameSi: 'කිතුල් හකුරු වටලප්පන්',
+          unitPrice: 690,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1380,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 4680,
+      idempotencyKey: 'seed-099',
+      createdAt: localDayHourIso(1, 13, 15),
+      updatedAt: localDayHourIso(1, 13, 40),
+    },
+    {
+      id: 'ord-seed-098',
+      orderNumber: 'ORD-098',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-1',
+      tableNumber: 'T01',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-3',
+          menuItemId: 'item-iced-cinnamon-latte',
+          name: 'Iced Ceylon Cinnamon Latte',
+          nameSi: 'අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ',
+          unitPrice: 980,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1960,
+        },
+        {
+          id: 'oi-h-4',
+          menuItemId: 'item-egg-hopper',
+          name: 'Crispy Egg Hopper & Seeni Sambol',
+          nameSi: 'බිත්තර ආප්ප සහ සීනි සම්බෝල',
+          unitPrice: 680,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1360,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 3320,
+      idempotencyKey: 'seed-098',
+      createdAt: localDayHourIso(1, 9, 25),
+      updatedAt: localDayHourIso(1, 9, 45),
+    },
+    {
+      id: 'ord-seed-097',
+      orderNumber: 'ORD-097',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-5',
+      tableNumber: 'T05',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-5',
+          menuItemId: 'item-chicken-kottu',
+          name: 'Roast Chicken Kottu Roti',
+          nameSi: 'චිකන් කොත්තු රොටී',
+          unitPrice: 2030,
+          quantity: 2,
+          selectedOptions: [
+            {
+              groupId: 'og-kottu-style',
+              groupName: 'Finish',
+              choiceId: 'ch-cheese',
+              choiceLabel: 'Add Melted Cheese',
+              priceDelta: 380,
+            },
+          ],
+          notes: '',
+          lineTotal: 4060,
+        },
+        {
+          id: 'oi-h-6',
+          menuItemId: 'item-passion-cooler',
+          name: 'Passionfruit & Mint Cooler',
+          nameSi: 'වැල් දොඩම් සහ මින්චි සිසිල් බීම',
+          unitPrice: 750,
+          quantity: 3,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 2250,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 6310,
+      idempotencyKey: 'seed-097',
+      createdAt: localDayHourIso(2, 19, 30),
+      updatedAt: localDayHourIso(2, 19, 55),
+    },
+    {
+      id: 'ord-seed-096',
+      orderNumber: 'ORD-096',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-4',
+      tableNumber: 'T04',
+      status: 'cancelled',
+      items: [
+        {
+          id: 'oi-h-7',
+          menuItemId: 'item-string-hopper-curry',
+          name: 'Red Rice String Hoppers & Kiri Hodi',
+          nameSi: 'රතු ඉඳිආප්ප සහ කිරි හොදි',
+          unitPrice: 890,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1780,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 1780,
+      cancelReason: 'Guest switched tables before prep started',
+      idempotencyKey: 'seed-096',
+      createdAt: localDayHourIso(2, 13, 10),
+      updatedAt: localDayHourIso(2, 13, 14),
+    },
+    {
+      id: 'ord-seed-095',
+      orderNumber: 'ORD-095',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-2',
+      tableNumber: 'T02',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-8',
+          menuItemId: 'item-pol-roti-platter',
+          name: 'Pol Roti & Lunu Miris Brunch',
+          nameSi: 'පොල් රොටී සහ ලුණු මිරිස්',
+          unitPrice: 920,
+          quantity: 3,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 2760,
+        },
+        {
+          id: 'oi-h-9',
+          menuItemId: 'item-ceylon-ginger-tea',
+          name: 'Spiced Ginger Plain Tea',
+          nameSi: 'ඉඟුරු කහට තේ',
+          unitPrice: 420,
+          quantity: 3,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1260,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 4020,
+      idempotencyKey: 'seed-095',
+      createdAt: localDayHourIso(3, 13, 45),
+      updatedAt: localDayHourIso(3, 14, 10),
+    },
+    {
+      id: 'ord-seed-094',
+      orderNumber: 'ORD-094',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-6',
+      tableNumber: 'T06',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-10',
+          menuItemId: 'item-iced-cinnamon-latte',
+          name: 'Iced Ceylon Cinnamon Latte',
+          nameSi: 'අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ',
+          unitPrice: 1200,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 2400,
+        },
+        {
+          id: 'oi-h-11',
+          menuItemId: 'item-wattalapam',
+          name: 'Cardamom Kithul Wattalapam',
+          nameSi: 'කිතුල් හකුරු වටලප්පන්',
+          unitPrice: 690,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1380,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 3780,
+      idempotencyKey: 'seed-094',
+      createdAt: localDayHourIso(4, 16, 20),
+      updatedAt: localDayHourIso(4, 16, 40),
+    },
+    {
+      id: 'ord-seed-093',
+      orderNumber: 'ORD-093',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-5',
+      tableNumber: 'T05',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-12',
+          menuItemId: 'item-chicken-kottu',
+          name: 'Roast Chicken Kottu Roti',
+          nameSi: 'චිකන් කොත්තු රොටී',
+          unitPrice: 1650,
+          quantity: 3,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 4950,
+        },
+        {
+          id: 'oi-h-13',
+          menuItemId: 'item-passion-cooler',
+          name: 'Passionfruit & Mint Cooler',
+          nameSi: 'වැල් දොඩම් සහ මින්චි සිසිල් බීම',
+          unitPrice: 750,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1500,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 6450,
+      idempotencyKey: 'seed-093',
+      createdAt: localDayHourIso(5, 19, 15),
+      updatedAt: localDayHourIso(5, 19, 45),
+    },
+    {
+      id: 'ord-seed-092',
+      orderNumber: 'ORD-092',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-1',
+      tableNumber: 'T01',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-14',
+          menuItemId: 'item-egg-hopper',
+          name: 'Crispy Egg Hopper & Seeni Sambol',
+          nameSi: 'බිත්තර ආප්ප සහ සීනි සම්බෝල',
+          unitPrice: 680,
+          quantity: 3,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 2040,
+        },
+        {
+          id: 'oi-h-15',
+          menuItemId: 'item-ceylon-ginger-tea',
+          name: 'Spiced Ginger Plain Tea',
+          nameSi: 'ඉඟුරු කහට තේ',
+          unitPrice: 420,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 840,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 2880,
+      idempotencyKey: 'seed-092',
+      createdAt: localDayHourIso(6, 8, 40),
+      updatedAt: localDayHourIso(6, 9, 5),
+    },
+    {
+      id: 'ord-seed-091',
+      orderNumber: 'ORD-091',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-2',
+      tableNumber: 'T02',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-h-16',
+          menuItemId: 'item-string-hopper-curry',
+          name: 'Red Rice String Hoppers & Kiri Hodi',
+          nameSi: 'රතු ඉඳිආප්ප සහ කිරි හොදි',
+          unitPrice: 890,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1780,
+        },
+        {
+          id: 'oi-h-17',
+          menuItemId: 'item-iced-cinnamon-latte',
+          name: 'Iced Ceylon Cinnamon Latte',
+          nameSi: 'අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ',
+          unitPrice: 980,
+          quantity: 1,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 980,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 2760,
+      idempotencyKey: 'seed-091',
+      createdAt: localDayHourIso(6, 13, 20),
+      updatedAt: localDayHourIso(6, 13, 45),
+    },
+    // Room Service orders (live & historical)
+    {
+      id: 'ord-seed-104',
+      orderNumber: 'ORD-104',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'rm-cr-101',
+      tableNumber: 'R101',
+      locationType: 'room',
+      status: 'received',
+      items: [
+        {
+          id: 'oi-rm-1',
+          menuItemId: 'item-pol-roti-platter',
+          name: 'Pol Roti & Lunu Miris Brunch',
+          nameSi: 'පොල් රොටී සහ ලුණු මිරිස්',
+          unitPrice: 920,
+          quantity: 2,
+          selectedOptions: [],
+          notes: 'Pack covered tray for room service',
+          lineTotal: 1840,
+        },
+        {
+          id: 'oi-rm-2',
+          menuItemId: 'item-ceylon-ginger-tea',
+          name: 'Spiced Ginger Plain Tea',
+          nameSi: 'ඉඟුරු කහට තේ',
+          unitPrice: 420,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 840,
+        },
+      ],
+      customerNotes: 'Please bring extra napkins to Room R101.',
+      subtotal: 2680,
+      idempotencyKey: 'seed-104',
+      createdAt: minutesAgoIso(3),
+      updatedAt: minutesAgoIso(3),
+    },
+    {
+      id: 'ord-seed-105',
+      orderNumber: 'ORD-105',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'rm-cr-201',
+      tableNumber: 'R201',
+      locationType: 'room',
+      status: 'ready',
+      items: [
+        {
+          id: 'oi-rm-3',
+          menuItemId: 'item-chicken-kottu',
+          name: 'Roast Chicken Kottu Roti',
+          nameSi: 'චිකන් කොත්තු රොටී',
+          unitPrice: 1650,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 3300,
+        },
+        {
+          id: 'oi-rm-4',
+          menuItemId: 'item-wattalapam',
+          name: 'Cardamom Kithul Wattalapam',
+          nameSi: 'කිතුල් හකුරු වටලප්පන්',
+          unitPrice: 690,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1380,
+        },
+      ],
+      customerNotes: 'Suite R201 evening dining tray.',
+      subtotal: 4680,
+      idempotencyKey: 'seed-105',
+      createdAt: minutesAgoIso(11),
+      updatedAt: minutesAgoIso(1),
+    },
+    {
+      id: 'ord-seed-090',
+      orderNumber: 'ORD-090',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'rm-cr-301',
+      tableNumber: 'S301',
+      locationType: 'room',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-rm-5',
+          menuItemId: 'item-string-hopper-curry',
+          name: 'Red Rice String Hoppers & Kiri Hodi',
+          nameSi: 'රතු ඉඳිආප්ප සහ කිරි හොදි',
+          unitPrice: 890,
+          quantity: 3,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 2670,
+        },
+        {
+          id: 'oi-rm-6',
+          menuItemId: 'item-iced-cinnamon-latte',
+          name: 'Iced Ceylon Cinnamon Latte',
+          nameSi: 'අයිස්ඩ් සිලෝන් කුරුඳු ලාටේ',
+          unitPrice: 980,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1960,
+        },
+      ],
+      customerNotes: 'Penthouse suite breakfast tray.',
+      subtotal: 4630,
+      idempotencyKey: 'seed-090',
+      createdAt: localDayHourIso(1, 20, 10),
+      updatedAt: localDayHourIso(1, 20, 35),
+    },
+    // Kandy Spice isolated order
+    {
+      id: 'ord-ks-101',
+      orderNumber: 'ORD-101',
+      restaurantId: 'rest-kandy-spice',
+      restaurantSlug: 'kandy-spice',
+      tableId: 'tbl-ks-1',
+      tableNumber: 'T01',
+      locationType: 'table',
+      status: 'received',
+      items: [
+        {
+          id: 'oi-ks-1',
+          menuItemId: 'item-ks-kottu',
+          name: 'Highland Clay-Pot Chicken Kottu',
+          nameSi: 'උඩරට කුකුල් මස් කොත්තු',
+          unitPrice: 1580,
+          quantity: 1,
+          selectedOptions: [],
+          notes: 'Medium spice',
+          lineTotal: 1580,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 1580,
+      idempotencyKey: 'seed-ks-101',
+      createdAt: minutesAgoIso(4),
+      updatedAt: minutesAgoIso(4),
+    },
+    {
+      id: 'ord-ks-100',
+      orderNumber: 'ORD-100',
+      restaurantId: 'rest-kandy-spice',
+      restaurantSlug: 'kandy-spice',
+      tableId: 'tbl-ks-2',
+      tableNumber: 'T02',
+      locationType: 'table',
+      status: 'served',
+      items: [
+        {
+          id: 'oi-ks-2',
+          menuItemId: 'item-ks-latte',
+          name: 'Kandy Cinnamon Iced Coffee',
+          nameSi: 'මහනුවර කුරුඳු අයිස් කෝපි',
+          unitPrice: 890,
+          quantity: 2,
+          selectedOptions: [],
+          notes: '',
+          lineTotal: 1780,
+        },
+      ],
+      customerNotes: '',
+      subtotal: 1780,
+      idempotencyKey: 'seed-ks-100',
+      createdAt: localDayHourIso(1, 15, 30),
+      updatedAt: localDayHourIso(1, 15, 50),
+    },
+  ];
+
+  const tableRequests: TableRequest[] = [
+    {
+      id: 'req-seed-1',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'tbl-cr-3',
+      tableNumber: 'T03',
+      locationType: 'table',
+      type: 'call_waiter',
+      status: 'open',
+      createdAt: minutesAgoIso(3),
+    },
+    {
+      id: 'req-seed-2',
+      restaurantId: 'rest-ceylon-roast',
+      restaurantSlug: 'ceylon-roast',
+      tableId: 'rm-cr-201',
+      tableNumber: 'R201',
+      locationType: 'room',
+      type: 'request_bill',
+      status: 'open',
+      createdAt: minutesAgoIso(2),
+    },
+  ];
+
+  const users: StoredStaffUser[] = [
+    {
+      id: 'usr-super-1',
+      restaurantId: null,
+      name: 'Senul Pitigala',
+      email: 'admin@thezeroes.lk',
+      role: 'super_admin',
+      serviceScope: 'both',
+      active: true,
+      passwordHash: hashPassword('demo-super'),
+      createdAt: nowIso,
+    },
+    {
+      id: 'usr-cr-owner',
+      restaurantId: 'rest-ceylon-roast',
+      name: 'Kavindi Perera',
+      email: 'owner@ceylonroast.lk',
+      role: 'restaurant_owner',
+      serviceScope: 'both',
+      active: true,
+      passwordHash: hashPassword('demo-owner'),
+      createdAt: nowIso,
+    },
+    {
+      id: 'usr-cr-kitchen',
+      restaurantId: 'rest-ceylon-roast',
+      name: 'Nuwan Silva',
+      email: 'kitchen@ceylonroast.lk',
+      role: 'kitchen',
+      serviceScope: 'both',
+      active: true,
+      passwordHash: hashPassword('demo-kitchen'),
+      createdAt: nowIso,
+    },
+    {
+      id: 'usr-cr-room-kitchen',
+      restaurantId: 'rest-ceylon-roast',
+      name: 'Kasun Perera (Room Chef)',
+      email: 'room.chef@ceylonroast.lk',
+      role: 'kitchen',
+      serviceScope: 'rooms',
+      active: true,
+      passwordHash: hashPassword('demo-kitchen'),
+      createdAt: nowIso,
+    },
+    {
+      id: 'usr-cr-waiter',
+      restaurantId: 'rest-ceylon-roast',
+      name: 'Dilshan Fernando',
+      email: 'waiter@ceylonroast.lk',
+      role: 'waiter',
+      serviceScope: 'both',
+      active: true,
+      passwordHash: hashPassword('demo-waiter'),
+      createdAt: nowIso,
+    },
+    {
+      id: 'usr-cr-room-waiter',
+      restaurantId: 'rest-ceylon-roast',
+      name: 'Thilini Dias (Room Runner)',
+      email: 'room.runner@ceylonroast.lk',
+      role: 'waiter',
+      serviceScope: 'rooms',
+      active: true,
+      passwordHash: hashPassword('demo-waiter'),
+      createdAt: nowIso,
+    },
+    {
+      id: 'usr-ks-owner',
+      restaurantId: 'rest-kandy-spice',
+      name: 'Tharindu Bandara',
+      email: 'owner@kandyspice.lk',
+      role: 'restaurant_owner',
+      serviceScope: 'both',
+      active: true,
+      passwordHash: hashPassword('demo-kandy'),
+      createdAt: nowIso,
+    },
+  ];
+
+  return {
+    restaurants,
+    categories,
+    menuItems,
+    tables,
+    orders,
+    tableRequests,
+    tableSessions: [],
+    tableAccessRequests: [],
+    users,
+    errorLogs: [],
+    orderSeqByRestaurant: {
+      'rest-ceylon-roast': 105,
+      'rest-kandy-spice': 101,
+    },
+    lastDailyBackupDate: '',
+  };
+}
+
+function migrateAndNormalizeDb(state: DatabaseState): boolean {
+  let changed = false;
+
+  if (!Array.isArray(state.tableSessions)) {
+    state.tableSessions = [];
+    changed = true;
+  }
+  if (!Array.isArray(state.tableAccessRequests)) {
+    state.tableAccessRequests = [];
+    changed = true;
+  }
+
+  for (const table of state.tables) {
+    const normalized = normalizeLocationType(table.locationType, table.number);
+    if (table.locationType !== normalized) {
+      table.locationType = normalized;
+      changed = true;
+    }
+  }
+
+  // Upgrade pre-room seed databases transparently without wiping user edits
+  const hasAnyRoom = state.tables.some((t) => t.locationType === 'room');
+  if (!hasAnyRoom) {
+    const fresh = createInitialSeedState();
+    for (const seedRest of fresh.restaurants) {
+      const existingRest = state.restaurants.find((r) => r.id === seedRest.id);
+      if (existingRest && existingRest.name === 'Ceylon Roast Café') {
+        existingRest.name = seedRest.name;
+        existingRest.nameSi = seedRest.nameSi;
+        existingRest.tagline = seedRest.tagline;
+        changed = true;
+      } else if (existingRest && existingRest.name === 'Kandy Spice Kitchen') {
+        existingRest.name = seedRest.name;
+        existingRest.nameSi = seedRest.nameSi;
+        existingRest.tagline = seedRest.tagline;
+        changed = true;
+      }
+    }
+    for (const seedTable of fresh.tables) {
+      if (
+        seedTable.locationType === 'room' &&
+        state.restaurants.some((r) => r.id === seedTable.restaurantId) &&
+        !state.tables.some(
+          (t) =>
+            t.id === seedTable.id ||
+            (t.restaurantId === seedTable.restaurantId &&
+              t.number.toUpperCase() === seedTable.number.toUpperCase()),
+        )
+      ) {
+        state.tables.push(seedTable);
+        changed = true;
+      }
+    }
+    for (const seedOrder of fresh.orders) {
+      if (
+        seedOrder.locationType === 'room' &&
+        !state.orders.some((o) => o.id === seedOrder.id)
+      ) {
+        state.orders.unshift(seedOrder);
+        const curSeq = state.orderSeqByRestaurant[seedOrder.restaurantId] ?? 100;
+        const seedNum = Number.parseInt(seedOrder.orderNumber.replace(/\D+/g, ''), 10);
+        if (Number.isFinite(seedNum) && seedNum > curSeq) {
+          state.orderSeqByRestaurant[seedOrder.restaurantId] = seedNum;
+        }
+        changed = true;
+      }
+    }
+    for (const seedReq of fresh.tableRequests) {
+      if (
+        seedReq.locationType === 'room' &&
+        !state.tableRequests.some((r) => r.id === seedReq.id)
+      ) {
+        state.tableRequests.unshift(seedReq);
+        changed = true;
+      }
+    }
+  }
+
+  const tableTypeById = new Map<string, 'table' | 'room'>();
+  const seenQrUids = new Set<string>();
+  for (const table of state.tables) {
+    tableTypeById.set(table.id, table.locationType);
+    const tokenLower = String(table.qrCodeToken ?? '').trim().toLowerCase();
+    if (!isOpaqueQrUid(table.qrCodeToken, table.number) || seenQrUids.has(tokenLower)) {
+      table.qrCodeToken = generateUniqueQrUid(state.tables);
+      changed = true;
+    }
+    seenQrUids.add(table.qrCodeToken.toLowerCase());
+  }
+
+  for (const order of state.orders) {
+    const resolved =
+      tableTypeById.get(order.tableId) ??
+      normalizeLocationType(order.locationType, order.tableNumber);
+    if (order.locationType !== resolved) {
+      order.locationType = resolved;
+      changed = true;
+    }
+  }
+
+  for (const reqItem of state.tableRequests) {
+    const resolved =
+      tableTypeById.get(reqItem.tableId) ??
+      normalizeLocationType(reqItem.locationType, reqItem.tableNumber);
+    if (reqItem.locationType !== resolved) {
+      reqItem.locationType = resolved;
+      changed = true;
+    }
+  }
+
+  for (const r of state.restaurants) {
+    const provisioned = normalizeServiceMode(r.provisionedServiceMode);
+    const active = resolveEffectiveServiceMode(provisioned, r.activeServiceMode);
+    if (r.provisionedServiceMode !== provisioned || r.activeServiceMode !== active) {
+      r.provisionedServiceMode = provisioned;
+      r.activeServiceMode = active;
+      changed = true;
+    }
+  }
+
+  for (const u of state.users) {
+    const resolvedScope =
+      u.role === 'super_admin' || u.role === 'restaurant_owner'
+        ? 'both'
+        : normalizeStaffServiceScope(u.serviceScope);
+    if (u.serviceScope !== resolvedScope) {
+      u.serviceScope = resolvedScope;
+      changed = true;
+    }
+  }
+
+  if (state.restaurants.some((r) => r.id === 'rest-ceylon-roast')) {
+    const freshSeed = createInitialSeedState();
+    for (const seedUser of freshSeed.users) {
+      if (
+        (seedUser.id === 'usr-cr-room-kitchen' || seedUser.id === 'usr-cr-room-waiter') &&
+        !state.users.some(
+          (u) =>
+            u.id === seedUser.id ||
+            u.email.toLowerCase() === seedUser.email.toLowerCase(),
+        )
+      ) {
+        state.users.push(seedUser);
+        changed = true;
+      }
+    }
+  }
+
+  return changed;
+}
+
+let cachedState: DatabaseState | null = null;
+
+export function loadDb(): DatabaseState {
+  ensureDirs();
+  if (cachedState) return cachedState;
+  if (fs.existsSync(DB_PATH)) {
+    try {
+      const raw = fs.readFileSync(DB_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as DatabaseState;
+      const migrated = migrateAndNormalizeDb(parsed);
+      cachedState = parsed;
+      if (migrated) {
+        saveDb(cachedState);
+      }
+      ensureDailyBackup(cachedState);
+      return cachedState;
+    } catch {
+      // Corrupt db fallback
+    }
+  }
+  cachedState = createInitialSeedState();
+  saveDb(cachedState);
+  ensureDailyBackup(cachedState);
+  return cachedState;
+}
+
+export function saveDb(state: DatabaseState): void {
+  ensureDirs();
+  cachedState = state;
+  const tmpPath = `${DB_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
+  fs.renameSync(tmpPath, DB_PATH);
+}
+
+export function ensureDailyBackup(state: DatabaseState): void {
+  const today = new Date().toISOString().slice(0, 10);
+  if (state.lastDailyBackupDate === today) return;
+  createBackupSnapshot(state, `backup-${today}.json`);
+  state.lastDailyBackupDate = today;
+  saveDb(state);
+}
+
+export function createBackupSnapshot(
+  state: DatabaseState,
+  customFilename?: string,
+): BackupMeta {
+  ensureDirs();
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = customFilename ?? `backup-${stamp}.json`;
+  const safeName = path.basename(filename);
+  const fullPath = path.join(BACKUP_DIR, safeName);
+  const sanitized = {
+    ...state,
+    users: state.users.map(({ passwordHash: _omit, ...rest }) => rest),
+  };
+  const payload = JSON.stringify(sanitized, null, 2);
+  fs.writeFileSync(fullPath, payload, 'utf8');
+  const stats = fs.statSync(fullPath);
+  return {
+    filename: safeName,
+    createdAt: new Date().toISOString(),
+    sizeBytes: stats.size,
+    restaurantCount: state.restaurants.length,
+    orderCount: state.orders.length,
+  };
+}
+
+export function listBackups(): BackupMeta[] {
+  ensureDirs();
+  const files = fs
+    .readdirSync(BACKUP_DIR)
+    .filter((f) => f.endsWith('.json'))
+    .sort()
+    .reverse()
+    .slice(0, 20);
+  return files.map((filename) => {
+    const fullPath = path.join(BACKUP_DIR, filename);
+    const stat = fs.statSync(fullPath);
+    let restaurantCount = 0;
+    let orderCount = 0;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8')) as Partial<DatabaseState>;
+      restaurantCount = parsed.restaurants?.length ?? 0;
+      orderCount = parsed.orders?.length ?? 0;
+    } catch {
+      // ignore parse errors on backup metadata
+    }
+    return {
+      filename,
+      createdAt: stat.mtime.toISOString(),
+      sizeBytes: stat.size,
+      restaurantCount,
+      orderCount,
+    };
+  });
+}
+
+export function readBackupFile(filename: string): string | null {
+  ensureDirs();
+  const safeName = path.basename(filename);
+  const resolved = path.resolve(BACKUP_DIR, safeName);
+  if (!resolved.startsWith(BACKUP_DIR + path.sep)) {
+    return null;
+  }
+  if (!fs.existsSync(resolved)) return null;
+  return fs.readFileSync(resolved, 'utf8');
+}
+
+export function recordErrorLog(
+  route: string,
+  method: string,
+  message: string,
+  statusCode: number,
+  restaurantId?: string | null,
+): void {
+  const db = loadDb();
+  db.errorLogs.unshift({
+    id: `err-${crypto.randomBytes(5).toString('hex')}`,
+    timestamp: new Date().toISOString(),
+    route: route.slice(0, 200),
+    method: method.slice(0, 16),
+    restaurantId: restaurantId ?? null,
+    message: message.slice(0, 400),
+    statusCode,
+  });
+  if (db.errorLogs.length > 100) {
+    db.errorLogs = db.errorLogs.slice(0, 100);
+  }
+  saveDb(db);
+}
+
+export function toPublicUser(user: StoredStaffUser): StaffUser {
+  const { passwordHash: _omit, ...publicFields } = user;
+  return {
+    ...publicFields,
+    serviceScope:
+      publicFields.role === 'super_admin' || publicFields.role === 'restaurant_owner'
+        ? 'both'
+        : normalizeStaffServiceScope(publicFields.serviceScope),
+  };
+}

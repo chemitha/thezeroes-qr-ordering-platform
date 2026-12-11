@@ -1,0 +1,2408 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import path from 'node:path';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import QRCode from 'qrcode';
+import { createServer as createViteServer } from 'vite';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  calculateItemUnitPrice,
+  calculateLineTotal,
+  calculateOrderSubtotal,
+  canOwnerSwitchServiceMode,
+  canStaffAccessLocation,
+  canTransitionOrderStatus,
+  computeOrderFingerprint,
+  formatLocationTitle,
+  formatServiceModeLabel,
+  getRemainingCodeAttempts,
+  isDeviceLockedOutForSession,
+  isLocationAllowedForMode,
+  isOpaqueQrUid,
+  isRestaurantAccessible,
+  isValidTablePinCode,
+  matchesQrLocationToken,
+  MAX_TABLE_CODE_ATTEMPTS,
+  normalizeLocationType,
+  normalizeServiceMode,
+  normalizeStaffServiceScope,
+  normalizeTablePinCode,
+  resolveEffectiveServiceMode,
+  restoreAtScopedIndex,
+  validateCancelReason,
+  validateLocationNumber,
+  validateOrderSubmission,
+  type OrderInputLine,
+} from './src/shared/orderLogic';
+import type {
+  CafeTable,
+  Category,
+  MenuItem,
+  Order,
+  OrderItem,
+  OrderStatus,
+  PublicTableSessionState,
+  Restaurant,
+  SelectedOption,
+  ServiceMode,
+  StaffServiceScope,
+  TableAccessRequest,
+  TableRequest,
+  TableRequestType,
+  TableSession,
+  UserRole,
+  WsEvent,
+} from './src/shared/types';
+import {
+  hashPassword,
+  signTableAccessToken,
+  signToken,
+  verifyPassword,
+  verifyTableAccessToken,
+  verifyToken,
+} from './server/auth';
+import {
+  createBackupSnapshot,
+  generateTablePinCode,
+  generateUniqueQrUid,
+  listBackups,
+  loadDb,
+  readBackupFile,
+  recordErrorLog,
+  saveDb,
+  toPublicUser,
+} from './server/store';
+
+interface AuthedRequest extends Request {
+  authUser?: {
+    userId: string;
+    restaurantId: string | null;
+    role: UserRole;
+    serviceScope: StaffServiceScope;
+  };
+}
+
+function getRestaurantActiveMode(restaurant: Restaurant): ServiceMode {
+  return resolveEffectiveServiceMode(
+    restaurant.provisionedServiceMode,
+    restaurant.activeServiceMode,
+  );
+}
+
+interface WsClientMeta {
+  ws: WebSocket;
+  restaurantIds: Set<string>;
+  isStaff: boolean;
+}
+
+const PORT = Number(process.env.PORT ?? 3000);
+const wsClients = new Set<WsClientMeta>();
+
+function broadcastToRestaurant(restaurantId: string, event: WsEvent): void {
+  const encoded = JSON.stringify(event);
+  for (const client of wsClients) {
+    if (
+      client.ws.readyState === WebSocket.OPEN &&
+      client.restaurantIds.has(restaurantId)
+    ) {
+      client.ws.send(encoded);
+    }
+  }
+}
+
+function broadcastToStaff(restaurantId: string, event: WsEvent): void {
+  const encoded = JSON.stringify(event);
+  for (const client of wsClients) {
+    if (
+      client.isStaff &&
+      client.ws.readyState === WebSocket.OPEN &&
+      client.restaurantIds.has(restaurantId)
+    ) {
+      client.ws.send(encoded);
+    }
+  }
+}
+
+function buildPublicTableSessionState(
+  db: ReturnType<typeof loadDb>,
+  restaurantId: string,
+  tableId: string,
+  guestDeviceId: string,
+): PublicTableSessionState {
+  const cleanDeviceId = guestDeviceId.trim();
+  const activeSession = db.tableSessions.find(
+    (s) => s.restaurantId === restaurantId && s.tableId === tableId && s.status === 'active',
+  );
+
+  const latestRequest = cleanDeviceId
+    ? db.tableAccessRequests
+        .filter(
+          (r) =>
+            r.restaurantId === restaurantId &&
+            r.tableId === tableId &&
+            r.guestDeviceId === cleanDeviceId,
+        )
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null
+    : null;
+
+  // Hide stale approved/denied requests from previously closed sessions
+  const visibleLatestRequest =
+    latestRequest &&
+    latestRequest.status === 'approved' &&
+    (!activeSession || latestRequest.sessionId !== activeSession.id)
+      ? null
+      : latestRequest &&
+          activeSession &&
+          latestRequest.status === 'denied' &&
+          Date.parse(latestRequest.createdAt) < Date.parse(activeSession.createdAt)
+        ? null
+        : latestRequest;
+
+  if (!activeSession) {
+    return {
+      hasActiveSession: false,
+      sessionId: null,
+      verified: false,
+      code: null,
+      tableAccessToken: null,
+      lockedOut: false,
+      attemptsRemaining: MAX_TABLE_CODE_ATTEMPTS,
+      latestRequest: visibleLatestRequest,
+    };
+  }
+
+  const lockedOut = cleanDeviceId
+    ? isDeviceLockedOutForSession(activeSession, cleanDeviceId)
+    : false;
+  const failedCount = cleanDeviceId
+    ? activeSession.failedAttemptsByDevice?.[cleanDeviceId] ?? 0
+    : 0;
+  const attemptsRemaining = getRemainingCodeAttempts(failedCount);
+
+  const isVerified =
+    Boolean(cleanDeviceId) &&
+    !lockedOut &&
+    (activeSession.verifiedDeviceIds?.includes(cleanDeviceId) ||
+      (visibleLatestRequest?.status === 'approved' &&
+        visibleLatestRequest.sessionId === activeSession.id));
+
+  if (isVerified) {
+    const tableAccessToken = signTableAccessToken({
+      sessionId: activeSession.id,
+      restaurantId,
+      tableId,
+      guestDeviceId: cleanDeviceId,
+    });
+    return {
+      hasActiveSession: true,
+      sessionId: activeSession.id,
+      verified: true,
+      code: activeSession.code,
+      tableAccessToken,
+      lockedOut: false,
+      attemptsRemaining: MAX_TABLE_CODE_ATTEMPTS,
+      latestRequest: visibleLatestRequest,
+    };
+  }
+
+  return {
+    hasActiveSession: true,
+    sessionId: activeSession.id,
+    verified: false,
+    code: null,
+    tableAccessToken: null,
+    lockedOut,
+    attemptsRemaining,
+    latestRequest: visibleLatestRequest,
+  };
+}
+
+function requireAuth(allowedRoles?: UserRole[]) {
+  return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const header = req.headers.authorization;
+    const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const payload = verifyToken(token);
+    if (!payload) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    const db = loadDb();
+    const user = db.users.find((u) => u.id === payload.userId && u.active);
+    if (!user) {
+      res.status(401).json({ error: 'User account is inactive or missing.' });
+      return;
+    }
+    if (allowedRoles && !allowedRoles.includes(user.role)) {
+      res.status(403).json({ error: 'Insufficient role permissions.' });
+      return;
+    }
+    req.authUser = {
+      userId: user.id,
+      restaurantId: user.restaurantId,
+      role: user.role,
+      serviceScope:
+        user.role === 'super_admin' || user.role === 'restaurant_owner'
+          ? 'both'
+          : normalizeStaffServiceScope(user.serviceScope),
+    };
+    next();
+  };
+}
+
+function getAuthedRestaurantId(req: AuthedRequest, res: Response): string | null {
+  const restaurantId = req.authUser?.restaurantId ?? null;
+  if (!restaurantId) {
+    res.status(403).json({ error: 'Account is not bound to a restaurant tenant.' });
+    return null;
+  }
+  const db = loadDb();
+  const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+  if (!restaurant) {
+    res.status(404).json({ error: 'Restaurant tenant not found.' });
+    return null;
+  }
+  if (!isRestaurantAccessible(restaurant)) {
+    res.status(403).json({
+      error: 'Restaurant account is deactivated or free trial has expired.',
+    });
+    return null;
+  }
+  return restaurantId;
+}
+
+export function createApiApp(): express.Express {
+  loadDb();
+
+  const app = express();
+  app.set('trust proxy', true);
+  app.use(express.json({ limit: '1mb' }));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    next();
+  });
+
+  // Health endpoint
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'thezeroes-saas', time: new Date().toISOString() });
+  });
+
+  // Public portal list of active cafés for quick table launch
+  app.get('/api/public/restaurants', (_req, res) => {
+    const db = loadDb();
+    const list = db.restaurants
+      .filter((r) => isRestaurantAccessible(r))
+      .map((r) => {
+        const provisionedServiceMode = normalizeServiceMode(r.provisionedServiceMode);
+        const activeServiceMode = getRestaurantActiveMode(r);
+        return {
+          slug: r.slug,
+          name: r.name,
+          nameSi: r.nameSi,
+          tagline: r.tagline,
+          openingHours: r.openingHours,
+          logoColor: r.logoColor,
+          logoInitials: r.logoInitials,
+          isOpen: r.isOpen,
+          provisionedServiceMode,
+          activeServiceMode,
+          tables: db.tables
+            .filter(
+              (t) =>
+                t.restaurantId === r.id &&
+                t.active &&
+                isLocationAllowedForMode(t.locationType, activeServiceMode, t.number),
+            )
+            .map((t) => ({
+              number: t.number,
+              label: t.label,
+              seats: t.seats,
+              qrCodeToken: t.qrCodeToken,
+              locationType: normalizeLocationType(t.locationType, t.number),
+            })),
+        };
+      });
+    res.json({ restaurants: list });
+  });
+
+  // Public Guest QR Menu endpoint (strictly scoped to single restaurant + unguessable QR UID)
+  app.get('/api/public/menu/:slug/:tableCode', (req, res) => {
+    const { slug, tableCode } = req.params;
+    const guestDeviceId =
+      typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant) {
+      res.status(404).json({ error: 'Restaurant not found.' });
+      return;
+    }
+    if (!isRestaurantAccessible(restaurant)) {
+      res.status(403).json({ error: 'This restaurant is currently unavailable.' });
+      return;
+    }
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({
+        error: 'Invalid or expired QR link. Please scan the table or room QR code again.',
+      });
+      return;
+    }
+    const activeServiceMode = getRestaurantActiveMode(restaurant);
+    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+      res.status(403).json({
+        error: `This property currently accepts orders for ${formatServiceModeLabel(activeServiceMode)} only.`,
+      });
+      return;
+    }
+
+    const categories = db.categories
+      .filter((c) => c.restaurantId === restaurant.id)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const menuItems = db.menuItems.filter((m) => m.restaurantId === restaurant.id);
+
+    const activeOrders = db.orders
+      .filter(
+        (o) =>
+          o.restaurantId === restaurant.id &&
+          o.tableId === table.id &&
+          o.status !== 'cancelled',
+      )
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 12);
+
+    const openRequests = db.tableRequests.filter(
+      (r) =>
+        r.restaurantId === restaurant.id &&
+        r.tableId === table.id &&
+        r.status === 'open',
+    );
+
+    const tableSession = buildPublicTableSessionState(
+      db,
+      restaurant.id,
+      table.id,
+      guestDeviceId,
+    );
+
+    res.json({
+      restaurant: {
+        id: restaurant.id,
+        slug: restaurant.slug,
+        name: restaurant.name,
+        nameSi: restaurant.nameSi,
+        tagline: restaurant.tagline,
+        address: restaurant.address,
+        openingHours: restaurant.openingHours,
+        logoColor: restaurant.logoColor,
+        logoInitials: restaurant.logoInitials,
+        isOpen: restaurant.isOpen,
+        provisionedServiceMode: normalizeServiceMode(restaurant.provisionedServiceMode),
+        activeServiceMode,
+      },
+      table: {
+        id: table.id,
+        locationType: normalizeLocationType(table.locationType, table.number),
+        number: table.number,
+        label: table.label,
+        seats: table.seats,
+        qrCodeToken: table.qrCodeToken,
+      },
+      tableSession,
+      categories,
+      menuItems,
+      orders: activeOrders,
+      openRequests,
+    });
+  });
+
+  // Public Guest: Ask waiter to unlock table and issue a one-time code
+  app.post('/api/public/table-access/request', (req, res) => {
+    const { slug, tableCode, guestDeviceId } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      guestDeviceId?: string;
+    };
+    const cleanDeviceId = String(guestDeviceId ?? '').trim().slice(0, 128);
+    if (cleanDeviceId.length < 6) {
+      res.status(400).json({ error: 'Device identifier is required.' });
+      return;
+    }
+
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+    const activeServiceMode = getRestaurantActiveMode(restaurant);
+    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+      res.status(403).json({
+        error: `This property currently operates in ${formatServiceModeLabel(activeServiceMode)} mode.`,
+      });
+      return;
+    }
+
+    const activeSession = db.tableSessions.find(
+      (s) => s.restaurantId === restaurant.id && s.tableId === table.id && s.status === 'active',
+    );
+    if (activeSession) {
+      if (isDeviceLockedOutForSession(activeSession, cleanDeviceId)) {
+        res.status(403).json({
+          error: 'Too many wrong code attempts (3/3). You are locked out for this table session.',
+          lockedOut: true,
+        });
+        return;
+      }
+      const state = buildPublicTableSessionState(db, restaurant.id, table.id, cleanDeviceId);
+      res.status(200).json({ tableSession: state, hasActiveSession: true });
+      return;
+    }
+
+    const existingPending = db.tableAccessRequests.find(
+      (r) =>
+        r.restaurantId === restaurant.id &&
+        r.tableId === table.id &&
+        r.guestDeviceId === cleanDeviceId &&
+        r.status === 'pending',
+    );
+    if (existingPending) {
+      res.status(200).json({
+        request: existingPending,
+        deduplicated: true,
+        tableSession: buildPublicTableSessionState(db, restaurant.id, table.id, cleanDeviceId),
+      });
+      return;
+    }
+
+    const accessRequest: TableAccessRequest = {
+      id: `treq-${crypto.randomBytes(5).toString('hex')}`,
+      restaurantId: restaurant.id,
+      restaurantSlug: restaurant.slug,
+      tableId: table.id,
+      tableNumber: table.number,
+      locationType: normalizeLocationType(table.locationType, table.number),
+      guestDeviceId: cleanDeviceId,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    db.tableAccessRequests.unshift(accessRequest);
+    saveDb(db);
+
+    broadcastToStaff(restaurant.id, {
+      type: 'table_access:requested',
+      payload: { request: accessRequest },
+    });
+
+    res.status(201).json({
+      request: accessRequest,
+      deduplicated: false,
+      tableSession: buildPublicTableSessionState(db, restaurant.id, table.id, cleanDeviceId),
+    });
+  });
+
+  // Public Guest: Friends at the table enter the 4-digit one-time code (3 wrong tries -> locked out)
+  app.post('/api/public/table-access/verify', (req, res) => {
+    const { slug, tableCode, guestDeviceId, code } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      guestDeviceId?: string;
+      code?: string;
+    };
+    const cleanDeviceId = String(guestDeviceId ?? '').trim().slice(0, 128);
+    if (cleanDeviceId.length < 6) {
+      res.status(400).json({ error: 'Device identifier is required.' });
+      return;
+    }
+    const cleanCode = normalizeTablePinCode(code);
+    if (!isValidTablePinCode(cleanCode)) {
+      res.status(400).json({ error: 'Please enter a valid 4-digit table code.' });
+      return;
+    }
+
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+
+    const activeSession = db.tableSessions.find(
+      (s) => s.restaurantId === restaurant.id && s.tableId === table.id && s.status === 'active',
+    );
+    if (!activeSession) {
+      res.status(409).json({
+        error: 'No active session for this table. Ask your waiter to unlock your table first.',
+      });
+      return;
+    }
+
+    if (isDeviceLockedOutForSession(activeSession, cleanDeviceId)) {
+      res.status(403).json({
+        error: 'Too many wrong tries (3/3). You are locked out for this table session.',
+        lockedOut: true,
+        attemptsRemaining: 0,
+      });
+      return;
+    }
+
+    if (cleanCode === activeSession.code) {
+      if (!Array.isArray(activeSession.verifiedDeviceIds)) {
+        activeSession.verifiedDeviceIds = [];
+      }
+      if (!activeSession.verifiedDeviceIds.includes(cleanDeviceId)) {
+        activeSession.verifiedDeviceIds.push(cleanDeviceId);
+      }
+      saveDb(db);
+      const tableSession = buildPublicTableSessionState(
+        db,
+        restaurant.id,
+        table.id,
+        cleanDeviceId,
+      );
+      res.status(200).json({ verified: true, tableSession });
+      return;
+    }
+
+    if (!activeSession.failedAttemptsByDevice) {
+      activeSession.failedAttemptsByDevice = {};
+    }
+    if (!Array.isArray(activeSession.lockedDeviceIds)) {
+      activeSession.lockedDeviceIds = [];
+    }
+    const nextFailed = (activeSession.failedAttemptsByDevice[cleanDeviceId] ?? 0) + 1;
+    activeSession.failedAttemptsByDevice[cleanDeviceId] = nextFailed;
+    const attemptsRemaining = getRemainingCodeAttempts(nextFailed);
+    const lockedOut = attemptsRemaining === 0;
+    if (lockedOut && !activeSession.lockedDeviceIds.includes(cleanDeviceId)) {
+      activeSession.lockedDeviceIds.push(cleanDeviceId);
+    }
+    saveDb(db);
+
+    res.status(403).json({
+      error: lockedOut
+        ? '3 wrong tries — you are locked out for this table session.'
+        : `Incorrect code. ${attemptsRemaining} ${attemptsRemaining === 1 ? 'try' : 'tries'} remaining.`,
+      lockedOut,
+      attemptsRemaining,
+    });
+  });
+
+  // Public Guest Order submission with duplicate protection, table verification & server-side pricing
+  app.post('/api/public/orders', (req, res) => {
+    const { slug, tableCode, tableAccessToken, idempotencyKey, items, customerNotes } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      tableAccessToken?: string;
+      idempotencyKey?: string;
+      items?: OrderInputLine[];
+      customerNotes?: string;
+    };
+
+    const validation = validateOrderSubmission({ tableCode, idempotencyKey, items });
+    if (!validation.valid) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant not available.' });
+      return;
+    }
+    if (!restaurant.isOpen) {
+      res.status(409).json({ error: 'Restaurant is currently closed for new orders.' });
+      return;
+    }
+
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+    const activeServiceMode = getRestaurantActiveMode(restaurant);
+    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+      res.status(403).json({
+        error: `This property currently operates in ${formatServiceModeLabel(activeServiceMode)} mode.`,
+      });
+      return;
+    }
+
+    const tokenPayload = verifyTableAccessToken(String(tableAccessToken ?? '').trim());
+    if (
+      !tokenPayload ||
+      tokenPayload.restaurantId !== restaurant.id ||
+      tokenPayload.tableId !== table.id
+    ) {
+      res.status(403).json({
+        error: 'Table verification required. Ask your waiter to accept or enter your table code.',
+      });
+      return;
+    }
+
+    const verifiedSession = db.tableSessions.find(
+      (s) =>
+        s.id === tokenPayload.sessionId &&
+        s.restaurantId === restaurant.id &&
+        s.tableId === table.id,
+    );
+    if (!verifiedSession || verifiedSession.status !== 'active') {
+      res.status(403).json({
+        error: 'This table session has ended after bill payment. Ask your waiter to start a new session.',
+      });
+      return;
+    }
+    if (isDeviceLockedOutForSession(verifiedSession, tokenPayload.guestDeviceId)) {
+      res.status(403).json({
+        error: 'This device is locked out for the current table session.',
+      });
+      return;
+    }
+
+    const cleanedKey = String(idempotencyKey).trim().slice(0, 128);
+    // 1. Exact idempotency key deduplication
+    const existingByKey = db.orders.find(
+      (o) => o.restaurantId === restaurant.id && o.idempotencyKey === cleanedKey,
+    );
+    if (existingByKey) {
+      res.status(200).json({ order: existingByKey, deduplicated: true });
+      return;
+    }
+
+    // 2. Rapid double-tap fingerprint deduplication (within 6 seconds)
+    const incomingFp = computeOrderFingerprint(
+      restaurant.id,
+      table.id,
+      items ?? [],
+      customerNotes ?? '',
+    );
+    const sixSecondsAgo = Date.now() - 6000;
+    const recentSame = db.orders.find((o) => {
+      if (o.restaurantId !== restaurant.id || o.tableId !== table.id) return false;
+      if (Date.parse(o.createdAt) < sixSecondsAgo) return false;
+      const existingFp = computeOrderFingerprint(
+        restaurant.id,
+        table.id,
+        o.items.map((oi) => ({
+          menuItemId: oi.menuItemId,
+          quantity: oi.quantity,
+          selectedOptionChoiceIds: oi.selectedOptions.map((so) => so.choiceId),
+          notes: oi.notes,
+        })),
+        o.customerNotes,
+      );
+      return existingFp === incomingFp;
+    });
+    if (recentSame) {
+      res.status(200).json({ order: recentSame, deduplicated: true });
+      return;
+    }
+
+    // Build authoritative order items from menu data
+    const orderItems: OrderItem[] = [];
+    for (const line of items ?? []) {
+      const menuItem = db.menuItems.find(
+        (m) => m.id === line.menuItemId && m.restaurantId === restaurant.id,
+      );
+      if (!menuItem) {
+        res.status(400).json({ error: 'One or more menu items no longer exist.' });
+        return;
+      }
+      if (menuItem.soldOut) {
+        res.status(409).json({
+          error: `"${menuItem.name}" is currently sold out. Please remove it from your cart.`,
+        });
+        return;
+      }
+
+      const selectedOptions: SelectedOption[] = [];
+      const chosenIds = new Set(line.selectedOptionChoiceIds ?? []);
+      for (const group of menuItem.optionGroups) {
+        const picked = group.choices.find((c) => chosenIds.has(c.id));
+        if (group.required && !picked && group.choices.length > 0) {
+          res.status(400).json({
+            error: `Please select "${group.name}" for ${menuItem.name}.`,
+          });
+          return;
+        }
+        if (picked) {
+          selectedOptions.push({
+            groupId: group.id,
+            groupName: group.name,
+            choiceId: picked.id,
+            choiceLabel: picked.label,
+            priceDelta: picked.priceDelta,
+          });
+        }
+      }
+
+      const unitPrice = calculateItemUnitPrice(menuItem.price, selectedOptions);
+      const lineTotal = calculateLineTotal(unitPrice, line.quantity);
+      orderItems.push({
+        id: `oi-${crypto.randomBytes(4).toString('hex')}`,
+        menuItemId: menuItem.id,
+        name: menuItem.name,
+        nameSi: menuItem.nameSi,
+        unitPrice,
+        quantity: line.quantity,
+        selectedOptions,
+        notes: String(line.notes ?? '').trim().slice(0, 200),
+        lineTotal,
+      });
+    }
+
+    const nextSeq = (db.orderSeqByRestaurant[restaurant.id] ?? 100) + 1;
+    db.orderSeqByRestaurant[restaurant.id] = nextSeq;
+    const nowIso = new Date().toISOString();
+
+    const newOrder: Order = {
+      id: `ord-${crypto.randomBytes(6).toString('hex')}`,
+      orderNumber: `ORD-${nextSeq}`,
+      restaurantId: restaurant.id,
+      restaurantSlug: restaurant.slug,
+      tableId: table.id,
+      tableNumber: table.number,
+      locationType: normalizeLocationType(table.locationType, table.number),
+      status: 'received',
+      items: orderItems,
+      customerNotes: String(customerNotes ?? '').trim().slice(0, 300),
+      subtotal: calculateOrderSubtotal(orderItems),
+      idempotencyKey: cleanedKey,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    db.orders.unshift(newOrder);
+    saveDb(db);
+    broadcastToRestaurant(restaurant.id, {
+      type: 'order:created',
+      payload: { order: newOrder },
+    });
+
+    res.status(201).json({ order: newOrder, deduplicated: false });
+  });
+
+  // Public Guest Call Waiter / Request Bill
+  app.post('/api/public/table-requests', (req, res) => {
+    const { slug, tableCode, type } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      type?: TableRequestType;
+    };
+    if (type !== 'call_waiter' && type !== 'request_bill') {
+      res.status(400).json({ error: 'Invalid table request type.' });
+      return;
+    }
+
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+    const activeServiceMode = getRestaurantActiveMode(restaurant);
+    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+      res.status(403).json({
+        error: `Requests for ${formatLocationTitle(table.locationType, table.number)} are disabled while property mode is ${formatServiceModeLabel(activeServiceMode)}.`,
+      });
+      return;
+    }
+
+    const existingOpen = db.tableRequests.find(
+      (r) =>
+        r.restaurantId === restaurant.id &&
+        r.tableId === table.id &&
+        r.type === type &&
+        r.status === 'open',
+    );
+    if (existingOpen) {
+      res.status(200).json({ request: existingOpen, deduplicated: true });
+      return;
+    }
+
+    const created: TableRequest = {
+      id: `req-${crypto.randomBytes(5).toString('hex')}`,
+      restaurantId: restaurant.id,
+      restaurantSlug: restaurant.slug,
+      tableId: table.id,
+      tableNumber: table.number,
+      locationType: normalizeLocationType(table.locationType, table.number),
+      type,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+    db.tableRequests.unshift(created);
+    saveDb(db);
+    broadcastToRestaurant(restaurant.id, {
+      type: 'table_request:created',
+      payload: { request: created },
+    });
+
+    res.status(201).json({ request: created, deduplicated: false });
+  });
+
+  // Authentication: Login & Current User
+  app.post('/api/auth/login', (req, res) => {
+    const { email, password } = req.body as { email?: string; password?: string };
+    const cleanEmail = String(email ?? '').trim().toLowerCase();
+    const rawPassword = String(password ?? '');
+
+    if (!cleanEmail || !rawPassword) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+
+    const db = loadDb();
+    const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (!user || !user.active || !verifyPassword(rawPassword, user.passwordHash)) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    const restaurant = user.restaurantId
+      ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
+      : null;
+
+    if (restaurant && !isRestaurantAccessible(restaurant)) {
+      res.status(403).json({
+        error: 'This restaurant subscription is paused or expired. Contact TheZeroes support.',
+      });
+      return;
+    }
+
+    const token = signToken({
+      userId: user.id,
+      restaurantId: user.restaurantId,
+      role: user.role,
+    });
+
+    res.json({
+      token,
+      user: toPublicUser(user),
+      restaurant,
+    });
+  });
+
+  app.get('/api/auth/me', requireAuth(), (req: AuthedRequest, res) => {
+    const db = loadDb();
+    const user = db.users.find((u) => u.id === req.authUser?.userId);
+    if (!user) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const restaurant = user.restaurantId
+      ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
+      : null;
+    res.json({ user: toPublicUser(user), restaurant });
+  });
+
+  // Tenant-Isolated Kitchen / Waiter / Admin Endpoints
+  app.get(
+    '/api/tenant/workspace',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const activeMode = getRestaurantActiveMode(restaurant);
+      const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
+      const role = req.authUser?.role;
+      const staffScope = currentStaff?.serviceScope ?? req.authUser?.serviceScope;
+
+      const allOrders = db.orders
+        .filter((o) => o.restaurantId === restaurantId)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      const orders =
+        role === 'restaurant_owner'
+          ? allOrders
+          : allOrders.filter((o) =>
+              canStaffAccessLocation(role, staffScope, o.locationType, activeMode, o.tableNumber),
+            );
+
+      const allRequests = db.tableRequests
+        .filter((r) => r.restaurantId === restaurantId)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      const tableRequests =
+        role === 'restaurant_owner'
+          ? allRequests
+          : allRequests.filter((r) =>
+              canStaffAccessLocation(role, staffScope, r.locationType, activeMode, r.tableNumber),
+            );
+
+      const allTables = db.tables.filter((t) => t.restaurantId === restaurantId);
+      const tables =
+        role === 'restaurant_owner'
+          ? allTables
+          : allTables.filter((t) =>
+              canStaffAccessLocation(role, staffScope, t.locationType, activeMode, t.number),
+            );
+
+      const allTableSessions = db.tableSessions
+        .filter((s) => s.restaurantId === restaurantId && s.status === 'active')
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      const tableSessions =
+        role === 'restaurant_owner'
+          ? allTableSessions
+          : allTableSessions.filter((s) =>
+              canStaffAccessLocation(role, staffScope, s.locationType, activeMode, s.tableNumber),
+            );
+
+      const allAccessRequests = db.tableAccessRequests
+        .filter((r) => r.restaurantId === restaurantId)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      const tableAccessRequests =
+        role === 'restaurant_owner'
+          ? allAccessRequests
+          : allAccessRequests.filter((r) =>
+              canStaffAccessLocation(role, staffScope, r.locationType, activeMode, r.tableNumber),
+            );
+
+      const categories = db.categories
+        .filter((c) => c.restaurantId === restaurantId)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const menuItems = db.menuItems.filter((m) => m.restaurantId === restaurantId);
+      const staff =
+        role === 'restaurant_owner'
+          ? db.users
+              .filter((u) => u.restaurantId === restaurantId)
+              .map(toPublicUser)
+          : [];
+
+      res.json({
+        restaurant,
+        currentUser: currentStaff ? toPublicUser(currentStaff) : null,
+        orders,
+        tableRequests,
+        tableSessions,
+        tableAccessRequests,
+        tables,
+        categories,
+        menuItems,
+        staff,
+      });
+    },
+  );
+
+  app.patch(
+    '/api/tenant/orders/:orderId/status',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { orderId } = req.params;
+      const { status, cancelReason } = req.body as {
+        status?: OrderStatus;
+        cancelReason?: string;
+      };
+
+      if (!status) {
+        res.status(400).json({ error: 'Target status is required.' });
+        return;
+      }
+
+      const db = loadDb();
+      const order = db.orders.find(
+        (o) => o.id === orderId && o.restaurantId === restaurantId,
+      );
+      if (!order) {
+        res.status(404).json({ error: 'Order not found in your restaurant.' });
+        return;
+      }
+
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
+      if (
+        req.authUser?.role !== 'restaurant_owner' &&
+        !canStaffAccessLocation(
+          req.authUser?.role,
+          currentStaff?.serviceScope ?? req.authUser?.serviceScope,
+          order.locationType,
+          getRestaurantActiveMode(restaurant),
+          order.tableNumber,
+        )
+      ) {
+        res.status(403).json({
+          error: 'Your staff account is assigned to a different service channel.',
+        });
+        return;
+      }
+
+      if (!canTransitionOrderStatus(order.status, status)) {
+        res.status(400).json({
+          error: `Cannot transition order from "${order.status}" to "${status}".`,
+        });
+        return;
+      }
+
+      if (status === 'cancelled') {
+        const reasonCheck = validateCancelReason(cancelReason);
+        if (!reasonCheck.valid) {
+          res.status(400).json({ error: reasonCheck.error });
+          return;
+        }
+        order.cancelReason = reasonCheck.cleaned;
+      }
+
+      order.status = status;
+      order.updatedAt = new Date().toISOString();
+      saveDb(db);
+
+      broadcastToRestaurant(restaurantId, {
+        type: 'order:updated',
+        payload: { order },
+      });
+
+      res.json({ order });
+    },
+  );
+
+  app.patch(
+    '/api/tenant/table-requests/:id/acknowledge',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const reqEntry = db.tableRequests.find(
+        (r) => r.id === req.params.id && r.restaurantId === restaurantId,
+      );
+      if (!reqEntry) {
+        res.status(404).json({ error: 'Table request not found.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
+      if (
+        req.authUser?.role !== 'restaurant_owner' &&
+        !canStaffAccessLocation(
+          req.authUser?.role,
+          currentStaff?.serviceScope ?? req.authUser?.serviceScope,
+          reqEntry.locationType,
+          getRestaurantActiveMode(restaurant),
+          reqEntry.tableNumber,
+        )
+      ) {
+        res.status(403).json({
+          error: 'Your staff account is assigned to a different service channel.',
+        });
+        return;
+      }
+      reqEntry.status = 'acknowledged';
+      reqEntry.acknowledgedAt = new Date().toISOString();
+      saveDb(db);
+
+      broadcastToRestaurant(restaurantId, {
+        type: 'table_request:resolved',
+        payload: { request: reqEntry },
+      });
+      res.json({ request: reqEntry });
+    },
+  );
+
+  // Waiter / Staff: Accept guest "Ask to Order" -> generates table's one-time code
+  app.post(
+    '/api/tenant/table-access/:requestId/approve',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const accessReq = db.tableAccessRequests.find(
+        (r) => r.id === req.params.requestId && r.restaurantId === restaurantId,
+      );
+      if (!accessReq) {
+        res.status(404).json({ error: 'Table access request not found.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
+      if (
+        req.authUser?.role !== 'restaurant_owner' &&
+        !canStaffAccessLocation(
+          req.authUser?.role,
+          currentStaff?.serviceScope ?? req.authUser?.serviceScope,
+          accessReq.locationType,
+          getRestaurantActiveMode(restaurant),
+          accessReq.tableNumber,
+        )
+      ) {
+        res.status(403).json({
+          error: 'Your staff account is assigned to a different service channel.',
+        });
+        return;
+      }
+
+      if (accessReq.status === 'denied') {
+        res.status(409).json({ error: 'This request was already denied.' });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      let session = db.tableSessions.find(
+        (s) =>
+          s.restaurantId === restaurantId &&
+          s.tableId === accessReq.tableId &&
+          s.status === 'active',
+      );
+      if (!session) {
+        session = {
+          id: `tsess-${crypto.randomBytes(5).toString('hex')}`,
+          restaurantId,
+          tableId: accessReq.tableId,
+          tableNumber: accessReq.tableNumber,
+          locationType: normalizeLocationType(accessReq.locationType, accessReq.tableNumber),
+          code: generateTablePinCode(),
+          status: 'active',
+          createdAt: nowIso,
+          approvedByUserId: currentStaff?.id,
+          approvedByName: currentStaff?.name ?? 'Waiter',
+          failedAttemptsByDevice: {},
+          lockedDeviceIds: [],
+          verifiedDeviceIds: [accessReq.guestDeviceId],
+        };
+        db.tableSessions.unshift(session);
+      } else {
+        if (!Array.isArray(session.verifiedDeviceIds)) {
+          session.verifiedDeviceIds = [];
+        }
+        if (!session.verifiedDeviceIds.includes(accessReq.guestDeviceId)) {
+          session.verifiedDeviceIds.push(accessReq.guestDeviceId);
+        }
+      }
+
+      accessReq.status = 'approved';
+      accessReq.sessionId = session.id;
+      accessReq.resolvedAt = nowIso;
+      accessReq.resolvedByName = currentStaff?.name ?? 'Waiter';
+      saveDb(db);
+
+      // Send code only to authenticated staff; public WS gets sessionId/tableId without code
+      broadcastToStaff(restaurantId, {
+        type: 'table_session:updated',
+        payload: { session },
+      });
+      broadcastToRestaurant(restaurantId, {
+        type: 'table_access:approved',
+        payload: {
+          request: accessReq,
+          sessionId: session.id,
+          tableId: session.tableId,
+        },
+      });
+
+      res.json({ request: accessReq, session });
+    },
+  );
+
+  // Waiter / Staff: Deny guest "Ask to Order" (e.g., nobody at the table -> no code, no order)
+  app.post(
+    '/api/tenant/table-access/:requestId/deny',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const accessReq = db.tableAccessRequests.find(
+        (r) => r.id === req.params.requestId && r.restaurantId === restaurantId,
+      );
+      if (!accessReq) {
+        res.status(404).json({ error: 'Table access request not found.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
+      if (
+        req.authUser?.role !== 'restaurant_owner' &&
+        !canStaffAccessLocation(
+          req.authUser?.role,
+          currentStaff?.serviceScope ?? req.authUser?.serviceScope,
+          accessReq.locationType,
+          getRestaurantActiveMode(restaurant),
+          accessReq.tableNumber,
+        )
+      ) {
+        res.status(403).json({
+          error: 'Your staff account is assigned to a different service channel.',
+        });
+        return;
+      }
+
+      if (accessReq.status === 'approved') {
+        res.status(409).json({ error: 'This request was already approved.' });
+        return;
+      }
+
+      accessReq.status = 'denied';
+      accessReq.resolvedAt = new Date().toISOString();
+      accessReq.resolvedByName = currentStaff?.name ?? 'Waiter';
+      saveDb(db);
+
+      broadcastToRestaurant(restaurantId, {
+        type: 'table_access:denied',
+        payload: { request: accessReq },
+      });
+
+      res.json({ request: accessReq });
+    },
+  );
+
+  // Waiter / Staff: Bill Paid / Close Table Session (invalidates one-time code & all guest tokens)
+  app.post(
+    '/api/tenant/table-sessions/:sessionId/close',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const session = db.tableSessions.find(
+        (s) => s.id === req.params.sessionId && s.restaurantId === restaurantId,
+      );
+      if (!session) {
+        res.status(404).json({ error: 'Table session not found.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
+      if (
+        req.authUser?.role !== 'restaurant_owner' &&
+        !canStaffAccessLocation(
+          req.authUser?.role,
+          currentStaff?.serviceScope ?? req.authUser?.serviceScope,
+          session.locationType,
+          getRestaurantActiveMode(restaurant),
+          session.tableNumber,
+        )
+      ) {
+        res.status(403).json({
+          error: 'Your staff account is assigned to a different service channel.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      session.status = 'closed';
+      session.closedAt = nowIso;
+
+      // Acknowledge any open bill requests for this table when settling/closing
+      for (const reqItem of db.tableRequests) {
+        if (
+          reqItem.restaurantId === restaurantId &&
+          reqItem.tableId === session.tableId &&
+          reqItem.type === 'request_bill' &&
+          reqItem.status === 'open'
+        ) {
+          reqItem.status = 'acknowledged';
+          reqItem.acknowledgedAt = nowIso;
+          broadcastToRestaurant(restaurantId, {
+            type: 'table_request:resolved',
+            payload: { request: reqItem },
+          });
+        }
+      }
+
+      saveDb(db);
+
+      broadcastToRestaurant(restaurantId, {
+        type: 'table_session:closed',
+        payload: {
+          sessionId: session.id,
+          tableId: session.tableId,
+          tableNumber: session.tableNumber,
+        },
+      });
+
+      res.json({ session });
+    },
+  );
+
+  // Restaurant Owner: Categories & Menu Management
+  app.post(
+    '/api/tenant/categories',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { name, nameSi } = req.body as { name?: string; nameSi?: string };
+      const cleanName = String(name ?? '').trim();
+      if (cleanName.length < 2 || cleanName.length > 60) {
+        res.status(400).json({ error: 'Category name must be 2–60 characters.' });
+        return;
+      }
+      const db = loadDb();
+      const existingCount = db.categories.filter(
+        (c) => c.restaurantId === restaurantId,
+      ).length;
+      const category: Category = {
+        id: `cat-${crypto.randomBytes(4).toString('hex')}`,
+        restaurantId,
+        name: cleanName,
+        nameSi: String(nameSi ?? '').trim().slice(0, 80),
+        sortOrder: existingCount + 1,
+      };
+      db.categories.push(category);
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'menu:updated',
+        payload: { restaurantId },
+      });
+      res.status(201).json({ category });
+    },
+  );
+
+  app.delete(
+    '/api/tenant/categories/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const inUse = db.menuItems.some(
+        (m) => m.restaurantId === restaurantId && m.categoryId === req.params.id,
+      );
+      if (inUse) {
+        res.status(409).json({
+          error: 'Remove or reassign menu items in this category before deleting it.',
+        });
+        return;
+      }
+      const before = db.categories.length;
+      db.categories = db.categories.filter(
+        (c) => !(c.id === req.params.id && c.restaurantId === restaurantId),
+      );
+      if (db.categories.length === before) {
+        res.status(404).json({ error: 'Category not found.' });
+        return;
+      }
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'menu:updated',
+        payload: { restaurantId },
+      });
+      res.json({ deleted: true });
+    },
+  );
+
+  app.post(
+    '/api/tenant/menu-items',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const body = req.body as Partial<MenuItem>;
+      const cleanName = String(body.name ?? '').trim();
+      const price = Number(body.price);
+      if (cleanName.length < 2 || cleanName.length > 80) {
+        res.status(400).json({ error: 'Item name must be 2–80 characters.' });
+        return;
+      }
+      if (!Number.isFinite(price) || price <= 0 || price > 250000) {
+        res.status(400).json({ error: 'Price must be a positive LKR value.' });
+        return;
+      }
+
+      const db = loadDb();
+      const category = db.categories.find(
+        (c) => c.id === body.categoryId && c.restaurantId === restaurantId,
+      );
+      if (!category) {
+        res.status(400).json({ error: 'Valid category is required.' });
+        return;
+      }
+
+      const item: MenuItem = {
+        id: `item-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId,
+        categoryId: category.id,
+        name: cleanName,
+        nameSi: String(body.nameSi ?? '').trim().slice(0, 100),
+        description: String(body.description ?? '').trim().slice(0, 260),
+        descriptionSi: String(body.descriptionSi ?? '').trim().slice(0, 260),
+        price: Math.round(price),
+        imageUrl:
+          typeof body.imageUrl === 'string' && body.imageUrl.startsWith('/src/assets/')
+            ? body.imageUrl
+            : undefined,
+        visualKey:
+          typeof body.visualKey === 'string' ? body.visualKey.slice(0, 40) : 'ceylon_tea',
+        soldOut: Boolean(body.soldOut),
+        prepMinutes: Math.max(1, Math.min(90, Number(body.prepMinutes) || 8)),
+        optionGroups: Array.isArray(body.optionGroups) ? body.optionGroups.slice(0, 4) : [],
+      };
+      db.menuItems.push(item);
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'menu:updated',
+        payload: { restaurantId },
+      });
+      res.status(201).json({ item });
+    },
+  );
+
+  app.patch(
+    '/api/tenant/menu-items/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const item = db.menuItems.find(
+        (m) => m.id === req.params.id && m.restaurantId === restaurantId,
+      );
+      if (!item) {
+        res.status(404).json({ error: 'Menu item not found.' });
+        return;
+      }
+      const patch = req.body as Partial<MenuItem>;
+      if (typeof patch.name === 'string' && patch.name.trim().length >= 2) {
+        item.name = patch.name.trim().slice(0, 80);
+      }
+      if (typeof patch.nameSi === 'string') {
+        item.nameSi = patch.nameSi.trim().slice(0, 100);
+      }
+      if (typeof patch.description === 'string') {
+        item.description = patch.description.trim().slice(0, 260);
+      }
+      if (typeof patch.descriptionSi === 'string') {
+        item.descriptionSi = patch.descriptionSi.trim().slice(0, 260);
+      }
+      if (typeof patch.price === 'number' && Number.isFinite(patch.price) && patch.price > 0) {
+        item.price = Math.round(patch.price);
+      }
+      if (typeof patch.soldOut === 'boolean') {
+        item.soldOut = patch.soldOut;
+      }
+      if (typeof patch.categoryId === 'string') {
+        const catExists = db.categories.some(
+          (c) => c.id === patch.categoryId && c.restaurantId === restaurantId,
+        );
+        if (catExists) item.categoryId = patch.categoryId;
+      }
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'menu:updated',
+        payload: { restaurantId },
+      });
+      res.json({ item });
+    },
+  );
+
+  app.delete(
+    '/api/tenant/menu-items/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const before = db.menuItems.length;
+      db.menuItems = db.menuItems.filter(
+        (m) => !(m.id === req.params.id && m.restaurantId === restaurantId),
+      );
+      if (db.menuItems.length === before) {
+        res.status(404).json({ error: 'Menu item not found.' });
+        return;
+      }
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'menu:updated',
+        payload: { restaurantId },
+      });
+      res.json({ deleted: true });
+    },
+  );
+
+  app.post(
+    '/api/tenant/menu-items/restore',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { item: rawItem, index } = req.body as {
+        item?: Partial<MenuItem>;
+        index?: number;
+      };
+      if (!rawItem || typeof rawItem !== 'object') {
+        res.status(400).json({ error: 'Menu item payload is required to restore.' });
+        return;
+      }
+
+      const cleanName = String(rawItem.name ?? '').trim();
+      const price = Number(rawItem.price);
+      if (cleanName.length < 2 || cleanName.length > 80) {
+        res.status(400).json({ error: 'Item name must be 2–80 characters.' });
+        return;
+      }
+      if (!Number.isFinite(price) || price <= 0 || price > 250000) {
+        res.status(400).json({ error: 'Price must be a positive LKR value.' });
+        return;
+      }
+
+      const db = loadDb();
+      const category = db.categories.find(
+        (c) => c.id === rawItem.categoryId && c.restaurantId === restaurantId,
+      );
+      if (!category) {
+        res.status(400).json({ error: 'Category for restored item no longer exists.' });
+        return;
+      }
+
+      const requestedId =
+        typeof rawItem.id === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(rawItem.id)
+          ? rawItem.id
+          : `item-${crypto.randomBytes(5).toString('hex')}`;
+
+      const existingSameTenant = db.menuItems.find(
+        (m) => m.id === requestedId && m.restaurantId === restaurantId,
+      );
+      if (existingSameTenant) {
+        res.json({ item: existingSameTenant });
+        return;
+      }
+
+      const safeId = db.menuItems.some((m) => m.id === requestedId)
+        ? `item-${crypto.randomBytes(5).toString('hex')}`
+        : requestedId;
+
+      const restoredItem: MenuItem = {
+        id: safeId,
+        restaurantId,
+        categoryId: category.id,
+        name: cleanName,
+        nameSi: String(rawItem.nameSi ?? '').trim().slice(0, 100),
+        description: String(rawItem.description ?? '').trim().slice(0, 260),
+        descriptionSi: String(rawItem.descriptionSi ?? '').trim().slice(0, 260),
+        price: Math.round(price),
+        imageUrl:
+          typeof rawItem.imageUrl === 'string' && rawItem.imageUrl.startsWith('/src/assets/')
+            ? rawItem.imageUrl
+            : undefined,
+        visualKey:
+          typeof rawItem.visualKey === 'string'
+            ? rawItem.visualKey.slice(0, 40)
+            : 'ceylon_tea',
+        soldOut: Boolean(rawItem.soldOut),
+        prepMinutes: Math.max(1, Math.min(90, Number(rawItem.prepMinutes) || 8)),
+        optionGroups: Array.isArray(rawItem.optionGroups)
+          ? rawItem.optionGroups.slice(0, 4)
+          : [],
+      };
+
+      db.menuItems = restoreAtScopedIndex(db.menuItems, restoredItem, index);
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'menu:updated',
+        payload: { restaurantId },
+      });
+      res.status(201).json({ item: restoredItem });
+    },
+  );
+
+  // Restaurant Owner: Table & Room Management & QR Code Generator
+  app.post(
+    '/api/tenant/tables',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { number, label, seats, locationType } = req.body as {
+        number?: string;
+        label?: string;
+        seats?: number;
+        locationType?: string;
+      };
+      const codeCheck = validateLocationNumber(number);
+      if (!codeCheck.valid) {
+        res.status(400).json({ error: codeCheck.error });
+        return;
+      }
+      const cleanNum = codeCheck.cleaned;
+      const resolvedType = normalizeLocationType(locationType, cleanNum);
+
+      const db = loadDb();
+      const duplicate = db.tables.some(
+        (t) =>
+          t.restaurantId === restaurantId &&
+          t.number.toUpperCase() === cleanNum,
+      );
+      if (duplicate) {
+        res.status(409).json({
+          error: `${formatLocationTitle(resolvedType, cleanNum)} already exists.`,
+        });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const activeMode = getRestaurantActiveMode(restaurant);
+      if (!isLocationAllowedForMode(resolvedType, activeMode, cleanNum)) {
+        res.status(403).json({
+          error: `Cannot add a ${resolvedType === 'room' ? 'Hotel Room' : 'Dining Table'} while property mode is ${formatServiceModeLabel(activeMode)}.`,
+        });
+        return;
+      }
+      const cleanLabel = String(label ?? '').trim().slice(0, 40);
+      const table: CafeTable = {
+        id: `${resolvedType === 'room' ? 'rm' : 'tbl'}-${crypto.randomBytes(4).toString('hex')}`,
+        restaurantId,
+        locationType: resolvedType,
+        number: cleanNum,
+        label: cleanLabel || formatLocationTitle(resolvedType, cleanNum),
+        seats: Math.max(1, Math.min(24, Number(seats) || (resolvedType === 'room' ? 2 : 4))),
+        qrCodeToken: generateUniqueQrUid(db.tables),
+        active: true,
+      };
+      db.tables.push(table);
+      saveDb(db);
+      res.status(201).json({ table });
+    },
+  );
+
+  app.delete(
+    '/api/tenant/tables/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const before = db.tables.length;
+      db.tables = db.tables.filter(
+        (t) => !(t.id === req.params.id && t.restaurantId === restaurantId),
+      );
+      if (db.tables.length === before) {
+        res.status(404).json({ error: 'Table or room not found.' });
+        return;
+      }
+      saveDb(db);
+      res.json({ deleted: true });
+    },
+  );
+
+  app.post(
+    '/api/tenant/tables/restore',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { table: rawTable, index } = req.body as {
+        table?: Partial<CafeTable>;
+        index?: number;
+      };
+      if (!rawTable || typeof rawTable !== 'object') {
+        res.status(400).json({ error: 'Location payload is required to restore.' });
+        return;
+      }
+      const codeCheck = validateLocationNumber(rawTable.number);
+      if (!codeCheck.valid) {
+        res.status(400).json({ error: codeCheck.error });
+        return;
+      }
+      const cleanNum = codeCheck.cleaned;
+      const resolvedType = normalizeLocationType(rawTable.locationType, cleanNum);
+
+      const db = loadDb();
+      const requestedId =
+        typeof rawTable.id === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(rawTable.id)
+          ? rawTable.id
+          : `${resolvedType === 'room' ? 'rm' : 'tbl'}-${crypto.randomBytes(4).toString('hex')}`;
+
+      const existingSameTenant = db.tables.find(
+        (t) => t.id === requestedId && t.restaurantId === restaurantId,
+      );
+      if (existingSameTenant) {
+        res.json({ table: existingSameTenant });
+        return;
+      }
+
+      const duplicateNum = db.tables.some(
+        (t) =>
+          t.restaurantId === restaurantId &&
+          t.number.toUpperCase() === cleanNum,
+      );
+      if (duplicateNum) {
+        res.status(409).json({
+          error: `${formatLocationTitle(resolvedType, cleanNum)} already exists.`,
+        });
+        return;
+      }
+
+      const safeId = db.tables.some((t) => t.id === requestedId)
+        ? `${resolvedType === 'room' ? 'rm' : 'tbl'}-${crypto.randomBytes(4).toString('hex')}`
+        : requestedId;
+      const cleanToken =
+        typeof rawTable.qrCodeToken === 'string' &&
+        isOpaqueQrUid(rawTable.qrCodeToken, cleanNum) &&
+        !db.tables.some(
+          (t) => t.qrCodeToken.toLowerCase() === rawTable.qrCodeToken!.toLowerCase(),
+        )
+          ? rawTable.qrCodeToken
+          : generateUniqueQrUid(db.tables);
+
+      const cleanLabel = String(rawTable.label ?? '').trim().slice(0, 40);
+      const restoredTable: CafeTable = {
+        id: safeId,
+        restaurantId,
+        locationType: resolvedType,
+        number: cleanNum,
+        label: cleanLabel || formatLocationTitle(resolvedType, cleanNum),
+        seats: Math.max(1, Math.min(24, Number(rawTable.seats) || (resolvedType === 'room' ? 2 : 4))),
+        qrCodeToken: cleanToken,
+        active: rawTable.active !== false,
+      };
+
+      db.tables = restoreAtScopedIndex(db.tables, restoredTable, index);
+      saveDb(db);
+      res.status(201).json({ table: restoredTable });
+    },
+  );
+
+  app.get(
+    '/api/tenant/tables/:id/qr',
+    requireAuth(['restaurant_owner']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const table = db.tables.find(
+        (t) => t.id === req.params.id && t.restaurantId === restaurantId,
+      );
+      if (!table) {
+        res.status(404).json({ error: 'Table not found.' });
+        return;
+      }
+      const host = req.get('host') ?? `localhost:${PORT}`;
+      const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+      const baseOrigin = process.env.APP_URL?.startsWith('http')
+        ? process.env.APP_URL.replace(/\/$/, '')
+        : `${protocol}://${host}`;
+      const targetUrl = `${baseOrigin}/menu/${restaurant.slug}/${table.qrCodeToken}`;
+      const qrDataUrl = await QRCode.toDataURL(targetUrl, {
+        width: 320,
+        margin: 2,
+        color: { dark: '#0F172A', light: '#FFFFFF' },
+      });
+      res.json({ targetUrl, qrDataUrl, table, restaurantName: restaurant.name });
+    },
+  );
+
+  app.post(
+    '/api/tenant/tables/:id/regenerate-qr',
+    requireAuth(['restaurant_owner']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const table = db.tables.find(
+        (t) => t.id === req.params.id && t.restaurantId === restaurantId,
+      );
+      if (!table) {
+        res.status(404).json({ error: 'Table or room not found.' });
+        return;
+      }
+      table.qrCodeToken = generateUniqueQrUid(db.tables);
+      saveDb(db);
+      const host = req.get('host') ?? `localhost:${PORT}`;
+      const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+      const baseOrigin = process.env.APP_URL?.startsWith('http')
+        ? process.env.APP_URL.replace(/\/$/, '')
+        : `${protocol}://${host}`;
+      const targetUrl = `${baseOrigin}/menu/${restaurant.slug}/${table.qrCodeToken}`;
+      const qrDataUrl = await QRCode.toDataURL(targetUrl, {
+        width: 320,
+        margin: 2,
+        color: { dark: '#0F172A', light: '#FFFFFF' },
+      });
+      res.json({ targetUrl, qrDataUrl, table, restaurantName: restaurant.name });
+    },
+  );
+
+  // Restaurant Owner: Settings & Open/Close switch
+  app.patch(
+    '/api/tenant/settings',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const patch = req.body as Partial<Restaurant>;
+
+      if (typeof patch.name === 'string' && patch.name.trim().length >= 2) {
+        restaurant.name = patch.name.trim().slice(0, 80);
+      }
+      if (typeof patch.nameSi === 'string') {
+        restaurant.nameSi = patch.nameSi.trim().slice(0, 100);
+      }
+      if (typeof patch.tagline === 'string') {
+        restaurant.tagline = patch.tagline.trim().slice(0, 160);
+      }
+      if (typeof patch.address === 'string') {
+        restaurant.address = patch.address.trim().slice(0, 140);
+      }
+      if (typeof patch.contactPhone === 'string') {
+        restaurant.contactPhone = patch.contactPhone.trim().slice(0, 40);
+      }
+      if (typeof patch.contactEmail === 'string') {
+        restaurant.contactEmail = patch.contactEmail.trim().slice(0, 80);
+      }
+      if (typeof patch.openingHours === 'string') {
+        restaurant.openingHours = patch.openingHours.trim().slice(0, 80);
+      }
+      if (typeof patch.logoColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(patch.logoColor)) {
+        restaurant.logoColor = patch.logoColor;
+      }
+      if (typeof patch.logoInitials === 'string' && patch.logoInitials.trim().length > 0) {
+        restaurant.logoInitials = patch.logoInitials.trim().slice(0, 3).toUpperCase();
+      }
+      if (typeof patch.isOpen === 'boolean') {
+        restaurant.isOpen = patch.isOpen;
+      }
+      if (typeof patch.activeServiceMode === 'string') {
+        if (!canOwnerSwitchServiceMode(restaurant.provisionedServiceMode)) {
+          res.status(403).json({
+            error: `Service mode is locked to ${formatServiceModeLabel(restaurant.provisionedServiceMode)} by Platform Super Admin.`,
+          });
+          return;
+        }
+        restaurant.activeServiceMode = resolveEffectiveServiceMode(
+          restaurant.provisionedServiceMode,
+          patch.activeServiceMode,
+        );
+      }
+
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'restaurant:updated',
+        payload: { restaurant },
+      });
+      res.json({ restaurant });
+    },
+  );
+
+  app.post(
+    '/api/tenant/staff',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { name, email, password, role, serviceScope } = req.body as {
+        name?: string;
+        email?: string;
+        password?: string;
+        role?: UserRole;
+        serviceScope?: StaffServiceScope;
+      };
+      if (role !== 'kitchen' && role !== 'waiter' && role !== 'restaurant_owner') {
+        res.status(400).json({ error: 'Invalid staff role.' });
+        return;
+      }
+      const cleanEmail = String(email ?? '').trim().toLowerCase();
+      const cleanName = String(name ?? '').trim();
+      if (!cleanEmail.includes('@') || cleanName.length < 2) {
+        res.status(400).json({ error: 'Valid name and email are required.' });
+        return;
+      }
+      if (!password || password.length < 6) {
+        res.status(400).json({ error: 'Password must be at least 6 characters.' });
+        return;
+      }
+      const db = loadDb();
+      if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+        res.status(409).json({ error: 'A user with this email already exists.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const provisioned = normalizeServiceMode(restaurant.provisionedServiceMode);
+      const assignedScope: StaffServiceScope =
+        role === 'restaurant_owner'
+          ? 'both'
+          : provisioned === 'tables'
+            ? 'tables'
+            : provisioned === 'rooms'
+              ? 'rooms'
+              : normalizeStaffServiceScope(serviceScope);
+
+      const staffUser = {
+        id: `usr-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId,
+        name: cleanName.slice(0, 60),
+        email: cleanEmail.slice(0, 100),
+        role,
+        serviceScope: assignedScope,
+        active: true,
+        passwordHash: hashPassword(password),
+        createdAt: new Date().toISOString(),
+      };
+      db.users.push(staffUser);
+      saveDb(db);
+      res.status(201).json({ user: toPublicUser(staffUser) });
+    },
+  );
+
+  app.patch(
+    '/api/tenant/staff/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const targetUser = db.users.find(
+        (u) => u.id === req.params.id && u.restaurantId === restaurantId,
+      );
+      if (!targetUser) {
+        res.status(404).json({ error: 'Staff member not found.' });
+        return;
+      }
+      const { serviceScope, active } = req.body as {
+        serviceScope?: StaffServiceScope;
+        active?: boolean;
+      };
+      if (typeof active === 'boolean' && targetUser.id !== req.authUser?.userId) {
+        targetUser.active = active;
+      }
+      if (typeof serviceScope === 'string') {
+        if (targetUser.role === 'restaurant_owner') {
+          res.status(400).json({ error: 'Owner accounts always oversee all active property channels.' });
+          return;
+        }
+        const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+        const provisioned = normalizeServiceMode(restaurant.provisionedServiceMode);
+        if (provisioned !== 'tables_rooms') {
+          res.status(403).json({
+            error: `Staff channel is locked to ${formatServiceModeLabel(provisioned)} by Super Admin.`,
+          });
+          return;
+        }
+        targetUser.serviceScope = normalizeStaffServiceScope(serviceScope);
+      }
+      saveDb(db);
+      res.json({ user: toPublicUser(targetUser) });
+    },
+  );
+
+  // Super Admin (TheZeroes) Multi-Tenant Platform Endpoints
+  app.get(
+    '/api/super/overview',
+    requireAuth(['super_admin']),
+    (_req: AuthedRequest, res) => {
+      const db = loadDb();
+      const restaurants = db.restaurants.map((r) => {
+        const restOrders = db.orders.filter((o) => o.restaurantId === r.id);
+        const tenantLocations = db.tables.filter((t) => t.restaurantId === r.id && t.active);
+        const activeTables = tenantLocations.filter(
+          (t) => normalizeLocationType(t.locationType, t.number) === 'table',
+        ).length;
+        const activeRooms = tenantLocations.filter(
+          (t) => normalizeLocationType(t.locationType, t.number) === 'room',
+        ).length;
+        const staffCount = db.users.filter((u) => u.restaurantId === r.id).length;
+        return {
+          ...r,
+          stats: {
+            totalOrders: restOrders.length,
+            activeOrders: restOrders.filter(
+              (o) => o.status !== 'served' && o.status !== 'cancelled',
+            ).length,
+            revenueLkr: restOrders
+              .filter((o) => o.status !== 'cancelled')
+              .reduce((s, o) => s + o.subtotal, 0),
+            activeTables,
+            activeRooms,
+            staffCount,
+          },
+        };
+      });
+
+      res.json({
+        restaurants,
+        errorLogs: db.errorLogs.slice(0, 50),
+        backups: listBackups(),
+      });
+    },
+  );
+
+  app.post(
+    '/api/super/restaurants',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const {
+        name,
+        nameSi,
+        slug,
+        address,
+        contactPhone,
+        contactEmail,
+        ownerName,
+        ownerEmail,
+        ownerPassword,
+        trialDays,
+        provisionedServiceMode,
+      } = req.body as {
+        name?: string;
+        nameSi?: string;
+        slug?: string;
+        address?: string;
+        contactPhone?: string;
+        contactEmail?: string;
+        ownerName?: string;
+        ownerEmail?: string;
+        ownerPassword?: string;
+        trialDays?: number;
+        provisionedServiceMode?: ServiceMode;
+      };
+
+      const cleanName = String(name ?? '').trim();
+      const cleanSlug = String(slug ?? cleanName)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 40);
+      const cleanOwnerEmail = String(ownerEmail ?? '').trim().toLowerCase();
+
+      if (cleanName.length < 2 || cleanSlug.length < 2) {
+        res.status(400).json({ error: 'Valid restaurant name and slug are required.' });
+        return;
+      }
+      if (!cleanOwnerEmail.includes('@') || !ownerPassword || ownerPassword.length < 6) {
+        res.status(400).json({
+          error: 'Valid owner email and password (6+ chars) are required.',
+        });
+        return;
+      }
+
+      const db = loadDb();
+      if (db.restaurants.some((r) => r.slug === cleanSlug)) {
+        res.status(409).json({ error: `Slug "${cleanSlug}" is already registered.` });
+        return;
+      }
+      if (db.users.some((u) => u.email.toLowerCase() === cleanOwnerEmail)) {
+        res.status(409).json({ error: 'Owner email is already in use.' });
+        return;
+      }
+
+      const days = Math.max(1, Math.min(90, Number(trialDays) || 14));
+      const now = new Date();
+      const trialEnd = new Date(now.getTime() + days * 86400000);
+      const restaurantId = `rest-${crypto.randomBytes(5).toString('hex')}`;
+      const initials = cleanName
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() ?? '')
+        .join('') || 'TZ';
+      const safeMode = normalizeServiceMode(provisionedServiceMode);
+
+      const restaurant: Restaurant = {
+        id: restaurantId,
+        slug: cleanSlug,
+        name: cleanName,
+        nameSi: String(nameSi ?? '').trim() || cleanName,
+        tagline:
+          safeMode === 'rooms'
+            ? 'In-room hotel QR dining service'
+            : safeMode === 'tables'
+              ? 'Table QR dining & express kitchen service'
+              : 'Boutique hotel dining & in-room QR service',
+        address: String(address ?? 'Colombo, Sri Lanka').trim(),
+        contactPhone: String(contactPhone ?? '+94 11 000 0000').trim(),
+        contactEmail: String(contactEmail ?? cleanOwnerEmail).trim(),
+        openingHours: '08:00 AM – 10:00 PM',
+        logoColor: '#2563EB',
+        logoInitials: initials,
+        isOpen: true,
+        isActive: true,
+        trialStartsAt: now.toISOString(),
+        trialEndsAt: trialEnd.toISOString(),
+        planName: `Free Trial (${days} Days)`,
+        provisionedServiceMode: safeMode,
+        activeServiceMode: safeMode,
+        createdAt: now.toISOString(),
+      };
+
+      const defaultCat: Category = {
+        id: `cat-${crypto.randomBytes(4).toString('hex')}`,
+        restaurantId,
+        name: 'Signature Items',
+        nameSi: 'විශේෂ ආහාර',
+        sortOrder: 1,
+      };
+
+      const starterTables: CafeTable[] = [];
+      if (safeMode === 'tables' || safeMode === 'tables_rooms') {
+        ['T01', 'T02', 'T03', 'T04'].forEach((num, idx) => {
+          starterTables.push({
+            id: `tbl-${crypto.randomBytes(4).toString('hex')}`,
+            restaurantId,
+            locationType: 'table',
+            number: num,
+            label: `Table 0${idx + 1}`,
+            seats: 4,
+            qrCodeToken: generateUniqueQrUid([...db.tables, ...starterTables]),
+            active: true,
+          });
+        });
+      }
+      if (safeMode === 'rooms' || safeMode === 'tables_rooms') {
+        ['R101', 'R102', 'R201'].forEach((num) => {
+          starterTables.push({
+            id: `rm-${crypto.randomBytes(4).toString('hex')}`,
+            restaurantId,
+            locationType: 'room',
+            number: num,
+            label: num === 'R201' ? 'Suite 201' : `Room ${num.slice(1)}`,
+            seats: num === 'R201' ? 4 : 2,
+            qrCodeToken: generateUniqueQrUid([...db.tables, ...starterTables]),
+            active: true,
+          });
+        });
+      }
+
+      const ownerUser = {
+        id: `usr-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId,
+        name: String(ownerName ?? 'Café Owner').trim(),
+        email: cleanOwnerEmail,
+        role: 'restaurant_owner' as const,
+        active: true,
+        passwordHash: hashPassword(ownerPassword),
+        createdAt: now.toISOString(),
+      };
+
+      db.restaurants.push(restaurant);
+      db.categories.push(defaultCat);
+      db.tables.push(...starterTables);
+      db.users.push(ownerUser);
+      db.orderSeqByRestaurant[restaurantId] = 100;
+      saveDb(db);
+
+      res.status(201).json({
+        restaurant,
+        owner: toPublicUser(ownerUser),
+      });
+    },
+  );
+
+  app.patch(
+    '/api/super/restaurants/:id',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === req.params.id);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Restaurant not found.' });
+        return;
+      }
+      const { isActive, extendTrialDays, planName, provisionedServiceMode, activeServiceMode } =
+        req.body as {
+          isActive?: boolean;
+          extendTrialDays?: number;
+          planName?: string;
+          provisionedServiceMode?: ServiceMode;
+          activeServiceMode?: ServiceMode;
+        };
+
+      if (typeof isActive === 'boolean') {
+        restaurant.isActive = isActive;
+      }
+      if (typeof extendTrialDays === 'number' && extendTrialDays > 0 && extendTrialDays <= 90) {
+        const base = Math.max(Date.now(), Date.parse(restaurant.trialEndsAt) || Date.now());
+        restaurant.trialEndsAt = new Date(base + extendTrialDays * 86400000).toISOString();
+      }
+      if (typeof planName === 'string' && planName.trim().length > 0) {
+        restaurant.planName = planName.trim().slice(0, 60);
+      }
+      if (typeof provisionedServiceMode === 'string') {
+        const nextProvisioned = normalizeServiceMode(provisionedServiceMode);
+        restaurant.provisionedServiceMode = nextProvisioned;
+        restaurant.activeServiceMode = resolveEffectiveServiceMode(
+          nextProvisioned,
+          activeServiceMode ?? restaurant.activeServiceMode,
+        );
+      } else if (typeof activeServiceMode === 'string') {
+        restaurant.activeServiceMode = resolveEffectiveServiceMode(
+          restaurant.provisionedServiceMode,
+          activeServiceMode,
+        );
+      }
+
+      saveDb(db);
+      broadcastToRestaurant(restaurant.id, {
+        type: 'restaurant:updated',
+        payload: { restaurant },
+      });
+      res.json({ restaurant });
+    },
+  );
+
+  app.post(
+    '/api/super/backups',
+    requireAuth(['super_admin']),
+    (_req: AuthedRequest, res) => {
+      const db = loadDb();
+      const backup = createBackupSnapshot(db);
+      res.status(201).json({ backup, backups: listBackups() });
+    },
+  );
+
+  app.get(
+    '/api/super/backups/:filename',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const content = readBackupFile(req.params.filename);
+      if (!content) {
+        res.status(404).json({ error: 'Backup file not found.' });
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${path.basename(req.params.filename)}"`,
+      );
+      res.send(content);
+    },
+  );
+
+  // Error logger middleware for /api/*
+  app.use('/api', (err: Error, req: AuthedRequest, res: Response, _next: NextFunction) => {
+    recordErrorLog(
+      req.originalUrl,
+      req.method,
+      err.message || 'Internal server error',
+      500,
+      req.authUser?.restaurantId ?? null,
+    );
+    res.status(500).json({ error: 'Unexpected server error.' });
+  });
+
+  return app;
+}
+
+async function startServer(): Promise<void> {
+  const app = createApiApp();
+
+  // Vite dev middleware or static dist serving
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    const meta: WsClientMeta = { ws, restaurantIds: new Set(), isStaff: false };
+    wsClients.add(meta);
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString()) as {
+          type?: string;
+          restaurantSlug?: string;
+          token?: string;
+        };
+        const db = loadDb();
+
+        if (msg.type === 'subscribe_guest' && typeof msg.restaurantSlug === 'string') {
+          const r = db.restaurants.find((item) => item.slug === msg.restaurantSlug);
+          if (r && isRestaurantAccessible(r)) {
+            meta.restaurantIds.clear();
+            meta.restaurantIds.add(r.id);
+            meta.isStaff = false;
+            ws.send(
+              JSON.stringify({
+                type: 'connected',
+                payload: { scope: `guest:${r.slug}`, serverTime: new Date().toISOString() },
+              }),
+            );
+          }
+        } else if (msg.type === 'subscribe_staff' && typeof msg.token === 'string') {
+          const payload = verifyToken(msg.token);
+          if (payload && payload.restaurantId) {
+            meta.restaurantIds.clear();
+            meta.restaurantIds.add(payload.restaurantId);
+            meta.isStaff = true;
+            ws.send(
+              JSON.stringify({
+                type: 'connected',
+                payload: {
+                  scope: `staff:${payload.restaurantId}`,
+                  serverTime: new Date().toISOString(),
+                },
+              }),
+            );
+          }
+        }
+      } catch {
+        // ignore malformed ws frames
+      }
+    });
+
+    ws.on('close', () => {
+      wsClients.delete(meta);
+    });
+  });
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`TheZeroes server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+if (process.env.VERCEL !== '1') {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

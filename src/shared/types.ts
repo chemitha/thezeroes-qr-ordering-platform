@@ -1,0 +1,243 @@
+export type UserRole = 'super_admin' | 'restaurant_owner' | 'kitchen' | 'waiter';
+
+export type Language = 'en' | 'si';
+
+export type OrderStatus = 'received' | 'preparing' | 'ready' | 'served' | 'cancelled';
+
+export type TableRequestType = 'call_waiter' | 'request_bill';
+
+export type ServiceLocationType = 'table' | 'room';
+
+export type ServiceMode = 'tables' | 'rooms' | 'tables_rooms';
+
+export type StaffServiceScope = 'tables' | 'rooms' | 'both';
+
+export interface Restaurant {
+  id: string;
+  slug: string;
+  name: string;
+  nameSi: string;
+  tagline: string;
+  address: string;
+  contactPhone: string;
+  contactEmail: string;
+  openingHours: string;
+  logoColor: string;
+  logoInitials: string;
+  isOpen: boolean;
+  isActive: boolean;
+  trialStartsAt: string;
+  trialEndsAt: string;
+  planName: string;
+  provisionedServiceMode?: ServiceMode;
+  activeServiceMode?: ServiceMode;
+  createdAt: string;
+}
+
+export interface Category {
+  id: string;
+  restaurantId: string;
+  name: string;
+  nameSi: string;
+  sortOrder: number;
+}
+
+export interface MenuOptionChoice {
+  id: string;
+  label: string;
+  labelSi: string;
+  priceDelta: number;
+}
+
+export interface MenuOptionGroup {
+  id: string;
+  name: string;
+  nameSi: string;
+  required: boolean;
+  choices: MenuOptionChoice[];
+}
+
+export interface MenuItem {
+  id: string;
+  restaurantId: string;
+  categoryId: string;
+  name: string;
+  nameSi: string;
+  description: string;
+  descriptionSi: string;
+  price: number;
+  imageUrl?: string;
+  visualKey?: string;
+  soldOut: boolean;
+  prepMinutes: number;
+  optionGroups: MenuOptionGroup[];
+}
+
+export interface CafeTable {
+  id: string;
+  restaurantId: string;
+  locationType: ServiceLocationType;
+  number: string;
+  label: string;
+  seats: number;
+  qrCodeToken: string;
+  active: boolean;
+}
+
+export interface SelectedOption {
+  groupId: string;
+  groupName: string;
+  choiceId: string;
+  choiceLabel: string;
+  priceDelta: number;
+}
+
+export interface OrderItem {
+  id: string;
+  menuItemId: string;
+  name: string;
+  nameSi: string;
+  unitPrice: number;
+  quantity: number;
+  selectedOptions: SelectedOption[];
+  notes: string;
+  lineTotal: number;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  restaurantId: string;
+  restaurantSlug: string;
+  tableId: string;
+  tableNumber: string;
+  locationType?: ServiceLocationType;
+  status: OrderStatus;
+  items: OrderItem[];
+  customerNotes: string;
+  subtotal: number;
+  cancelReason?: string;
+  idempotencyKey: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TableRequest {
+  id: string;
+  restaurantId: string;
+  restaurantSlug: string;
+  tableId: string;
+  tableNumber: string;
+  locationType?: ServiceLocationType;
+  type: TableRequestType;
+  status: 'open' | 'acknowledged';
+  createdAt: string;
+  acknowledgedAt?: string;
+}
+
+export interface StaffUser {
+  id: string;
+  restaurantId: string | null;
+  name: string;
+  email: string;
+  role: UserRole;
+  serviceScope?: StaffServiceScope;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface ErrorLogEntry {
+  id: string;
+  timestamp: string;
+  route: string;
+  method: string;
+  restaurantId?: string | null;
+  message: string;
+  statusCode: number;
+}
+
+export interface BackupMeta {
+  filename: string;
+  createdAt: string;
+  sizeBytes: number;
+  restaurantCount: number;
+  orderCount: number;
+}
+
+export interface AuthSession {
+  token: string;
+  user: StaffUser;
+  restaurant: Restaurant | null;
+}
+
+export type TableAccessRequestStatus = 'pending' | 'approved' | 'denied';
+
+export interface TableSession {
+  id: string;
+  restaurantId: string;
+  tableId: string;
+  tableNumber: string;
+  locationType?: ServiceLocationType;
+  code: string;
+  status: 'active' | 'closed';
+  createdAt: string;
+  closedAt?: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  failedAttemptsByDevice: Record<string, number>;
+  lockedDeviceIds: string[];
+  verifiedDeviceIds: string[];
+}
+
+export interface TableAccessRequest {
+  id: string;
+  restaurantId: string;
+  restaurantSlug: string;
+  tableId: string;
+  tableNumber: string;
+  locationType?: ServiceLocationType;
+  guestDeviceId: string;
+  status: TableAccessRequestStatus;
+  sessionId?: string;
+  createdAt: string;
+  resolvedAt?: string;
+  resolvedByName?: string;
+}
+
+export interface PublicTableSessionState {
+  hasActiveSession: boolean;
+  sessionId: string | null;
+  verified: boolean;
+  code: string | null;
+  tableAccessToken: string | null;
+  lockedOut: boolean;
+  attemptsRemaining: number;
+  latestRequest: TableAccessRequest | null;
+}
+
+export type WsEvent =
+  | { type: 'connected'; payload: { scope: string; serverTime: string } }
+  | { type: 'order:created'; payload: { order: Order } }
+  | { type: 'order:updated'; payload: { order: Order } }
+  | { type: 'table_request:created'; payload: { request: TableRequest } }
+  | { type: 'table_request:resolved'; payload: { request: TableRequest } }
+  | { type: 'table_access:requested'; payload: { request: TableAccessRequest } }
+  | {
+      type: 'table_access:approved';
+      payload: {
+        request: TableAccessRequest;
+        sessionId: string;
+        tableId: string;
+      };
+    }
+  | { type: 'table_access:denied'; payload: { request: TableAccessRequest } }
+  | {
+      type: 'table_session:updated';
+      payload: { session: TableSession };
+    }
+  | {
+      type: 'table_session:closed';
+      payload: { sessionId: string; tableId: string; tableNumber: string };
+    }
+  | { type: 'menu:updated'; payload: { restaurantId: string } }
+  | { type: 'restaurant:updated'; payload: { restaurant: Restaurant } };

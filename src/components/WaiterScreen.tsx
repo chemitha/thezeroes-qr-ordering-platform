@@ -1,0 +1,910 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Bell,
+  CheckCircle2,
+  KeyRound,
+  Receipt,
+  ShieldCheck,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from 'lucide-react';
+import {
+  canStaffAccessLocation,
+  formatLocationTitle,
+  formatLkr,
+  formatServiceModeLabel,
+  formatStaffScopeLabel,
+  getEffectiveStaffScope,
+  normalizeLocationType,
+  resolveEffectiveServiceMode,
+} from '../shared/orderLogic';
+import type {
+  AuthSession,
+  Order,
+  Restaurant,
+  ServiceLocationType,
+  StaffUser,
+  TableAccessRequest,
+  TableRequest,
+  TableSession,
+  WsEvent,
+} from '../shared/types';
+import { apiRequest, useRestaurantSocket } from '../utils/api';
+import { playWaiterChime } from '../utils/sound';
+
+interface WorkspaceResponse {
+  restaurant: Restaurant;
+  currentUser?: StaffUser | null;
+  orders: Order[];
+  tableRequests: TableRequest[];
+  tableSessions?: TableSession[];
+  tableAccessRequests?: TableAccessRequest[];
+}
+
+interface WaiterScreenProps {
+  session: AuthSession;
+  onNavigate: (path: string) => void;
+  onLogout: () => void;
+}
+
+export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProps) {
+  const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
+  const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [requests, setRequests] = useState<TableRequest[]>([]);
+  const [tableSessions, setTableSessions] = useState<TableSession[]>([]);
+  const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
+  const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>('all');
+  const [loading, setLoading] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    try {
+      const res = await apiRequest<WorkspaceResponse>('/api/tenant/workspace', {
+        token: session.token,
+      });
+      setRestaurant(res.restaurant);
+      if (res.currentUser) {
+        setCurrentUser(res.currentUser);
+      }
+      setOrders(res.orders);
+      setRequests(res.tableRequests);
+      setTableSessions(res.tableSessions ?? []);
+      setAccessRequests(res.tableAccessRequests ?? []);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load waiter queue.');
+    } finally {
+      setLoading(false);
+    }
+  }, [session.token]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const activeMode = resolveEffectiveServiceMode(
+    restaurant?.provisionedServiceMode,
+    restaurant?.activeServiceMode,
+  );
+  const effectiveScope =
+    currentUser.role === 'restaurant_owner'
+      ? activeMode === 'tables'
+        ? 'tables'
+        : activeMode === 'rooms'
+          ? 'rooms'
+          : 'both'
+      : getEffectiveStaffScope(currentUser.serviceScope, activeMode);
+
+  const handleWsEvent = useCallback(
+    (event: WsEvent) => {
+      if (event.type === 'order:created') {
+        const order = event.payload.order;
+        if (
+          !canStaffAccessLocation(
+            currentUser.role,
+            currentUser.serviceScope,
+            order.locationType,
+            activeMode,
+            order.tableNumber,
+          )
+        ) {
+          return;
+        }
+        setOrders((prev) =>
+          prev.some((o) => o.id === order.id) ? prev : [order, ...prev],
+        );
+      } else if (event.type === 'order:updated') {
+        const updated = event.payload.order;
+        if (
+          !canStaffAccessLocation(
+            currentUser.role,
+            currentUser.serviceScope,
+            updated.locationType,
+            activeMode,
+            updated.tableNumber,
+          )
+        ) {
+          return;
+        }
+        setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+        if (updated.status === 'ready' && soundEnabled) {
+          playWaiterChime();
+        }
+      } else if (event.type === 'table_request:created') {
+        const req = event.payload.request;
+        if (
+          !canStaffAccessLocation(
+            currentUser.role,
+            currentUser.serviceScope,
+            req.locationType,
+            activeMode,
+            req.tableNumber,
+          )
+        ) {
+          return;
+        }
+        setRequests((prev) =>
+          prev.some((r) => r.id === req.id) ? prev : [req, ...prev],
+        );
+        if (soundEnabled) playWaiterChime();
+      } else if (event.type === 'table_request:resolved') {
+        const resolved = event.payload.request;
+        setRequests((prev) =>
+          prev.map((r) => (r.id === resolved.id ? resolved : r)),
+        );
+      } else if (event.type === 'table_access:requested') {
+        const accessReq = event.payload.request;
+        if (
+          !canStaffAccessLocation(
+            currentUser.role,
+            currentUser.serviceScope,
+            accessReq.locationType,
+            activeMode,
+            accessReq.tableNumber,
+          )
+        ) {
+          return;
+        }
+        setAccessRequests((prev) =>
+          prev.some((r) => r.id === accessReq.id) ? prev : [accessReq, ...prev],
+        );
+        if (soundEnabled) playWaiterChime();
+      } else if (
+        event.type === 'table_access:approved' ||
+        event.type === 'table_access:denied'
+      ) {
+        const resolved = event.payload.request;
+        setAccessRequests((prev) =>
+          prev.map((r) => (r.id === resolved.id ? resolved : r)),
+        );
+      } else if (event.type === 'table_session:updated') {
+        const sess = event.payload.session;
+        if (
+          !canStaffAccessLocation(
+            currentUser.role,
+            currentUser.serviceScope,
+            sess.locationType,
+            activeMode,
+            sess.tableNumber,
+          )
+        ) {
+          return;
+        }
+        setTableSessions((prev) => {
+          const exists = prev.some((s) => s.id === sess.id);
+          if (sess.status !== 'active') {
+            return prev.filter((s) => s.id !== sess.id);
+          }
+          return exists
+            ? prev.map((s) => (s.id === sess.id ? sess : s))
+            : [sess, ...prev];
+        });
+      } else if (event.type === 'table_session:closed') {
+        const { sessionId } = event.payload;
+        setTableSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      } else if (event.type === 'restaurant:updated') {
+        setRestaurant(event.payload.restaurant);
+        void loadData();
+      }
+    },
+    [soundEnabled, currentUser.role, currentUser.serviceScope, activeMode, loadData],
+  );
+
+  useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent);
+
+  const markServed = async (orderId: string) => {
+    setBusyId(orderId);
+    try {
+      const res = await apiRequest<{ order: Order }>(
+        `/api/tenant/orders/${encodeURIComponent(orderId)}/status`,
+        {
+          method: 'PATCH',
+          token: session.token,
+          body: { status: 'served' },
+        },
+      );
+      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to mark served.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const acknowledgeRequest = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await apiRequest<{ request: TableRequest }>(
+        `/api/tenant/table-requests/${encodeURIComponent(id)}/acknowledge`,
+        { method: 'PATCH', token: session.token },
+      );
+      setRequests((prev) =>
+        prev.map((r) => (r.id === res.request.id ? res.request : r)),
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to acknowledge request.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const approveAccessRequest = async (requestId: string) => {
+    setBusyId(requestId);
+    try {
+      const res = await apiRequest<{
+        request: TableAccessRequest;
+        session: TableSession;
+      }>(`/api/tenant/table-access/${encodeURIComponent(requestId)}/approve`, {
+        method: 'POST',
+        token: session.token,
+      });
+      setAccessRequests((prev) =>
+        prev.map((r) => (r.id === res.request.id ? res.request : r)),
+      );
+      setTableSessions((prev) =>
+        prev.some((s) => s.id === res.session.id)
+          ? prev.map((s) => (s.id === res.session.id ? res.session : s))
+          : [res.session, ...prev],
+      );
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to approve table request.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const denyAccessRequest = async (requestId: string) => {
+    setBusyId(requestId);
+    try {
+      const res = await apiRequest<{ request: TableAccessRequest }>(
+        `/api/tenant/table-access/${encodeURIComponent(requestId)}/deny`,
+        { method: 'POST', token: session.token },
+      );
+      setAccessRequests((prev) =>
+        prev.map((r) => (r.id === res.request.id ? res.request : r)),
+      );
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to deny table request.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const closeTableSession = async (sessionId: string) => {
+    setBusyId(sessionId);
+    try {
+      await apiRequest<{ session: TableSession }>(
+        `/api/tenant/table-sessions/${encodeURIComponent(sessionId)}/close`,
+        { method: 'POST', token: session.token },
+      );
+      setTableSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to close table session.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const scopedOrders = orders.filter((o) => {
+    if (
+      !canStaffAccessLocation(
+        currentUser.role,
+        currentUser.serviceScope,
+        o.locationType,
+        activeMode,
+        o.tableNumber,
+      )
+    ) {
+      return false;
+    }
+    if (effectiveScope === 'both' && channelTab !== 'all') {
+      return normalizeLocationType(o.locationType, o.tableNumber) === channelTab;
+    }
+    return true;
+  });
+
+  const scopedRequests = requests.filter((r) => {
+    if (
+      !canStaffAccessLocation(
+        currentUser.role,
+        currentUser.serviceScope,
+        r.locationType,
+        activeMode,
+        r.tableNumber,
+      )
+    ) {
+      return false;
+    }
+    if (effectiveScope === 'both' && channelTab !== 'all') {
+      return normalizeLocationType(r.locationType, r.tableNumber) === channelTab;
+    }
+    return true;
+  });
+
+  const readyOrders = scopedOrders.filter((o) => o.status === 'ready');
+  const openRequests = scopedRequests.filter((r) => r.status === 'open');
+  const preparingOrders = scopedOrders.filter(
+    (o) => o.status === 'received' || o.status === 'preparing',
+  );
+
+  const pendingAccessRequests = accessRequests.filter((r) => {
+    if (r.status !== 'pending') return false;
+    if (
+      !canStaffAccessLocation(
+        currentUser.role,
+        currentUser.serviceScope,
+        r.locationType,
+        activeMode,
+        r.tableNumber,
+      )
+    ) {
+      return false;
+    }
+    if (effectiveScope === 'both' && channelTab !== 'all') {
+      return normalizeLocationType(r.locationType, r.tableNumber) === channelTab;
+    }
+    return true;
+  });
+
+  const scopedSessions = tableSessions.filter((s) => {
+    if (s.status !== 'active') return false;
+    if (
+      !canStaffAccessLocation(
+        currentUser.role,
+        currentUser.serviceScope,
+        s.locationType,
+        activeMode,
+        s.tableNumber,
+      )
+    ) {
+      return false;
+    }
+    if (effectiveScope === 'both' && channelTab !== 'all') {
+      return normalizeLocationType(s.locationType, s.tableNumber) === channelTab;
+    }
+    return true;
+  });
+
+  const tableAlertsCount =
+    orders.filter(
+      (o) =>
+        o.status === 'ready' &&
+        normalizeLocationType(o.locationType, o.tableNumber) === 'table',
+    ).length +
+    requests.filter(
+      (r) =>
+        r.status === 'open' &&
+        normalizeLocationType(r.locationType, r.tableNumber) === 'table',
+    ).length;
+  const roomAlertsCount =
+    orders.filter(
+      (o) =>
+        o.status === 'ready' &&
+        normalizeLocationType(o.locationType, o.tableNumber) === 'room',
+    ).length +
+    requests.filter(
+      (r) =>
+        r.status === 'open' &&
+        normalizeLocationType(r.locationType, r.tableNumber) === 'room',
+    ).length;
+
+  const roleHeaderTitle =
+    effectiveScope === 'tables'
+      ? `${restaurant?.name ?? 'Service'} · Dining Floor Waiter`
+      : effectiveScope === 'rooms'
+        ? `${restaurant?.name ?? 'Service'} · Hotel Room Runner`
+        : `${restaurant?.name ?? 'Service'} · Waiter & Room Runner`;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+      <header className="bg-white border-b border-slate-200 px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('/')}
+            aria-label="Back to portal"
+            className="w-10 h-10 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-slate-950 truncate">
+              {roleHeaderTitle}
+            </h1>
+            <p className="text-xs text-slate-500 truncate">
+              {readyOrders.length} ready for delivery · {openRequests.length}{' '}
+              {effectiveScope === 'rooms'
+                ? 'room calls'
+                : effectiveScope === 'tables'
+                  ? 'table calls'
+                  : 'table & room calls'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              if (next) playWaiterChime();
+            }}
+            className="h-10 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-4 h-4 text-blue-600" />
+            ) : (
+              <VolumeX className="w-4 h-4 text-slate-400" />
+            )}
+            <span className="hidden sm:inline">
+              {soundEnabled ? 'Alerts On' : 'Muted'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('/kitchen')}
+            className="h-10 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer"
+          >
+            Kitchen View
+          </button>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="h-10 px-3 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
+          >
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      {/* Runner Channel Isolation / Switcher Strip */}
+      <div className="border-b border-slate-200 bg-white px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        {effectiveScope === 'both' ? (
+          <>
+            <div
+              role="group"
+              aria-label="Waiter and room runner channel filter"
+              className="inline-flex items-center p-1 bg-slate-100 rounded-lg"
+            >
+              {(
+                [
+                  { id: 'all', label: `All Active (${tableAlertsCount + roomAlertsCount})` },
+                  { id: 'table', label: `Dining Waiter · Tables (${tableAlertsCount})` },
+                  { id: 'room', label: `Room Runner · Rooms (${roomAlertsCount})` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setChannelTab(opt.id)}
+                  className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    channelTab === opt.id
+                      ? 'bg-slate-950 text-white'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-xs text-slate-500">
+              Switch between Dining Floor and Hotel Rooms or view both
+            </span>
+          </>
+        ) : effectiveScope === 'none' ? (
+          <div className="text-xs font-semibold text-amber-800">
+            Your login is scoped to {formatStaffScopeLabel(currentUser.serviceScope)}, currently disabled under {formatServiceModeLabel(activeMode)}.
+          </div>
+        ) : (
+          <div className="flex items-center justify-between w-full text-xs">
+            <span className="font-semibold text-blue-700">
+              Dedicated Channel: {effectiveScope === 'rooms' ? 'Hotel Rooms Only (Dining table alerts excluded)' : 'Dining Tables Only (Hotel room alerts excluded)'}
+            </span>
+            <span className="text-slate-500">
+              Signed in as {currentUser.name}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {errorMsg && (
+        <div className="max-w-7xl mx-auto w-full px-5 pt-4">
+          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+            {errorMsg}
+          </div>
+        </div>
+      )}
+
+      <main className="max-w-7xl mx-auto w-full p-5 grid lg:grid-cols-12 gap-6 items-start">
+        {/* Ready for Pickup (Primary Focus) */}
+        <section className="lg:col-span-7 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-bold text-slate-950">Ready to Serve</h2>
+            <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+              {readyOrders.length} {readyOrders.length === 1 ? 'order' : 'orders'} ready
+            </span>
+          </div>
+
+          {loading ? (
+            <div className="h-44 bg-white border border-slate-200 rounded-xl animate-pulse" />
+          ) : readyOrders.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+              All ready orders have been served. Waiting for kitchen alerts.
+            </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-4">
+              {readyOrders.map((order) => {
+                const isRoom =
+                  normalizeLocationType(order.locationType, order.tableNumber) === 'room';
+                const locationTitle = formatLocationTitle(order.locationType, order.tableNumber);
+                return (
+                  <article
+                    key={order.id}
+                    className="bg-white border-2 border-emerald-500 rounded-xl p-5 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <div>
+                          <div className="text-2xl font-extrabold text-slate-950 tabular-nums">
+                            {locationTitle}
+                          </div>
+                          <div
+                            className={`text-xs font-semibold mt-0.5 ${
+                              isRoom ? 'text-blue-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {isRoom ? 'Room Service Delivery' : 'Dining Table Service'}
+                          </div>
+                        </div>
+                        <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md tabular-nums shrink-0">
+                          READY · {order.orderNumber}
+                        </span>
+                      </div>
+
+                      <ul className="space-y-1.5 mb-4 text-sm text-slate-800">
+                        {order.items.map((item) => (
+                          <li key={item.id}>
+                            <span className="font-mono font-bold tabular-nums mr-1.5">
+                              {item.quantity}×
+                            </span>
+                            {item.name}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busyId === order.id}
+                      onClick={() => markServed(order.id)}
+                      className="w-full min-h-[44px] px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      {isRoom
+                        ? `Mark Delivered to ${locationTitle}`
+                        : `Mark Served to ${locationTitle}`}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {/* In-Progress Kitchen Watch */}
+          <div className="pt-4">
+            <h3 className="text-sm font-bold text-slate-700 mb-3">
+              In Kitchen Pipeline ({preparingOrders.length})
+            </h3>
+            {preparingOrders.length === 0 ? (
+              <p className="text-xs text-slate-500">No active orders in kitchen.</p>
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+                {preparingOrders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-950 tabular-nums mr-2">
+                        {formatLocationTitle(order.locationType, order.tableNumber)}
+                      </span>
+                      <span className="font-mono text-xs text-slate-500 tabular-nums">
+                        {order.orderNumber}
+                      </span>
+                      <span className="text-xs text-slate-600 ml-2 truncate">
+                        · {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                      </span>
+                    </div>
+                    <span className="text-xs font-semibold text-amber-700 shrink-0 capitalize">
+                      {order.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Guest Table & Room Alerts (Verify Guests, Active Codes, Call Waiter, Request Bill) */}
+        <section className="lg:col-span-5 space-y-5">
+          {/* Pending "Ask to Order" Verification Requests */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-950">
+                Verify Table Guests
+              </h2>
+              <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
+                {pendingAccessRequests.length} waiting
+              </span>
+            </div>
+
+            {pendingAccessRequests.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs text-slate-500">
+                No guests waiting for table verification.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {pendingAccessRequests.map((reqItem) => {
+                  const locationTitle = formatLocationTitle(
+                    reqItem.locationType,
+                    reqItem.tableNumber,
+                  );
+                  return (
+                    <article
+                      key={reqItem.id}
+                      className="bg-white border-2 border-amber-400 rounded-xl p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                            <KeyRound className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-base font-extrabold text-slate-950 tabular-nums">
+                              {locationTitle} · Asking to Order
+                            </div>
+                            <div className="text-xs text-slate-600">
+                              Glance over — is a guest seated there? ·{' '}
+                              <span className="font-mono tabular-nums">
+                                {new Date(reqItem.createdAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === reqItem.id}
+                          onClick={() => approveAccessRequest(reqItem.id)}
+                          className="min-h-[42px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          Accept &amp; Issue Code
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === reqItem.id}
+                          onClick={() => denyAccessRequest(reqItem.id)}
+                          className="min-h-[42px] px-3 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          Deny (Empty)
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Active Table Sessions & One-Time Codes (Bill Paid -> Close Table) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-950">
+                Active Table Codes
+              </h2>
+              <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
+                {scopedSessions.length} active
+              </span>
+            </div>
+
+            {scopedSessions.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs text-slate-500">
+                No active table codes yet. Accept a guest request to issue a code.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {scopedSessions.map((sess) => {
+                  const locationTitle = formatLocationTitle(
+                    sess.locationType,
+                    sess.tableNumber,
+                  );
+                  return (
+                    <article
+                      key={sess.id}
+                      className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-slate-950 tabular-nums flex items-center gap-2">
+                            <span>{locationTitle}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-xs font-bold tracking-widest text-slate-900">
+                              {sess.code}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            One-time code · {sess.verifiedDeviceIds?.length ?? 1} device(s)
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={busyId === sess.id}
+                        onClick={() => closeTableSession(sess.id)}
+                        className="min-h-[36px] px-3 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                      >
+                        Bill Paid · Close
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <h2 className="text-lg font-bold text-slate-950">
+              Guest Table &amp; Room Calls
+            </h2>
+            <span className="font-mono text-xs font-semibold text-blue-600 tabular-nums">
+              {openRequests.length} open
+            </span>
+          </div>
+
+          {openRequests.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+              No pending attendant calls or bill requests.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {openRequests.map((reqItem) => {
+                const isBill = reqItem.type === 'request_bill';
+                const isRoom =
+                  normalizeLocationType(reqItem.locationType, reqItem.tableNumber) === 'room';
+                const locationTitle = formatLocationTitle(
+                  reqItem.locationType,
+                  reqItem.tableNumber,
+                );
+                return (
+                  <article
+                    key={reqItem.id}
+                    className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-4"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${
+                          isBill
+                            ? 'bg-blue-50 text-blue-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {isBill ? (
+                          <Receipt className="w-5 h-5" />
+                        ) : (
+                          <Bell className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-base font-extrabold text-slate-950 tabular-nums">
+                          {locationTitle}
+                        </div>
+                        <div className="text-xs text-slate-600">
+                          {isBill
+                            ? isRoom
+                              ? 'Requested Room Bill'
+                              : 'Requested the Bill'
+                            : isRoom
+                              ? 'Called Room Attendant'
+                              : 'Called Waiter'}{' '}
+                          ·{' '}
+                          <span className="font-mono tabular-nums">
+                            {new Date(reqItem.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={busyId === reqItem.id}
+                      onClick={() => acknowledgeRequest(reqItem.id)}
+                      className="min-h-[40px] px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      Acknowledge
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Quick table & room spend summary for bill requests */}
+          {openRequests.some((r) => r.type === 'request_bill') && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <h3 className="text-xs font-bold text-slate-700 mb-2">
+                Active Table &amp; Room Totals (Reference)
+              </h3>
+              <div className="space-y-1.5">
+                {openRequests
+                  .filter((r) => r.type === 'request_bill')
+                  .map((r) => {
+                    const tableTotal = orders
+                      .filter(
+                        (o) =>
+                          o.tableId === r.tableId && o.status !== 'cancelled',
+                      )
+                      .reduce((sum, o) => sum + o.subtotal, 0);
+                    return (
+                      <div
+                        key={r.id}
+                        className="flex items-center justify-between text-xs text-slate-700"
+                      >
+                        <span>{formatLocationTitle(r.locationType, r.tableNumber)}</span>
+                        <span className="font-mono font-bold text-slate-950 tabular-nums">
+                          {formatLkr(tableTotal)}
+                        </span>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

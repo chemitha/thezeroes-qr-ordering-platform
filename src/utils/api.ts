@@ -1,0 +1,128 @@
+import { useEffect, useRef } from 'react';
+import type { WsEvent } from '../shared/types';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    token?: string | null;
+  } = {},
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+  const response = await fetch(path, {
+    method: options.method ?? 'GET',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+
+  const text = await response.text();
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      data = { error: text };
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(
+      typeof data.error === 'string' ? data.error : `Request failed (${response.status})`,
+      response.status,
+    );
+  }
+
+  return data as T;
+}
+
+export function useRestaurantSocket(
+  subscription:
+    | { mode: 'guest'; restaurantSlug: string }
+    | { mode: 'staff'; token: string }
+    | null,
+  onEvent: (event: WsEvent) => void,
+): void {
+  const onEventRef = useRef(onEvent);
+  onEventRef.current = onEvent;
+
+  const modeKey =
+    subscription?.mode === 'guest'
+      ? `guest:${subscription.restaurantSlug}`
+      : subscription?.mode === 'staff'
+        ? `staff:${subscription.token}`
+        : '';
+
+  useEffect(() => {
+    if (!subscription || !modeKey) return;
+
+    let closed = false;
+    let ws: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      if (closed) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${proto}//${window.location.host}/ws`;
+      ws = new WebSocket(url);
+
+      ws.onopen = () => {
+        attempt = 0;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        if (subscription.mode === 'guest') {
+          ws.send(
+            JSON.stringify({
+              type: 'subscribe_guest',
+              restaurantSlug: subscription.restaurantSlug,
+            }),
+          );
+        } else {
+          ws.send(
+            JSON.stringify({
+              type: 'subscribe_staff',
+              token: subscription.token,
+            }),
+          );
+        }
+      };
+
+      ws.onmessage = (msg) => {
+        try {
+          const parsed = JSON.parse(String(msg.data)) as WsEvent;
+          onEventRef.current(parsed);
+        } catch {
+          // ignore malformed messages
+        }
+      };
+
+      ws.onclose = () => {
+        if (closed) return;
+        const delay = Math.min(8000, 1000 * Math.pow(1.6, attempt));
+        attempt += 1;
+        retryTimer = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+
+    return () => {
+      closed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (ws) ws.close();
+    };
+  }, [modeKey]);
+}

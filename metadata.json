@@ -1,0 +1,6 @@
+{
+  "name": "TheZeroes — QR Ordering & Restaurant Platform",
+  "description": "Multi-tenant QR ordering for hotel rooms and dining tables, live kitchen display, runner alerts, and hospitality management SaaS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
