@@ -2396,7 +2396,7 @@ async function startServer(): Promise<void> {
   });
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`TheZeroes server running on http://0.0.0.0:${PORT}`);
+    console.log(`TheZeroes server running on http://localhost:${PORT}`);
   });
 }
 
