@@ -527,20 +527,19 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const noOrdersLabel = isRoom ? t.noRoomOrdersYet : t.noOrdersYet;
   const cartHeadingLabel = isRoom ? t.yourRoomCart : t.yourCart;
 
-  const visibleItems = useMemo(() => {
-    const byCategory =
-      selectedCategoryId === 'all'
-        ? data.menuItems
-        : data.menuItems.filter((item) => item.categoryId === selectedCategoryId);
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return byCategory;
-    return byCategory.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.nameSi.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q),
-    );
-  }, [data.menuItems, selectedCategoryId, searchQuery]);
+  const byCategory =
+    selectedCategoryId === 'all'
+      ? data.menuItems
+      : data.menuItems.filter((item) => item.categoryId === selectedCategoryId);
+  const q = searchQuery.trim().toLowerCase();
+  const visibleItems = !q
+    ? byCategory
+    : byCategory.filter(
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          item.nameSi.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q),
+      );
 
   const activeOrderCount = data.orders.filter(
     (o) => o.status !== 'served' && o.status !== 'cancelled',
