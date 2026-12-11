@@ -594,9 +594,6 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
   const waiterRequested = data.openRequests.some((r) => r.type === 'call_waiter');
   const billRequested = data.openRequests.some((r) => r.type === 'request_bill');
-  const isSheetOpen = Boolean(
-    customizingItem || cartOpen || categorySheetOpen || feedbackSheetOpen,
-  );
   const heroPhotoUrl =
     data.menuItems.find((m) => m.featured && m.imageUrl)?.imageUrl ??
     data.menuItems.find((m) => m.imageUrl)?.imageUrl;
@@ -621,11 +618,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         )}
       </AnimatePresence>
 
-      <div
-        className={`min-h-screen pb-32 transition-all duration-300 ease-out origin-top ${
-          isSheetOpen ? 'scale-[0.96] rounded-[24px] overflow-hidden opacity-85' : ''
-        }`}
-      >
+      <div className="min-h-screen pb-32">
         {/* Full-Bleed Uber Eats / Candour Hero Cover Banner */}
         <div className="relative h-[176px] sm:h-[220px] w-full bg-[#1C1C1E] overflow-hidden">
           {heroPhotoUrl ? (

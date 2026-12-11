@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -17,8 +17,8 @@ interface IosSheetProps {
 }
 
 /**
- * Native iOS-style bottom sheet (mobile) / pop-up dialog (desktop) with
- * backdrop blur fade, spring slide-up, and drag-down grabber-to-close.
+ * Native iOS-style bottom sheet on mobile (slide-up + pull-down-to-close)
+ * and blur-in / blur-out centered dialog on desktop, with background scroll lock.
  */
 export function IosSheet({
   open,
@@ -30,19 +30,55 @@ export function IosSheet({
   children,
 }: IosSheetProps) {
   const dragControls = useDragControls();
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
+  );
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  // Lock background page scroll while any sheet/modal is open
+  useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.overscrollBehavior = prevOverscroll;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onClose]);
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (info.offset.y > 100 || info.velocity.y > 420) {
+    if (info.offset.y > 90 || info.velocity.y > 380) {
       onClose();
+    }
+  };
+
+  // Allow pulling down from anywhere on the sheet when inner scrollable area is at top (scrollTop === 0)
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isDesktop) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, textarea, select, a, [role="button"]')) {
+      return;
+    }
+    const scrollable = sheetRef.current?.querySelector('.overflow-y-auto') as HTMLElement | null;
+    if (!scrollable || scrollable.scrollTop <= 2) {
+      dragControls.start(e);
     }
   };
 
@@ -56,42 +92,57 @@ export function IosSheet({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
+          transition={{ duration: 0.2 }}
           onClick={onClose}
-          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[3px] flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[4px] flex items-end sm:items-center justify-center sm:p-4 touch-none"
         >
           <motion.div
-            initial={{ y: '100%', scale: 0.96, opacity: 0.9 }}
-            animate={{ y: 0, scale: 1, opacity: 1 }}
-            exit={{ y: '100%', scale: 0.96, opacity: 0 }}
-            transition={{
-              type: 'spring',
-              stiffness: 380,
-              damping: 36,
-              mass: 0.9,
-            }}
-            drag="y"
+            ref={sheetRef}
+            initial={
+              isDesktop
+                ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
+                : { y: '100%' }
+            }
+            animate={
+              isDesktop
+                ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
+                : { y: 0 }
+            }
+            exit={
+              isDesktop
+                ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
+                : { y: '100%' }
+            }
+            transition={
+              isDesktop
+                ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                : { type: 'spring', stiffness: 380, damping: 36, mass: 0.9 }
+            }
+            drag={isDesktop ? false : 'y'}
             dragControls={dragControls}
             dragListener={false}
             dragConstraints={{ top: 0 }}
-            dragElastic={{ top: 0.06, bottom: 0.55 }}
+            dragElastic={{ top: 0.04, bottom: 0.6 }}
             onDragEnd={handleDragEnd}
+            onPointerDown={handleSheetPointerDown}
             onClick={(e) => e.stopPropagation()}
-            className={`bg-white w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] flex flex-col overflow-hidden relative ios-shadow-float`}
+            className={`bg-white w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] flex flex-col overflow-hidden relative ios-shadow-float touch-auto`}
           >
             {showGrabber && (
               <div
-                onPointerDown={(e) => dragControls.start(e)}
-                title="Drag down to close"
+                onPointerDown={(e) => {
+                  if (!isDesktop) dragControls.start(e);
+                }}
+                title="Pull down to close"
                 className={
                   overlayGrabber
-                    ? 'sm:hidden absolute top-0 inset-x-0 z-20 flex justify-center pt-2 pb-4 cursor-grab active:cursor-grabbing touch-none'
-                    : 'sm:hidden flex justify-center pt-2.5 pb-1.5 cursor-grab active:cursor-grabbing touch-none shrink-0'
+                    ? 'sm:hidden absolute top-0 inset-x-0 z-20 flex justify-center pt-2 pb-5 cursor-grab active:cursor-grabbing touch-none'
+                    : 'sm:hidden flex justify-center pt-2.5 pb-2 cursor-grab active:cursor-grabbing touch-none shrink-0'
                 }
               >
                 <div
                   className={`w-10 h-[5px] rounded-full ${
-                    overlayGrabber ? 'bg-white/85 shadow-xs' : 'bg-[#C6C6C8]'
+                    overlayGrabber ? 'bg-white/90 shadow-xs' : 'bg-[#C6C6C8]'
                   }`}
                 />
               </div>
