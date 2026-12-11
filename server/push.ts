@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import webpush from 'web-push';
 import { canStaffAccessLocation } from '../src/shared/orderLogic.js';
 import type {
   PushRole,
@@ -9,6 +8,13 @@ import type {
   StaffServiceScope,
 } from '../src/shared/types.js';
 import { saveDb, type DatabaseState } from './store.js';
+
+type WebPushModule = typeof import('web-push');
+
+async function getWebPush(): Promise<WebPushModule> {
+  const mod = await import('web-push');
+  return ((mod as unknown as { default?: WebPushModule }).default ?? mod) as WebPushModule;
+}
 
 export interface PushNotificationPayload {
   title: string;
@@ -28,7 +34,7 @@ export interface PushTargetFilter {
   activeServiceMode?: ServiceMode;
 }
 
-function getOrCreateVapidKeys(db: DatabaseState): { publicKey: string; privateKey: string } {
+async function getOrCreateVapidKeys(db: DatabaseState): Promise<{ publicKey: string; privateKey: string }> {
   const envPublic = process.env.VAPID_PUBLIC_KEY?.trim();
   const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim();
   if (envPublic && envPrivate) {
@@ -37,6 +43,7 @@ function getOrCreateVapidKeys(db: DatabaseState): { publicKey: string; privateKe
   if (db.vapidKeys?.publicKey && db.vapidKeys?.privateKey) {
     return db.vapidKeys;
   }
+  const webpush = await getWebPush();
   const generated = webpush.generateVAPIDKeys();
   db.vapidKeys = {
     publicKey: generated.publicKey,
@@ -46,8 +53,9 @@ function getOrCreateVapidKeys(db: DatabaseState): { publicKey: string; privateKe
   return db.vapidKeys;
 }
 
-export function getVapidPublicKey(db: DatabaseState): string {
-  return getOrCreateVapidKeys(db).publicKey;
+export async function getVapidPublicKey(db: DatabaseState): Promise<string> {
+  const keys = await getOrCreateVapidKeys(db);
+  return keys.publicKey;
 }
 
 export function upsertPushSubscription(
@@ -139,7 +147,8 @@ export async function dispatchPushNotifications(
 
   if (matching.length === 0) return;
 
-  const { publicKey, privateKey } = getOrCreateVapidKeys(db);
+  const webpush = await getWebPush();
+  const { publicKey, privateKey } = await getOrCreateVapidKeys(db);
   const subject = process.env.VAPID_SUBJECT?.trim() || 'mailto:support@thezeroes.lk';
   webpush.setVapidDetails(subject, publicKey, privateKey);
 

@@ -577,9 +577,9 @@ export function createApiApp(): express.Express {
   });
 
   // Web Push Notifications: VAPID public key + guest/staff subscriptions
-  app.get('/api/push/vapid-public-key', (_req, res) => {
+  app.get('/api/push/vapid-public-key', async (_req, res) => {
     const db = loadDb();
-    res.json({ publicKey: getVapidPublicKey(db) });
+    res.json({ publicKey: await getVapidPublicKey(db) });
   });
 
   app.post('/api/public/push/subscribe', (req, res) => {
