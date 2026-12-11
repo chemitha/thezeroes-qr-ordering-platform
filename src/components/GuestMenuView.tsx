@@ -600,7 +600,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
     data.menuItems.find((m) => m.imageUrl)?.imageUrl;
 
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className={`min-h-screen text-black transition-colors duration-300 ${isSheetOpen ? 'bg-black' : 'bg-white'}`}>
       {/* Sliding Micro-Interaction Confirmation Chip */}
       {toastChip && (
         <div
@@ -1519,9 +1519,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           aria-label={pickLocalizedText(customizingItem.name, customizingItem.nameSi, lang)}
           className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
         >
-          <div className="bg-white w-full sm:max-w-lg rounded-t-[20px] sm:rounded-[18px] overflow-hidden max-h-[90vh] flex flex-col relative">
+          <div className="bg-white w-full sm:max-w-lg rounded-t-[24px] sm:rounded-[22px] overflow-hidden max-h-[92vh] flex flex-col relative ios-shadow-float">
             <div className="sm:hidden absolute top-1.5 left-1/2 -translate-x-1/2 z-10 w-9 h-[5px] rounded-full bg-white/80 shadow-xs" />
-            <div className="aspect-[16/9] bg-slate-100 relative shrink-0">
+            <div className="h-[190px] sm:h-[210px] bg-[#F2F2F7] relative shrink-0">
               <DishVisual
                 imageUrl={customizingItem.imageUrl}
                 visualKey={customizingItem.visualKey}
@@ -1614,25 +1614,25 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                                   : choice.id,
                             }))
                           }
-                          className={`w-full min-h-[44px] px-3.5 rounded-lg border text-sm flex items-center justify-between transition-colors cursor-pointer ${
+                          className={`w-full min-h-[46px] px-4 rounded-[14px] text-[14px] flex items-center justify-between transition-colors cursor-pointer ios-press ${
                             selected
-                              ? 'border-blue-600 bg-blue-50 text-slate-950 font-semibold'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              ? 'bg-[#007AFF]/10 text-black font-semibold ring-1 ring-[#007AFF]'
+                              : 'bg-[#F2F2F7]/75 text-[#3C3C43] hover:bg-[#F2F2F7]'
                           }`}
                         >
-                          <span className="inline-flex items-center gap-2">
+                          <span className="inline-flex items-center gap-2.5">
                             <span
-                              className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                              className={`w-5 h-5 rounded-full flex items-center justify-center ${
                                 selected
-                                  ? 'border-blue-600 bg-blue-600 text-white'
-                                  : 'border-slate-300'
+                                  ? 'bg-[#007AFF] text-white'
+                                  : 'border border-[#C6C6C8] bg-white'
                               }`}
                             >
                               {selected && <Check className="w-3 h-3" />}
                             </span>
                             {pickLocalizedText(choice.label, choice.labelSi, lang)}
                           </span>
-                          <span className="font-mono text-xs text-slate-600 tabular-nums">
+                          <span className="text-[13px] font-medium text-[#6B6B6B] tabular-nums">
                             {choice.priceDelta > 0
                               ? `+${formatLkr(choice.priceDelta)}`
                               : 'Included'}
@@ -1647,7 +1647,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <div>
                 <label
                   htmlFor="item-special-notes"
-                  className="block text-xs font-semibold text-slate-800 mb-1.5"
+                  className="block text-[12px] font-semibold text-[#6B6B6B] mb-1.5"
                 >
                   {t.specialInstructions}
                 </label>
@@ -1658,7 +1658,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   value={itemNotes}
                   onChange={(e) => setItemNotes(e.target.value)}
                   placeholder={t.specialInstructionsPlaceholder}
-                  className="w-full h-11 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  className="w-full h-11 px-3.5 rounded-[12px] bg-[#F2F2F7] text-[16px] text-black placeholder:text-[#3C3C43]/45 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                 />
               </div>
             </div>
