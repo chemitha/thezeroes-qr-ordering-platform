@@ -530,10 +530,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const billRequested = data.openRequests.some((r) => r.type === 'request_bill');
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-24">
-      {/* Compact Sticky Top Bar (<= 56px to respect mobile 15% sticky cap) */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-[#F2F2F7] text-black pb-28">
+      {/* Compact Sticky iOS Glass Navigation Bar */}
+      <header className="sticky top-0 z-30 ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8]">
+        <div className="max-w-6xl mx-auto px-4 h-[44px] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -557,19 +557,19 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </div>
           </div>
 
-          {/* Bilingual EN / සිංහල Segmented Switch */}
+          {/* Bilingual EN / සිංහල iOS Segmented Control */}
           <div
             role="group"
             aria-label="Language switcher"
-            className="flex items-center p-0.5 bg-slate-100 rounded-lg shrink-0"
+            className="flex items-center p-0.5 bg-[#767680]/12 rounded-[9px] shrink-0 h-8"
           >
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 h-7 text-xs font-semibold rounded-[7px] transition-colors cursor-pointer whitespace-nowrap ${
                 lang === 'en'
-                  ? 'bg-white text-slate-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-950'
+                  ? 'bg-white text-black shadow-xs'
+                  : 'text-[#3C3C43]/70 hover:text-black'
               }`}
             >
               EN
@@ -577,10 +577,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             <button
               type="button"
               onClick={() => setLang('si')}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-2.5 h-7 text-xs font-semibold rounded-[7px] transition-colors cursor-pointer whitespace-nowrap ${
                 lang === 'si'
-                  ? 'bg-white text-slate-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-950'
+                  ? 'bg-white text-black shadow-xs'
+                  : 'text-[#3C3C43]/70 hover:text-black'
               }`}
             >
               සිංහල
@@ -1073,14 +1073,14 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         )}
       </main>
 
-      {/* Sticky Bottom Cart Trigger (Compact height <= 64px) */}
+      {/* Sticky Bottom Cart Trigger (iOS Glass + Safe Area) */}
       {cartCount > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 p-3 bg-white/95 backdrop-blur-md border-t border-slate-200">
+        <div className="fixed bottom-0 left-0 right-0 z-30 px-4 pt-2.5 pb-3 ios-glass ios-chrome safe-bottom border-t-[0.5px] border-[#C6C6C8]">
           <div className="max-w-6xl mx-auto">
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="w-full h-12 px-5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer"
+              className="w-full h-[50px] px-5 rounded-[14px] bg-[#007AFF] hover:bg-[#0066D6] text-white text-[17px] font-semibold flex items-center justify-between transition-colors cursor-pointer"
             >
               <span className="inline-flex items-center gap-2.5 tabular-nums">
                 <ShoppingBag className="w-4 h-4" />
@@ -1101,7 +1101,8 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           aria-label={pickLocalizedText(customizingItem.name, customizingItem.nameSi, lang)}
           className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
         >
-          <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl overflow-hidden max-h-[90vh] flex flex-col">
+          <div className="bg-white w-full sm:max-w-lg rounded-t-[20px] sm:rounded-[18px] overflow-hidden max-h-[90vh] flex flex-col relative">
+            <div className="sm:hidden absolute top-1.5 left-1/2 -translate-x-1/2 z-10 w-9 h-[5px] rounded-full bg-white/80 shadow-xs" />
             <div className="aspect-[16/9] bg-slate-100 relative shrink-0">
               <DishVisual
                 imageUrl={customizingItem.imageUrl}
@@ -1273,8 +1274,11 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           aria-label={cartHeadingLabel}
           className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
         >
-          <div className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="bg-white w-full sm:max-w-lg rounded-t-[20px] sm:rounded-[18px] max-h-[90vh] flex flex-col overflow-hidden safe-bottom">
+            <div className="sm:hidden flex justify-center pt-1.5 pb-0.5 shrink-0">
+              <div className="w-9 h-[5px] rounded-full bg-[#C6C6C8]" />
+            </div>
+            <div className="px-5 py-3.5 border-b-[0.5px] border-[#C6C6C8] flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-slate-950">{cartHeadingLabel}</h2>
                 <p className="text-xs text-slate-500">

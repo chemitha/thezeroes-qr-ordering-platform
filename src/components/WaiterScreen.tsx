@@ -424,8 +424,8 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
         : `${restaurant?.name ?? 'Service'} · Waiter & Room Runner`;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <header className="bg-white border-b border-slate-200 px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20">
+    <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
+      <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8] px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -489,13 +489,13 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
       </header>
 
       {/* Runner Channel Isolation / Switcher Strip */}
-      <div className="border-b border-slate-200 bg-white px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="border-b-[0.5px] border-[#C6C6C8] bg-white px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
         {effectiveScope === 'both' ? (
           <>
             <div
               role="group"
               aria-label="Waiter and room runner channel filter"
-              className="inline-flex items-center p-1 bg-slate-100 rounded-lg"
+              className="inline-flex items-center p-0.5 bg-[#767680]/12 rounded-[9px] h-8"
             >
               {(
                 [
@@ -508,10 +508,10 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                   key={opt.id}
                   type="button"
                   onClick={() => setChannelTab(opt.id)}
-                  className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`h-7 px-3 rounded-[7px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     channelTab === opt.id
-                      ? 'bg-slate-950 text-white'
-                      : 'text-slate-600 hover:text-slate-950'
+                      ? 'bg-white text-black shadow-xs'
+                      : 'text-[#3C3C43]/70 hover:text-black'
                   }`}
                 >
                   {opt.label}
@@ -712,7 +712,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                           type="button"
                           disabled={busyId === reqItem.id}
                           onClick={() => approveAccessRequest(reqItem.id)}
-                          className="min-h-[42px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          className="min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                         >
                           <CheckCircle2 className="w-4 h-4" />
                           Accept &amp; Issue Code
@@ -721,7 +721,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                           type="button"
                           disabled={busyId === reqItem.id}
                           onClick={() => denyAccessRequest(reqItem.id)}
-                          className="min-h-[42px] px-3 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          className="min-h-[44px] px-3 rounded-[12px] bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                         >
                           <XCircle className="w-4 h-4" />
                           Deny (Empty)
