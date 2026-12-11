@@ -34,7 +34,7 @@ import {
   validateLocationNumber,
   validateOrderSubmission,
   type OrderInputLine,
-} from './src/shared/orderLogic';
+} from './src/shared/orderLogic.js';
 import type {
   CafeTable,
   Category,
@@ -53,7 +53,7 @@ import type {
   TableSession,
   UserRole,
   WsEvent,
-} from './src/shared/types';
+} from './src/shared/types.js';
 import {
   hashPassword,
   signTableAccessToken,
@@ -61,7 +61,7 @@ import {
   verifyPassword,
   verifyTableAccessToken,
   verifyToken,
-} from './server/auth';
+} from './server/auth.js';
 import {
   createBackupSnapshot,
   flushDb,
@@ -74,7 +74,7 @@ import {
   recordErrorLog,
   saveDb,
   toPublicUser,
-} from './server/store';
+} from './server/store.js';
 
 interface AuthedRequest extends Request {
   authUser?: {

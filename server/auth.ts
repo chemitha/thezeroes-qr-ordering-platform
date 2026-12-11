@@ -1,13 +1,16 @@
 import crypto from 'node:crypto';
-import type { UserRole } from '../src/shared/types';
+import type { UserRole } from '../src/shared/types.js';
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSessionSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
-  return configured && configured.length >= 16
-    ? configured
-    : EPHEMERAL_FALLBACK_SECRET;
+  if (configured && configured.length >= 16) return configured;
+  const dbSeed = process.env.DATABASE_URL?.trim();
+  if (dbSeed) {
+    return crypto.createHash('sha256').update(`thezeroes-session:${dbSeed}`).digest('hex');
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
 }
 
 export function hashPassword(password: string): string {

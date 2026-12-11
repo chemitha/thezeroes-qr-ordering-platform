@@ -14,16 +14,16 @@ import type {
   TableAccessRequest,
   TableRequest,
   TableSession,
-} from '../src/shared/types';
+} from '../src/shared/types.js';
 import {
   isOpaqueQrUid,
   normalizeLocationType,
   normalizeServiceMode,
   normalizeStaffServiceScope,
   resolveEffectiveServiceMode,
-} from '../src/shared/orderLogic';
-import { hashPassword } from './auth';
-import { enqueuePgWrite, flushPgWrites, isPgConfigured, loadOrSeedPgState } from './pgStore';
+} from '../src/shared/orderLogic.js';
+import { hashPassword } from './auth.js';
+import { enqueuePgWrite, flushPgWrites, isPgConfigured, loadOrSeedPgState } from './pgStore.js';
 
 export interface StoredStaffUser extends StaffUser {
   passwordHash: string;

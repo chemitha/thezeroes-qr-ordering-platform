@@ -6,7 +6,7 @@ import type {
   ServiceLocationType,
   ServiceMode,
   StaffServiceScope,
-} from './types';
+} from './types.js';
 
 export const ORDER_STATUS_FLOW: readonly OrderStatus[] = [
   'received',

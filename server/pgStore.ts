@@ -1,5 +1,5 @@
 import { neon } from '@neondatabase/serverless';
-import type { DatabaseState } from './store';
+import type { DatabaseState } from './store.js';
 
 type SqlClient = ReturnType<typeof neon>;
 
