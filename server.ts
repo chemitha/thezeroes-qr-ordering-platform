@@ -1322,6 +1322,7 @@ ${compactItems}`;
         return;
       }
 
+      let dispatchedWaiterCall: TableRequest | null = null;
       if (status === 'cancelled') {
         const reasonCheck = validateCancelReason(cancelReason);
         if (!reasonCheck.valid) {
@@ -1329,6 +1330,22 @@ ${compactItems}`;
           return;
         }
         order.cancelReason = reasonCheck.cleaned;
+
+        const locationType = normalizeLocationType(order.locationType, order.tableNumber);
+        const callNote = `Order ${order.orderNumber} rejected (${reasonCheck.cleaned}) — assist guest & suggest another dish`;
+        dispatchedWaiterCall = {
+          id: `req-${crypto.randomBytes(5).toString('hex')}`,
+          restaurantId: restaurant.id,
+          restaurantSlug: restaurant.slug,
+          tableId: order.tableId,
+          tableNumber: order.tableNumber,
+          locationType,
+          type: 'call_waiter',
+          status: 'open',
+          note: callNote,
+          createdAt: new Date().toISOString(),
+        };
+        db.tableRequests.unshift(dispatchedWaiterCall);
       }
 
       order.status = status;
@@ -1340,7 +1357,14 @@ ${compactItems}`;
         payload: { order },
       });
 
-      res.json({ order });
+      if (dispatchedWaiterCall) {
+        broadcastToRestaurant(restaurantId, {
+          type: 'table_request:created',
+          payload: { request: dispatchedWaiterCall },
+        });
+      }
+
+      res.json({ order, waiterDispatched: Boolean(dispatchedWaiterCall) });
     },
   );
 

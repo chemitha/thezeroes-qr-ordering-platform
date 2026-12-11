@@ -140,6 +140,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [rejectedOrderAlert, setRejectedOrderAlert] = useState<Order | null>(null);
   const [flyBall, setFlyBall] = useState<{
     id: number;
     startX: number;
@@ -210,13 +211,19 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         if (updated.tableId !== data.table.id) return;
         setData((prev) => {
           if (!prev) return prev;
+          const exists = prev.orders.some((o) => o.id === updated.id);
           return {
             ...prev,
-            orders: prev.orders
-              .map((o) => (o.id === updated.id ? updated : o))
-              .filter((o) => o.status !== 'cancelled'),
+            orders: exists
+              ? prev.orders.map((o) => (o.id === updated.id ? updated : o))
+              : [updated, ...prev.orders],
           };
         });
+        if (updated.status === 'cancelled') {
+          setRejectedOrderAlert(updated);
+          setToastChip(`Order ${updated.orderNumber} rejected — waiter notified`);
+          window.setTimeout(() => setToastChip(null), 4000);
+        }
       } else if (event.type === 'table_request:created') {
         const reqItem = event.payload.request;
         if (reqItem.tableId !== data.table.id) return;
@@ -1425,6 +1432,61 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
                 <div className="grid md:grid-cols-2 gap-4">
                   {data.orders.map((order) => {
+                  if (order.status === 'cancelled') {
+                    return (
+                      <div
+                        key={order.id}
+                        className="bg-white border-2 border-[#FF3B30]/40 rounded-xl p-5 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <span className="font-mono text-sm font-bold text-slate-950 tabular-nums">
+                              {order.orderNumber}
+                            </span>
+                            <span className="text-xs text-slate-500 ml-2 tabular-nums">
+                              {new Date(order.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-[#FF3B30]/12 text-[#FF3B30]">
+                            Rejected by Kitchen
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-[#FF3B30]/8 border border-[#FF3B30]/20 text-[13px] text-[#B42318] font-medium">
+                          {order.cancelReason
+                            ? `Reason: ${order.cancelReason}`
+                            : 'The kitchen could not prepare this order right now.'}
+                        </div>
+
+                        <div className="flex items-start gap-2.5 p-3 rounded-xl bg-[#007AFF]/8 border border-[#007AFF]/20 text-[12px] text-[#0051A8] font-medium">
+                          <Bell className="w-4 h-4 text-[#007AFF] shrink-0 mt-0.5" />
+                          <span>
+                            A {isRoom ? 'room attendant' : 'waiter'} has been alerted and is heading to {locationText} to help you choose another option.
+                          </span>
+                        </div>
+
+                        <div className="border-t border-slate-100 pt-2.5 space-y-1 text-xs text-slate-500">
+                          {order.items.map((oi) => (
+                            <div key={oi.id} className="line-through">
+                              {oi.quantity}× {oi.name}
+                            </div>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('menu')}
+                          className="w-full h-11 rounded-[12px] bg-[#007AFF] hover:bg-[#0066D6] text-white text-[14px] font-semibold cursor-pointer ios-press"
+                        >
+                          Choose Something Else
+                        </button>
+                      </div>
+                    );
+                  }
+
                   const currentStepIdx = ORDER_STATUS_FLOW.indexOf(order.status);
                   return (
                     <div
@@ -2124,6 +2186,89 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         onSelectItem={openItemModal}
         onSelectCategory={(catId) => setSelectedCategoryId(catId)}
       />
+
+      {/* Real-time Kitchen Order Rejection Alert */}
+      <IosSheet
+        open={Boolean(rejectedOrderAlert)}
+        onClose={() => setRejectedOrderAlert(null)}
+        ariaLabel="Order could not be prepared"
+        maxWidthClass="sm:max-w-md"
+      >
+        {rejectedOrderAlert && (
+          <div className="px-5 pt-4 pb-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-[18px] font-bold text-black leading-tight">
+                    Order Could Not Be Prepared
+                  </h2>
+                  <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
+                    {rejectedOrderAlert.orderNumber} · {locationText}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRejectedOrderAlert(null)}
+                aria-label="Close"
+                className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-[14px] bg-[#FF3B30]/8 border border-[#FF3B30]/20 space-y-1.5">
+              <div className="text-[12px] font-bold uppercase tracking-wider text-[#FF3B30]">
+                Kitchen Note
+              </div>
+              <p className="text-[14px] font-semibold text-[#8E1C16]">
+                {rejectedOrderAlert.cancelReason ||
+                  'One or more items in this order are currently unavailable.'}
+              </p>
+              <div className="text-[12px] text-[#3C3C43]/80 pt-1 border-t border-[#FF3B30]/15">
+                {rejectedOrderAlert.items
+                  .map((i) => `${i.quantity}× ${i.name}`)
+                  .join(' · ')}
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 p-3.5 rounded-[14px] bg-[#007AFF]/10 border border-[#007AFF]/20">
+              <Bell className="w-5 h-5 text-[#007AFF] shrink-0 mt-0.5" />
+              <p className="text-[13px] text-[#004999] font-medium leading-snug">
+                A {isRoom ? 'room attendant' : 'waiter'} has been alerted automatically and is on the way to {locationText} to help and guide you.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectedOrderAlert(null);
+                  setActiveTab('menu');
+                }}
+                className="w-full h-12 rounded-[14px] bg-[#007AFF] hover:bg-[#0066D6] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer ios-press"
+              >
+                <UtensilsCrossed className="w-4 h-4" />
+                Choose Something Else
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectedOrderAlert(null);
+                  setAiChatOpen(true);
+                }}
+                className="w-full h-11 rounded-[14px] bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-[14px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer ios-press"
+              >
+                <Sparkles className="w-4 h-4 text-[#007AFF]" />
+                Ask Menu Assistant for Alternatives
+              </button>
+            </div>
+          </div>
+        )}
+      </IosSheet>
 
       {/* Fly-to-Cart Ball Animation */}
       <AnimatePresence>

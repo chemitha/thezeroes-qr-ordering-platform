@@ -136,6 +136,7 @@ export interface TableRequest {
   locationType?: ServiceLocationType;
   type: TableRequestType;
   status: 'open' | 'acknowledged';
+  note?: string;
   createdAt: string;
   acknowledgedAt?: string;
 }

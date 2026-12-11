@@ -866,17 +866,24 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                   reqItem.locationType,
                   reqItem.tableNumber,
                 );
+                const isRejectionAssist = Boolean(reqItem.note);
                 return (
                   <article
                     key={reqItem.id}
-                    className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-4"
+                    className={`border rounded-xl p-4 flex items-center justify-between gap-4 ${
+                      isRejectionAssist
+                        ? 'bg-red-50/70 border-red-300'
+                        : 'bg-white border-slate-200'
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
                         className={`w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${
-                          isBill
-                            ? 'bg-blue-50 text-blue-700'
-                            : 'bg-amber-50 text-amber-700'
+                          isRejectionAssist
+                            ? 'bg-red-100 text-red-700'
+                            : isBill
+                              ? 'bg-blue-50 text-blue-700'
+                              : 'bg-amber-50 text-amber-700'
                         }`}
                       >
                         {isBill ? (
@@ -886,8 +893,15 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-base font-extrabold text-slate-950 tabular-nums">
-                          {locationTitle}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-base font-extrabold text-slate-950 tabular-nums">
+                            {locationTitle}
+                          </span>
+                          {isRejectionAssist && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold uppercase tracking-wide">
+                              Kitchen Rejected · Assist
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-slate-600">
                           {isBill
@@ -905,6 +919,11 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                             })}
                           </span>
                         </div>
+                        {reqItem.note && (
+                          <p className="mt-1 text-xs font-semibold text-red-800 bg-red-100/80 border border-red-200 rounded-lg px-2.5 py-1.5">
+                            {reqItem.note}
+                          </p>
+                        )}
                       </div>
                     </div>
 
