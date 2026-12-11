@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Trash2,
   UtensilsCrossed,
   Wifi,
@@ -50,6 +51,7 @@ import type {
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { DishVisual } from './DishVisual';
 import { IosSheet } from './IosSheet';
+import { MenuAiChat } from './MenuAiChat';
 
 interface PublicMenuResponse {
   restaurant: {
@@ -137,6 +139,19 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [flyBall, setFlyBall] = useState<{
+    id: number;
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+  } | null>(null);
+  const [cartBump, setCartBump] = useState(false);
+
+  const addBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileCartBtnRef = useRef<HTMLButtonElement | null>(null);
+  const desktopCartBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Table verification state
   const [codeInput, setCodeInput] = useState('');
@@ -321,6 +336,23 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         },
       ];
     });
+    const addRect = addBtnRef.current?.getBoundingClientRect();
+    const targetBtn =
+      mobileCartBtnRef.current && mobileCartBtnRef.current.offsetParent !== null
+        ? mobileCartBtnRef.current
+        : desktopCartBtnRef.current;
+    const cartRect = targetBtn?.getBoundingClientRect();
+
+    if (addRect && cartRect && cartRect.width > 0) {
+      setFlyBall({
+        id: Date.now(),
+        startX: addRect.left + addRect.width / 2,
+        startY: addRect.top + addRect.height / 2,
+        endX: cartRect.left + cartRect.width / 2,
+        endY: cartRect.top + cartRect.height / 2,
+      });
+    }
+
     setCustomizingItem(null);
     setToastChip(`Added ${customizingItem.name}`);
   };
@@ -650,18 +682,27 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               </button>
 
               <div className="flex items-center gap-2">
-                {cartCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setCartOpen(true)}
-                    className="hidden sm:inline-flex h-9 px-3.5 rounded-full bg-black/75 backdrop-blur-md text-white text-xs font-semibold items-center gap-1.5 cursor-pointer ios-press tabular-nums"
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>{cartCount}</span>
-                    <span>·</span>
-                    <span>{formatLkr(cartSubtotal)}</span>
-                  </button>
-                )}
+                <motion.button
+                  ref={desktopCartBtnRef}
+                  type="button"
+                  animate={cartBump ? { scale: [1, 1.18, 0.94, 1] } : { scale: 1 }}
+                  transition={{ duration: 0.32 }}
+                  onClick={() => setCartOpen(true)}
+                  className={`hidden sm:inline-flex h-9 px-3.5 rounded-full backdrop-blur-md text-xs font-semibold items-center gap-1.5 cursor-pointer ios-press tabular-nums ${
+                    cartCount > 0
+                      ? 'bg-[#007AFF] text-white ios-tactile-btn'
+                      : 'bg-black/55 text-white'
+                  }`}
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>{cartCount > 0 ? cartCount : 'Cart'}</span>
+                  {cartCount > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{formatLkr(cartSubtotal)}</span>
+                    </>
+                  )}
+                </motion.button>
 
                 <div
                   role="group"
@@ -1005,26 +1046,38 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 <ChevronDown className="w-4 h-4 text-white/80 shrink-0" />
               </button>
 
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[#3C3C43]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search dishes, coffee, desserts..."
-                  aria-label="Search menu"
-                  className="w-full h-11 pl-10 pr-10 rounded-full bg-[#767680]/12 text-[16px] text-black placeholder:text-[#3C3C43]/55 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                    className="w-6 h-6 rounded-full bg-[#3C3C43]/25 text-white flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              <div className="flex items-center gap-2 flex-1">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-[#3C3C43]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search dishes, coffee, desserts..."
+                    aria-label="Search menu"
+                    className="w-full h-11 pl-10 pr-10 rounded-full bg-[#767680]/12 text-[16px] text-black placeholder:text-[#3C3C43]/55 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="w-6 h-6 rounded-full bg-[#3C3C43]/25 text-white flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setAiChatOpen(true)}
+                  aria-label="Ask AI Menu Assistant"
+                  className="h-11 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ios-press ios-tactile-btn"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Ask AI</span>
+                </button>
               </div>
             </div>
 
@@ -1519,11 +1572,14 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           </button>
         </nav>
 
-        <button
+        <motion.button
+          ref={mobileCartBtnRef}
           type="button"
+          animate={cartBump ? { scale: [1, 1.24, 0.92, 1] } : { scale: 1 }}
+          transition={{ duration: 0.34 }}
           onClick={() => setCartOpen(true)}
           aria-label="Open cart"
-          className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-all ${
+          className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
             cartCount > 0
               ? 'bg-[#007AFF] text-white ios-tactile-btn'
               : 'ios-glass-pill text-black'
@@ -1535,7 +1591,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               {cartCount}
             </span>
           )}
-        </button>
+        </motion.button>
       </div>
 
       {/* Item Customization Modal (iOS Grab-to-Close Sheet) */}
@@ -1717,6 +1773,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               </div>
 
               <button
+                ref={addBtnRef}
                 type="button"
                 onClick={handleAddToCart}
                 className="flex-1 h-12 px-5 rounded-full bg-black hover:bg-black/85 text-white text-[15px] font-semibold flex items-center justify-between cursor-pointer ios-press"
@@ -2027,6 +2084,51 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </form>
         </div>
       </IosSheet>
+
+      {/* AI Menu Assistant (shadcn-chatbot-kit) */}
+      <MenuAiChat
+        open={aiChatOpen}
+        onClose={() => setAiChatOpen(false)}
+        slug={data.restaurant.slug}
+        tableCode={data.table.qrCodeToken ?? tableCode}
+        restaurantName={pickLocalizedText(data.restaurant.name, data.restaurant.nameSi, lang)}
+        lang={lang}
+        menuItems={data.menuItems}
+        categories={data.categories}
+        onSelectItem={openItemModal}
+        onSelectCategory={(catId) => setSelectedCategoryId(catId)}
+      />
+
+      {/* Fly-to-Cart Ball Animation */}
+      <AnimatePresence>
+        {flyBall && (
+          <motion.div
+            key={flyBall.id}
+            initial={{
+              x: flyBall.startX - 16,
+              y: flyBall.startY - 16,
+              scale: 1,
+              opacity: 1,
+            }}
+            animate={{
+              x: [flyBall.startX - 16, (flyBall.startX + flyBall.endX) / 2 - 16, flyBall.endX - 16],
+              y: [flyBall.startY - 16, Math.min(flyBall.startY, flyBall.endY) - 85, flyBall.endY - 16],
+              scale: [1, 1.15, 0.45],
+              opacity: [1, 1, 0.85],
+            }}
+            exit={{ opacity: 0, scale: 0.2 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            onAnimationComplete={() => {
+              setFlyBall(null);
+              setCartBump(true);
+              window.setTimeout(() => setCartBump(false), 360);
+            }}
+            className="fixed top-0 left-0 z-[60] w-8 h-8 rounded-full bg-[#007AFF] text-white shadow-lg flex items-center justify-center pointer-events-none"
+          >
+            <ShoppingBag className="w-4 h-4" />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

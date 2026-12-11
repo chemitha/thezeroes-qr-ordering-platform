@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
+import { GoogleGenAI } from '@google/genai';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import QRCode from 'qrcode';
 import { createServer as createViteServer } from 'vite';
@@ -566,6 +567,147 @@ export function createApiApp(): express.Express {
     db.feedbacks.unshift(entry);
     saveDb(db);
     res.status(201).json({ feedback: entry });
+  });
+
+  // Public Guest: AI Menu Navigator (uses AI_API_KEY from .env)
+  app.post('/api/public/ai-menu-chat', async (req, res) => {
+    const { slug, tableCode, message, history } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      message?: string;
+      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    };
+    const cleanMessage = String(message ?? '').trim().slice(0, 400);
+    if (!cleanMessage) {
+      res.status(400).json({ error: 'Please enter a message.' });
+      return;
+    }
+
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+
+    const categories = db.categories
+      .filter((c) => c.restaurantId === restaurant.id)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const items = db.menuItems.filter((m) => m.restaurantId === restaurant.id);
+
+    const apiKey = (process.env.AI_API_KEY ?? process.env.GEMINI_API_KEY ?? '').trim();
+    if (!apiKey || apiKey === 'YOUR_AI_API_KEY' || apiKey === 'MY_GEMINI_API_KEY') {
+      // Graceful local fallback when AI_API_KEY is not yet configured in .env
+      const q = cleanMessage.toLowerCase();
+      const matched = items
+        .filter(
+          (i) =>
+            !i.soldOut &&
+            (i.name.toLowerCase().includes(q) ||
+              i.description.toLowerCase().includes(q) ||
+              i.ingredients?.some((ing) => ing.toLowerCase().includes(q)) ||
+              i.dietaryTags?.some((t) => t.toLowerCase().includes(q))),
+        )
+        .slice(0, 3);
+      res.json({
+        reply:
+          matched.length > 0
+            ? `Here are matching options from ${restaurant.name} (set AI_API_KEY in .env for full AI answers):`
+            : `I couldn't find an exact match for "${cleanMessage}". Try asking about Coffee, Hoppers, Kottu, or set AI_API_KEY in .env for full AI navigation.`,
+        suggestedItemIds: matched.map((m) => m.id),
+        suggestedCategoryId: null,
+      });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({ apiKey });
+      const catalog = {
+        restaurant: restaurant.name,
+        categories: categories.map((c) => ({ id: c.id, name: c.name })),
+        items: items.map((m) => ({
+          id: m.id,
+          name: m.name,
+          categoryId: m.categoryId,
+          priceLkr: m.price,
+          prepMinutes: m.prepMinutes,
+          soldOut: m.soldOut,
+          description: m.description,
+          ingredients: m.ingredients ?? [],
+          tags: m.dietaryTags ?? [],
+          options: m.optionGroups.map((g) => ({
+            name: g.name,
+            required: g.required,
+            choices: g.choices.map((c) => c.label),
+          })),
+        })),
+      };
+
+      const historyText = Array.isArray(history)
+        ? history
+            .slice(-6)
+            .map((h) => `${h.role === 'user' ? 'Guest' : 'Assistant'}: ${String(h.content).slice(0, 200)}`)
+            .join('\n')
+        : '';
+
+      const prompt = `You are a friendly, concise restaurant menu assistant for "${restaurant.name}".
+Help the guest navigate the menu, understand ingredients/options, dietary preferences, budget, or prep time.
+Only recommend items that exist in the catalog below and are NOT soldOut.
+Return valid JSON with exact keys:
+- "reply": string (2-3 short, helpful sentences)
+- "suggestedItemIds": string[] (up to 3 matching item IDs from catalog, or [])
+- "suggestedCategoryId": string | null (a matching category ID if relevant, else null)
+
+Catalog:
+${JSON.stringify(catalog)}
+
+${historyText ? `Recent conversation:\n${historyText}\n` : ''}Guest: ${cleanMessage}`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+
+      const rawText = response.text ?? '{}';
+      const parsed = JSON.parse(rawText) as {
+        reply?: string;
+        suggestedItemIds?: string[];
+        suggestedCategoryId?: string | null;
+      };
+      const validItemIds = new Set(items.map((i) => i.id));
+      const validCatIds = new Set(categories.map((c) => c.id));
+
+      res.json({
+        reply:
+          typeof parsed.reply === 'string' && parsed.reply.trim()
+            ? parsed.reply.trim()
+            : 'Here are some options you might enjoy:',
+        suggestedItemIds: Array.isArray(parsed.suggestedItemIds)
+          ? parsed.suggestedItemIds.filter((id) => validItemIds.has(id)).slice(0, 3)
+          : [],
+        suggestedCategoryId:
+          typeof parsed.suggestedCategoryId === 'string' && validCatIds.has(parsed.suggestedCategoryId)
+            ? parsed.suggestedCategoryId
+            : null,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'AI assistant is temporarily unavailable.',
+      });
+    }
   });
 
   // Public Guest: Friends at the table enter the 4-digit one-time code (3 wrong tries -> locked out)
