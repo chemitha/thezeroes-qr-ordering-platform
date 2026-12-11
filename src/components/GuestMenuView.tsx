@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BedDouble,
@@ -48,6 +49,7 @@ import type {
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { DishVisual } from './DishVisual';
+import { IosSheet } from './IosSheet';
 
 interface PublicMenuResponse {
   restaurant: {
@@ -600,17 +602,24 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
     data.menuItems.find((m) => m.imageUrl)?.imageUrl;
 
   return (
-    <div className={`min-h-screen text-black transition-colors duration-300 ${isSheetOpen ? 'bg-black' : 'bg-white'}`}>
+    <div className="min-h-screen bg-white text-black">
       {/* Sliding Micro-Interaction Confirmation Chip */}
-      {toastChip && (
-        <div
-          role="status"
-          className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-black/90 text-white text-xs font-semibold ios-shadow-float flex items-center gap-2 pointer-events-none"
-        >
-          <Check className="w-3.5 h-3.5 text-[#34C759]" />
-          <span>{toastChip}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {toastChip && (
+          <motion.div
+            key={toastChip}
+            role="status"
+            initial={{ opacity: 0, y: -18, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -14, scale: 0.92 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+            className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-black/90 text-white text-xs font-semibold ios-shadow-float flex items-center gap-2 pointer-events-none"
+          >
+            <Check className="w-3.5 h-3.5 text-[#34C759]" />
+            <span>{toastChip}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div
         className={`min-h-screen pb-32 transition-all duration-300 ease-out origin-top ${
@@ -775,6 +784,14 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         </div>
 
         <main className="max-w-3xl mx-auto px-4">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            >
 
         {!data.restaurant.isOpen && (
           <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 font-medium">
@@ -1435,11 +1452,13 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             )}
           </section>
         )}
+            </motion.div>
+          </AnimatePresence>
       </main>
       </div>
 
       {/* Mobile Floating Liquid Glass Bottom Bar + Detached Circular Cart Button */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pb-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-3">
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-3">
         <nav
           aria-label="Guest navigation"
           className="ios-glass-pill rounded-full p-1.5 flex items-center gap-1 pointer-events-auto"
@@ -1447,29 +1466,39 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           <button
             type="button"
             onClick={() => setActiveTab('menu')}
-            className={`min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
-              activeTab === 'menu'
-                ? 'bg-black/8 text-[#007AFF]'
-                : 'text-[#3C3C43]/75'
+            className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
+              activeTab === 'menu' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
             }`}
           >
-            <UtensilsCrossed className="w-4 h-4" />
-            <span className="text-[10px] font-semibold">{t.browseMenu}</span>
+            {activeTab === 'menu' && (
+              <motion.span
+                layoutId="guest-nav-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-full bg-black/8"
+              />
+            )}
+            <UtensilsCrossed className="w-4 h-4 relative z-10" />
+            <span className="text-[10px] font-semibold relative z-10">{t.browseMenu}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
             className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
-              activeTab === 'orders'
-                ? 'bg-black/8 text-[#007AFF]'
-                : 'text-[#3C3C43]/75'
+              activeTab === 'orders' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
             }`}
           >
-            <Receipt className="w-4 h-4" />
-            <span className="text-[10px] font-semibold">Orders</span>
+            {activeTab === 'orders' && (
+              <motion.span
+                layoutId="guest-nav-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-full bg-black/8"
+              />
+            )}
+            <Receipt className="w-4 h-4 relative z-10" />
+            <span className="text-[10px] font-semibold relative z-10">Orders</span>
             {activeOrderCount > 0 && (
-              <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#34C759] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute top-1.5 right-3 z-10 min-w-[16px] h-4 px-1 rounded-full bg-[#34C759] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                 {activeOrderCount}
               </span>
             )}
@@ -1479,15 +1508,20 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             type="button"
             onClick={() => setActiveTab('service')}
             className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
-              activeTab === 'service'
-                ? 'bg-black/8 text-[#007AFF]'
-                : 'text-[#3C3C43]/75'
+              activeTab === 'service' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
             }`}
           >
-            <Bell className="w-4 h-4" />
-            <span className="text-[10px] font-semibold">Service</span>
+            {activeTab === 'service' && (
+              <motion.span
+                layoutId="guest-nav-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-full bg-black/8"
+              />
+            )}
+            <Bell className="w-4 h-4 relative z-10" />
+            <span className="text-[10px] font-semibold relative z-10">Service</span>
             {(waiterRequested || billRequested) && (
-              <span className="absolute top-2 right-4 w-2 h-2 rounded-full bg-[#FF9500]" />
+              <span className="absolute top-2 right-4 z-10 w-2 h-2 rounded-full bg-[#FF9500]" />
             )}
           </button>
         </nav>
@@ -1511,17 +1545,20 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         </button>
       </div>
 
-      {/* Item Customization Modal */}
-      {customizingItem && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={pickLocalizedText(customizingItem.name, customizingItem.nameSi, lang)}
-          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-        >
-          <div className="bg-white w-full sm:max-w-lg rounded-t-[24px] sm:rounded-[22px] overflow-hidden max-h-[92vh] flex flex-col relative ios-shadow-float">
-            <div className="sm:hidden absolute top-1.5 left-1/2 -translate-x-1/2 z-10 w-9 h-[5px] rounded-full bg-white/80 shadow-xs" />
-            <div className="h-[190px] sm:h-[210px] bg-[#F2F2F7] relative shrink-0">
+      {/* Item Customization Modal (iOS Grab-to-Close Sheet) */}
+      <IosSheet
+        open={Boolean(customizingItem)}
+        onClose={() => setCustomizingItem(null)}
+        ariaLabel={
+          customizingItem
+            ? pickLocalizedText(customizingItem.name, customizingItem.nameSi, lang)
+            : 'Customize item'
+        }
+        overlayGrabber
+      >
+        {customizingItem && (
+          <>
+            <div className="aspect-[16/9] bg-slate-100 relative shrink-0">
               <DishVisual
                 imageUrl={customizingItem.imageUrl}
                 visualKey={customizingItem.visualKey}
@@ -1614,25 +1651,25 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                                   : choice.id,
                             }))
                           }
-                          className={`w-full min-h-[46px] px-4 rounded-[14px] text-[14px] flex items-center justify-between transition-colors cursor-pointer ios-press ${
+                          className={`w-full min-h-[44px] px-3.5 rounded-lg border text-sm flex items-center justify-between transition-colors cursor-pointer ${
                             selected
-                              ? 'bg-[#007AFF]/10 text-black font-semibold ring-1 ring-[#007AFF]'
-                              : 'bg-[#F2F2F7]/75 text-[#3C3C43] hover:bg-[#F2F2F7]'
+                              ? 'border-blue-600 bg-blue-50 text-slate-950 font-semibold'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
-                          <span className="inline-flex items-center gap-2.5">
+                          <span className="inline-flex items-center gap-2">
                             <span
-                              className={`w-5 h-5 rounded-full flex items-center justify-center ${
+                              className={`w-4 h-4 rounded-full border flex items-center justify-center ${
                                 selected
-                                  ? 'bg-[#007AFF] text-white'
-                                  : 'border border-[#C6C6C8] bg-white'
+                                  ? 'border-blue-600 bg-blue-600 text-white'
+                                  : 'border-slate-300'
                               }`}
                             >
                               {selected && <Check className="w-3 h-3" />}
                             </span>
                             {pickLocalizedText(choice.label, choice.labelSi, lang)}
                           </span>
-                          <span className="text-[13px] font-medium text-[#6B6B6B] tabular-nums">
+                          <span className="font-mono text-xs text-slate-600 tabular-nums">
                             {choice.priceDelta > 0
                               ? `+${formatLkr(choice.priceDelta)}`
                               : 'Included'}
@@ -1647,7 +1684,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <div>
                 <label
                   htmlFor="item-special-notes"
-                  className="block text-[12px] font-semibold text-[#6B6B6B] mb-1.5"
+                  className="block text-xs font-semibold text-slate-800 mb-1.5"
                 >
                   {t.specialInstructions}
                 </label>
@@ -1658,7 +1695,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   value={itemNotes}
                   onChange={(e) => setItemNotes(e.target.value)}
                   placeholder={t.specialInstructionsPlaceholder}
-                  className="w-full h-11 px-3.5 rounded-[12px] bg-[#F2F2F7] text-[16px] text-black placeholder:text-[#3C3C43]/45 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  className="w-full h-11 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </div>
@@ -1714,23 +1751,17 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 </span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </IosSheet>
 
-      {/* Table / Room Cart Drawer */}
-      {cartOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={cartHeadingLabel}
-          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-        >
-          <div className="bg-white w-full sm:max-w-lg rounded-t-[20px] sm:rounded-[18px] max-h-[90vh] flex flex-col overflow-hidden safe-bottom">
-            <div className="sm:hidden flex justify-center pt-1.5 pb-0.5 shrink-0">
-              <div className="w-9 h-[5px] rounded-full bg-[#C6C6C8]" />
-            </div>
-            <div className="px-5 py-3.5 border-b-[0.5px] border-[#C6C6C8] flex items-center justify-between">
+      {/* Table / Room Cart Drawer (iOS Grab-to-Close Sheet) */}
+      <IosSheet
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        ariaLabel={cartHeadingLabel}
+      >
+        <div className="px-5 py-3.5 border-b-[0.5px] border-[#C6C6C8] flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-slate-950">{cartHeadingLabel}</h2>
                 <p className="text-xs text-slate-500">
@@ -1829,7 +1860,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </div>
 
             {cart.length > 0 && (
-              <div className="p-4 border-t border-slate-200 bg-slate-50 space-y-3">
+              <div className="p-4 border-t border-slate-200 bg-slate-50 safe-bottom space-y-3">
                 <div className="flex items-center justify-between text-base font-bold text-slate-950">
                   <span>{t.subtotal}</span>
                   <span className="font-mono tabular-nums">{formatLkr(cartSubtotal)}</span>
@@ -1901,27 +1932,16 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 )}
               </div>
             )}
-          </div>
-        </div>
-      )}
+      </IosSheet>
 
-      {/* PickMe Foods Category Jump Sheet */}
-      {categorySheetOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose menu category"
-          onClick={() => setCategorySheetOpen(false)}
-          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full sm:max-w-md rounded-t-[22px] sm:rounded-[20px] max-h-[80vh] flex flex-col overflow-hidden safe-bottom ios-shadow-float"
-          >
-            <div className="sm:hidden flex justify-center pt-2 pb-1">
-              <div className="w-9 h-[5px] rounded-full bg-[#C6C6C8]" />
-            </div>
-            <div className="px-5 py-3.5 border-b-[0.5px] border-[#C6C6C8] flex items-center justify-between">
+      {/* PickMe Foods Category Jump Sheet (iOS Grab-to-Close Sheet) */}
+      <IosSheet
+        open={categorySheetOpen}
+        onClose={() => setCategorySheetOpen(false)}
+        ariaLabel="Choose menu category"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="px-5 py-3.5 border-b-[0.5px] border-[#C6C6C8] flex items-center justify-between">
               <h2 className="text-[17px] font-bold text-black">Browse Categories</h2>
               <button
                 type="button"
@@ -1932,7 +1952,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="overflow-y-auto divide-y divide-[#C6C6C8]/45">
+            <div className="overflow-y-auto divide-y divide-[#C6C6C8]/45 safe-bottom">
               <button
                 type="button"
                 onClick={() => {
@@ -1967,26 +1987,16 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 </button>
               ))}
             </div>
-          </div>
-        </div>
-      )}
+      </IosSheet>
 
-      {/* Candour-Style Anonymous Feedback Sheet */}
-      {feedbackSheetOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Honest Feedback"
-          onClick={() => setFeedbackSheetOpen(false)}
-          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full sm:max-w-md rounded-t-[22px] sm:rounded-[20px] p-5 safe-bottom ios-shadow-float space-y-4"
-          >
-            <div className="sm:hidden flex justify-center -mt-2 mb-1">
-              <div className="w-9 h-[5px] rounded-full bg-[#C6C6C8]" />
-            </div>
+      {/* Candour-Style Anonymous Feedback Sheet (iOS Grab-to-Close Sheet) */}
+      <IosSheet
+        open={feedbackSheetOpen}
+        onClose={() => setFeedbackSheetOpen(false)}
+        ariaLabel="Honest Feedback"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="p-5 safe-bottom space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-[20px] font-bold tracking-[-0.02em] text-black">
@@ -2022,9 +2032,8 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 {feedbackBusy ? 'Sending...' : 'Send Feedback'}
               </button>
             </form>
-          </div>
         </div>
-      )}
+      </IosSheet>
     </div>
   );
 }

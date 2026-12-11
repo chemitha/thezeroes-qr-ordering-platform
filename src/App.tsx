@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { GuestMenuView } from './components/GuestMenuView';
 import { KitchenDashboard } from './components/KitchenDashboard';
 import { LoginModal } from './components/LoginModal';
@@ -117,109 +118,126 @@ export default function App() {
 
   // Guest QR Route: /menu/:slug/:tableCode
   const menuMatch = pathname.match(/^\/menu\/([^/]+)\/([^/]+)\/?$/);
-  if (menuMatch) {
-    const slug = decodeURIComponent(menuMatch[1]);
-    const tableCode = decodeURIComponent(menuMatch[2]);
-    return (
-      <GuestMenuView
-        slug={slug}
-        tableCode={tableCode}
-        onExit={() => navigate('/')}
-      />
-    );
-  }
 
-  if (pathname === '/login') {
-    return (
-      <LoginModal
-        onLogin={(email, password) => performLogin(email, password)}
-        onBack={() => navigate('/')}
-      />
-    );
-  }
+  const renderPage = () => {
+    if (menuMatch) {
+      const slug = decodeURIComponent(menuMatch[1]);
+      const tableCode = decodeURIComponent(menuMatch[2]);
+      return (
+        <GuestMenuView
+          slug={slug}
+          tableCode={tableCode}
+          onExit={() => navigate('/')}
+        />
+      );
+    }
 
-  if (pathname === '/kitchen') {
-    if (!session || session.user.role === 'super_admin') {
+    if (pathname === '/login') {
       return (
         <LoginModal
-          onLogin={(email, password) => performLogin(email, password, '/kitchen')}
+          onLogin={(email, password) => performLogin(email, password)}
           onBack={() => navigate('/')}
         />
       );
     }
-    return (
-      <KitchenDashboard
-        session={session}
-        onNavigate={navigate}
-        onLogout={handleLogout}
-      />
-    );
-  }
 
-  if (pathname === '/waiter') {
-    if (!session || session.user.role === 'super_admin') {
+    if (pathname === '/kitchen') {
+      if (!session || session.user.role === 'super_admin') {
+        return (
+          <LoginModal
+            onLogin={(email, password) => performLogin(email, password, '/kitchen')}
+            onBack={() => navigate('/')}
+          />
+        );
+      }
       return (
-        <LoginModal
-          onLogin={(email, password) => performLogin(email, password, '/waiter')}
-          onBack={() => navigate('/')}
+        <KitchenDashboard
+          session={session}
+          onNavigate={navigate}
+          onLogout={handleLogout}
         />
       );
     }
-    return (
-      <WaiterScreen
-        session={session}
-        onNavigate={navigate}
-        onLogout={handleLogout}
-      />
-    );
-  }
 
-  if (pathname === '/admin') {
-    if (!session || session.user.role !== 'restaurant_owner') {
+    if (pathname === '/waiter') {
+      if (!session || session.user.role === 'super_admin') {
+        return (
+          <LoginModal
+            onLogin={(email, password) => performLogin(email, password, '/waiter')}
+            onBack={() => navigate('/')}
+          />
+        );
+      }
       return (
-        <LoginModal
-          onLogin={(email, password) => performLogin(email, password, '/admin')}
-          onBack={() => navigate('/')}
+        <WaiterScreen
+          session={session}
+          onNavigate={navigate}
+          onLogout={handleLogout}
         />
       );
     }
+
+    if (pathname === '/admin') {
+      if (!session || session.user.role !== 'restaurant_owner') {
+        return (
+          <LoginModal
+            onLogin={(email, password) => performLogin(email, password, '/admin')}
+            onBack={() => navigate('/')}
+          />
+        );
+      }
+      return (
+        <RestaurantAdmin
+          session={session}
+          onNavigate={navigate}
+          onLogout={handleLogout}
+          onRefreshSession={(email, password) =>
+            refreshSession(email, password, 'restaurant_owner')
+          }
+        />
+      );
+    }
+
+    if (pathname === '/superadmin') {
+      if (!session || session.user.role !== 'super_admin') {
+        return (
+          <LoginModal
+            onLogin={(email, password) => performLogin(email, password, '/superadmin')}
+            onBack={() => navigate('/')}
+          />
+        );
+      }
+      return (
+        <SuperAdminConsole
+          session={session}
+          onNavigate={navigate}
+          onLogout={handleLogout}
+        />
+      );
+    }
+
     return (
-      <RestaurantAdmin
+      <PortalLanding
         session={session}
         onNavigate={navigate}
-        onLogout={handleLogout}
-        onRefreshSession={(email, password) =>
-          refreshSession(email, password, 'restaurant_owner')
+        onQuickDemoLogin={(email, password, targetPath) =>
+          performLogin(email, password, targetPath)
         }
       />
     );
-  }
-
-  if (pathname === '/superadmin') {
-    if (!session || session.user.role !== 'super_admin') {
-      return (
-        <LoginModal
-          onLogin={(email, password) => performLogin(email, password, '/superadmin')}
-          onBack={() => navigate('/')}
-        />
-      );
-    }
-    return (
-      <SuperAdminConsole
-        session={session}
-        onNavigate={navigate}
-        onLogout={handleLogout}
-      />
-    );
-  }
+  };
 
   return (
-    <PortalLanding
-      session={session}
-      onNavigate={navigate}
-      onQuickDemoLogin={(email, password, targetPath) =>
-        performLogin(email, password, targetPath)
-      }
-    />
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={pathname}
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -8 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      >
+        {renderPage()}
+      </motion.div>
+    </AnimatePresence>
   );
 }
