@@ -146,6 +146,11 @@ function buildPublicTableSessionState(
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null
     : null;
 
+  if (latestRequest && latestRequest.status === 'pending' && !latestRequest.pinCode) {
+    latestRequest.pinCode = generateTablePinCode();
+    saveDb(db);
+  }
+
   // Hide stale approved/denied requests from previously closed sessions
   const visibleLatestRequest =
     latestRequest &&

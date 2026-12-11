@@ -35,12 +35,9 @@ export function DishVisual({ imageUrl, visualKey, name, className = '' }: DishVi
       } ${className}`}
       aria-label={name}
     >
-      <div className="w-11 h-11 rounded-full bg-white/80 border border-black/5 flex items-center justify-center mb-2 shadow-xs">
+      <div className="w-11 h-11 rounded-full bg-white/85 border border-black/5 flex items-center justify-center shadow-xs">
         {isTea ? <Coffee className="w-5 h-5" /> : <Utensils className="w-5 h-5" />}
       </div>
-      <span className="text-xs font-medium text-center line-clamp-2 opacity-80 px-2">
-        {name}
-      </span>
     </div>
   );
 }
