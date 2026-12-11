@@ -374,269 +374,238 @@ export function KitchenDashboard({
       )}
 
       {/* 3-Column Kitchen Ticket Board */}
-      <main className="flex-1 p-5 grid lg:grid-cols-3 gap-5 items-start">
-        {/* Column 1: Incoming Orders */}
-        <section className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
-            <h2 className="text-sm font-bold text-white">Incoming Queue</h2>
-            <span className="font-mono text-xs font-bold text-blue-400 tabular-nums">
-              {receivedOrders.length} {receivedOrders.length === 1 ? 'order' : 'orders'}
-            </span>
-          </div>
-
-          {loading ? (
-            <div className="h-40 bg-slate-800 rounded-lg animate-pulse" />
-          ) : receivedOrders.length === 0 ? (
-            <p className="text-xs text-slate-500 py-8 text-center">
-              No incoming orders waiting acceptance.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {receivedOrders.map((order) => {
-                const isRoom =
-                  normalizeLocationType(order.locationType, order.tableNumber) === 'room';
-                return (
-                  <article
-                    key={order.id}
-                    className={`bg-slate-950 rounded-xl p-4 border ${
-                      isRoom ? 'border-sky-400/60' : 'border-blue-500/40'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-lg font-extrabold text-white tabular-nums">
-                            {formatLocationTitle(order.locationType, order.tableNumber)}
-                          </span>
-                          <span className="font-mono text-xs text-slate-400 tabular-nums">
-                            {order.orderNumber}
-                          </span>
-                        </div>
-                        <div
-                          className={`text-[11px] font-semibold mt-0.5 ${
-                            isRoom ? 'text-sky-400' : 'text-slate-400'
-                          }`}
-                        >
-                          {isRoom ? 'Room Service Tray' : 'Dining Table'}
-                        </div>
-                      </div>
-                      <span className="font-mono text-xs font-semibold text-blue-400 tabular-nums shrink-0">
-                        {formatElapsed(order.createdAt)} ago
-                      </span>
-                    </div>
-
-                  <ul className="space-y-2 mb-3">
-                    {order.items.map((item) => (
-                      <li key={item.id} className="text-sm text-slate-100">
-                        <div className="font-semibold">
-                          <span className="font-mono text-blue-400 tabular-nums mr-1.5">
-                            {item.quantity}×
-                          </span>
-                          {item.name}
-                        </div>
-                        {item.selectedOptions.length > 0 && (
-                          <div className="text-xs text-slate-400 pl-5">
-                            {item.selectedOptions.map((o) => o.choiceLabel).join(', ')}
-                          </div>
-                        )}
-                        {item.notes && (
-                          <div className="text-xs text-amber-300 pl-5 mt-0.5">
-                            Note: {item.notes}
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-
-                  {order.customerNotes && (
-                    <div className="mb-3 p-2.5 rounded-lg bg-amber-950/60 border border-amber-700/50 text-xs text-amber-200">
-                      Customer note: {order.customerNotes}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2 pt-3 border-t-[0.5px] border-white/10">
-                    <button
-                      type="button"
-                      disabled={busyOrderId === order.id}
-                      onClick={() => updateOrderStatus(order.id, 'preparing')}
-                      className="flex-1 min-h-[44px] px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
-                    >
-                      <Check className="w-4 h-4" />
-                      Accept &amp; Cook
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyOrderId === order.id}
-                      onClick={() => {
-                        setRejectTarget(order);
-                        setRejectReason('');
-                      }}
-                      className="min-h-[44px] px-4 rounded-full bg-[#FF453A]/15 hover:bg-[#FF453A]/25 text-xs font-semibold text-[#FF453A] cursor-pointer ios-press"
-                    >
-                      Reject
-                    </button>
-                  </div>
-                </article>
-                );
-              })}
+      <main className="flex-1 p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+        {(
+          [
+            {
+              key: 'received',
+              title: 'Incoming Queue',
+              countLabel: `${receivedOrders.length} ${receivedOrders.length === 1 ? 'order' : 'orders'}`,
+              emptyText: 'No incoming orders waiting acceptance.',
+              orders: receivedOrders,
+              countClass: 'bg-[#0A84FF]/20 text-[#409CFF] border border-[#0A84FF]/40',
+            },
+            {
+              key: 'preparing',
+              title: 'Preparing Now',
+              countLabel: `${preparingOrders.length} active`,
+              emptyText: 'No dishes currently cooking.',
+              orders: preparingOrders,
+              countClass: 'bg-[#FF9F0A]/20 text-[#FFB340] border border-[#FF9F0A]/40',
+            },
+            {
+              key: 'ready',
+              title: 'Ready for Waiter',
+              countLabel: `${readyOrders.length} waiting`,
+              emptyText: 'No completed orders waiting pickup.',
+              orders: readyOrders,
+              countClass: 'bg-[#30D158]/20 text-[#32D74B] border border-[#30D158]/40',
+            },
+          ] as const
+        ).map((col) => (
+          <section
+            key={col.key}
+            className="bg-[#161618] border border-white/12 rounded-[22px] p-4 flex flex-col"
+          >
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+              <h2 className="text-[16px] font-extrabold text-white tracking-[-0.01em]">
+                {col.title}
+              </h2>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[12px] font-extrabold tabular-nums ${col.countClass}`}
+              >
+                {col.countLabel}
+              </span>
             </div>
-          )}
-        </section>
 
-        {/* Column 2: Preparing */}
-        <section className="bg-[#1C1C1E] border border-white/8 rounded-[22px] p-4">
-          <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
-            <h2 className="text-sm font-bold text-white">Preparing Now</h2>
-            <span className="font-mono text-xs font-bold text-amber-400 tabular-nums">
-              {preparingOrders.length} active
-            </span>
-          </div>
+            {loading && col.key === 'received' ? (
+              <div className="h-44 bg-white/6 rounded-[18px] animate-pulse" />
+            ) : col.orders.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center py-12">
+                <p className="text-[14px] font-medium text-[#8E8E93] text-center">
+                  {col.emptyText}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {col.orders.map((order) => {
+                  const isRoom =
+                    normalizeLocationType(order.locationType, order.tableNumber) === 'room';
+                  const elapsedMins = Math.max(
+                    0,
+                    Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 60000),
+                  );
+                  const isUrgent = col.key !== 'ready' && elapsedMins >= 10;
 
-          {preparingOrders.length === 0 ? (
-            <p className="text-xs text-slate-500 py-8 text-center">
-              No dishes currently cooking.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {preparingOrders.map((order) => {
-                const isRoom =
-                  normalizeLocationType(order.locationType, order.tableNumber) === 'room';
-                return (
-                  <article
-                    key={order.id}
-                    className="bg-slate-950 border border-amber-500/40 rounded-xl p-4"
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-lg font-extrabold text-white tabular-nums">
-                            {formatLocationTitle(order.locationType, order.tableNumber)}
-                          </span>
-                          <span className="font-mono text-xs text-slate-400 tabular-nums">
-                            {order.orderNumber}
-                          </span>
-                        </div>
-                        <div
-                          className={`text-[11px] font-semibold mt-0.5 ${
-                            isRoom ? 'text-sky-400' : 'text-slate-400'
-                          }`}
-                        >
-                          {isRoom ? 'Room Service Tray' : 'Dining Table'}
-                        </div>
-                      </div>
-                      <span className="font-mono text-xs font-semibold text-amber-400 tabular-nums shrink-0">
-                        {formatElapsed(order.createdAt)}
-                      </span>
-                    </div>
+                  const stageTheme =
+                    col.key === 'received'
+                      ? {
+                          border: isRoom ? 'border-[#38BDF8]' : 'border-[#0A84FF]',
+                          headerBg: isRoom ? 'bg-[#0284C7] text-white' : 'bg-[#0A84FF] text-white',
+                          subText: 'text-white/85',
+                          qtyBadge: 'bg-[#0A84FF] text-white',
+                        }
+                      : col.key === 'preparing'
+                        ? {
+                            border: isUrgent ? 'border-[#FF453A]' : 'border-[#FF9F0A]',
+                            headerBg: isUrgent ? 'bg-[#FF453A] text-white' : 'bg-[#FF9F0A] text-black',
+                            subText: isUrgent ? 'text-white/90' : 'text-black/75',
+                            qtyBadge: 'bg-[#FF9F0A] text-black',
+                          }
+                        : {
+                            border: 'border-[#30D158]',
+                            headerBg: 'bg-[#30D158] text-black',
+                            subText: 'text-black/75',
+                            qtyBadge: 'bg-[#30D158] text-black',
+                          };
 
-                  <ul className="space-y-2 mb-3">
-                    {order.items.map((item) => (
-                      <li key={item.id} className="text-sm text-slate-100">
-                        <div className="font-semibold">
-                          <span className="font-mono text-amber-400 tabular-nums mr-1.5">
-                            {item.quantity}×
-                          </span>
-                          {item.name}
-                        </div>
-                        {item.selectedOptions.length > 0 && (
-                          <div className="text-xs text-slate-400 pl-5">
-                            {item.selectedOptions.map((o) => o.choiceLabel).join(', ')}
-                          </div>
-                        )}
-                        {item.notes && (
-                          <div className="text-xs text-amber-300 pl-5 mt-0.5">
-                            Note: {item.notes}
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-
-                  {order.customerNotes && (
-                    <div className="mb-3 p-2.5 rounded-lg bg-amber-950/60 border border-amber-700/50 text-xs text-amber-200">
-                      Customer note: {order.customerNotes}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={busyOrderId === order.id}
-                    onClick={() => updateOrderStatus(order.id, 'ready')}
-                    className="w-full min-h-[44px] px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    Mark Ready · Alert Waiter
-                  </button>
-                </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Column 3: Ready for Pickup */}
-        <section className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
-            <h2 className="text-sm font-bold text-white">Ready for Waiter</h2>
-            <span className="font-mono text-xs font-bold text-emerald-400 tabular-nums">
-              {readyOrders.length} waiting
-            </span>
-          </div>
-
-          {readyOrders.length === 0 ? (
-            <p className="text-xs text-slate-500 py-8 text-center">
-              No completed orders waiting pickup.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {readyOrders.map((order) => {
-                const isRoom =
-                  normalizeLocationType(order.locationType, order.tableNumber) === 'room';
-                return (
-                  <article
-                    key={order.id}
-                    className="bg-slate-950 border border-emerald-500/40 rounded-xl p-4"
-                  >
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-lg font-extrabold text-white tabular-nums">
-                            {formatLocationTitle(order.locationType, order.tableNumber)}
-                          </span>
-                          <span className="font-mono text-xs text-slate-400 tabular-nums">
-                            {order.orderNumber}
-                          </span>
-                        </div>
-                        <div
-                          className={`text-[11px] font-semibold mt-0.5 ${
-                            isRoom ? 'text-sky-400' : 'text-slate-400'
-                          }`}
-                        >
-                          {isRoom ? 'Room Service Delivery' : 'Dining Table'}
-                        </div>
-                      </div>
-                      <span className="font-mono text-xs font-semibold text-emerald-400 tabular-nums shrink-0">
-                        {formatLkr(order.subtotal)}
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-slate-300 mb-3">
-                      {order.items.map((i) => `${i.quantity}× ${i.name}`).join(' · ')}
-                    </p>
-
-                    <button
-                      type="button"
-                      disabled={busyOrderId === order.id}
-                      onClick={() => updateOrderStatus(order.id, 'served')}
-                      className="w-full min-h-[44px] px-4 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  return (
+                    <article
+                      key={order.id}
+                      className={`bg-[#0B0B0E] border-2 ${stageTheme.border} rounded-[18px] overflow-hidden flex flex-col justify-between shadow-[0_10px_28px_rgba(0,0,0,0.55)]`}
                     >
-                      {isRoom ? 'Mark Delivered to Room' : 'Mark Served'}
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                      {/* High-Contrast Ticket Header */}
+                      <div
+                        className={`px-4 py-3 flex items-center justify-between gap-3 ${stageTheme.headerBg}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xl sm:text-2xl font-black tracking-[-0.02em] tabular-nums leading-none">
+                              {formatLocationTitle(order.locationType, order.tableNumber)}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[12px] font-bold tabular-nums bg-black/20 ${
+                                col.key === 'preparing' && !isUrgent
+                                  ? 'text-black bg-black/10'
+                                  : col.key === 'ready'
+                                    ? 'text-black bg-black/10'
+                                    : 'text-white'
+                              }`}
+                            >
+                              {order.orderNumber}
+                            </span>
+                          </div>
+                          <div className={`text-[12px] font-bold mt-1 ${stageTheme.subText}`}>
+                            {isRoom
+                              ? col.key === 'ready'
+                                ? 'Room Service Delivery'
+                                : 'Room Service Tray'
+                              : 'Dining Table'}
+                          </div>
+                        </div>
+
+                        {col.key === 'ready' ? (
+                          <span className="px-2.5 py-1 rounded-full bg-black/15 text-black text-[13px] font-extrabold tabular-nums shrink-0">
+                            {formatLkr(order.subtotal)}
+                          </span>
+                        ) : (
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[13px] font-extrabold tabular-nums shrink-0 ${
+                              isUrgent
+                                ? 'bg-black text-[#FF453A]'
+                                : col.key === 'preparing'
+                                  ? 'bg-black/15 text-black'
+                                  : 'bg-black/25 text-white'
+                            }`}
+                          >
+                            {formatElapsed(order.createdAt)}
+                            {col.key === 'received' ? ' ago' : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Distance-Readable Ticket Items */}
+                      <div className="p-4 flex-1">
+                        <ul className="space-y-3">
+                          {order.items.map((item) => (
+                            <li key={item.id} className="text-white">
+                              <div className="flex items-start gap-2.5">
+                                <span
+                                  className={`inline-flex items-center justify-center min-w-[34px] h-7 px-2 rounded-lg text-[15px] font-black tabular-nums shrink-0 mt-0.5 ${stageTheme.qtyBadge}`}
+                                >
+                                  {item.quantity}×
+                                </span>
+                                <span className="text-[17px] sm:text-[18px] font-bold leading-snug text-white">
+                                  {item.name}
+                                </span>
+                              </div>
+                              {item.selectedOptions.length > 0 && (
+                                <div className="text-[14px] font-medium text-[#D1D1D6] pl-[44px] mt-1">
+                                  {item.selectedOptions.map((o) => o.choiceLabel).join(', ')}
+                                </div>
+                              )}
+                              {item.notes && (
+                                <div className="mt-1.5 ml-[44px] px-2.5 py-1.5 rounded-lg bg-[#FF9F0A]/20 border-l-4 border-[#FF9F0A] text-[13px] font-bold text-[#FFD60A]">
+                                  Note: {item.notes}
+                                </div>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+
+                        {order.customerNotes && (
+                          <div className="mt-3 p-3 rounded-xl bg-[#FF9F0A]/20 border-2 border-[#FF9F0A]/70 text-[14px] font-bold text-[#FFD60A]">
+                            Customer note: {order.customerNotes}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Uniform Aligned Action Footer */}
+                      <div className="px-4 pb-4 pt-3 border-t border-white/10 mt-auto">
+                        {col.key === 'received' && (
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              disabled={busyOrderId === order.id}
+                              onClick={() => updateOrderStatus(order.id, 'preparing')}
+                              className="flex-1 h-12 px-4 rounded-[14px] bg-[#0A84FF] hover:bg-[#3399FF] text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
+                            >
+                              <Check className="w-4 h-4 stroke-[2.5]" />
+                              Accept &amp; Cook
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyOrderId === order.id}
+                              onClick={() => {
+                                setRejectTarget(order);
+                                setRejectReason('');
+                              }}
+                              className="h-12 px-4 rounded-[14px] bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border border-[#FF453A]/50 text-[14px] font-bold text-[#FF6961] inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+
+                        {col.key === 'preparing' && (
+                          <button
+                            type="button"
+                            disabled={busyOrderId === order.id}
+                            onClick={() => updateOrderStatus(order.id, 'ready')}
+                            className="w-full h-12 px-4 rounded-[14px] bg-[#30D158] hover:bg-[#4CD964] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                          >
+                            Mark Ready · Alert Waiter
+                          </button>
+                        )}
+
+                        {col.key === 'ready' && (
+                          <button
+                            type="button"
+                            disabled={busyOrderId === order.id}
+                            onClick={() => updateOrderStatus(order.id, 'served')}
+                            className="w-full h-12 px-4 rounded-[14px] bg-white hover:bg-[#E5E5EA] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                          >
+                            {isRoom ? 'Mark Delivered to Room' : 'Mark Served'}
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ))}
       </main>
 
       {/* Reject Order Modal */}
