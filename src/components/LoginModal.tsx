@@ -85,36 +85,38 @@ export function LoginModal({ onLogin, onBack }: LoginModalProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center px-6 py-12">
+    <div className="min-h-screen bg-[#F2F2F7] flex flex-col justify-center px-5 sm:px-6 py-12">
       <div className="max-w-4xl w-full mx-auto">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950 mb-6 cursor-pointer"
+          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-white ios-shadow-card text-xs font-semibold text-black hover:bg-white/80 mb-6 cursor-pointer ios-press"
         >
           <ArrowLeft className="w-4 h-4" />
           Back to Portal
         </button>
 
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid md:grid-cols-12">
+        <div className="bg-white rounded-[24px] ios-shadow-card overflow-hidden grid md:grid-cols-12">
           <div className="md:col-span-7 p-8">
-            <div className="flex items-center gap-2.5 mb-2">
-              <Lock className="w-4 h-4 text-blue-600" />
-              <span className="text-xs font-semibold text-blue-600">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="w-7 h-7 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
+                <Lock className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-xs font-semibold text-[#007AFF]">
                 Role-Based Staff Sign In
               </span>
             </div>
-            <h1 className="text-2xl font-bold text-slate-950 tracking-tight mb-2">
+            <h1 className="text-[28px] font-bold text-black tracking-[-0.025em] leading-[1.15] mb-2">
               Sign in to TheZeroes
             </h1>
-            <p className="text-sm text-slate-600 mb-6">
+            <p className="text-[14px] text-[#3C3C43]/75 mb-6">
               Access your isolated restaurant dashboard, kitchen tablet, waiter screen, or platform super admin console.
             </p>
 
             {error && (
               <div
                 role="alert"
-                className="mb-5 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"
+                className="mb-5 px-4 py-3 rounded-[14px] bg-[#FF3B30]/10 border border-[#FF3B30]/25 text-sm text-[#FF3B30] font-medium"
               >
                 {error}
               </div>

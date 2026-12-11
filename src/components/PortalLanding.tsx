@@ -165,29 +165,29 @@ export function PortalLanding({
           : '/admin';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* Strict 3-Zone Top Bar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+    <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
+      {/* Liquid Glass Top Bar */}
+      <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8]/80 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-8">
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
               onNavigate('/');
             }}
-            className="text-lg font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0"
+            className="text-[17px] font-bold tracking-[-0.02em] text-black whitespace-nowrap shrink-0"
           >
-            THE <span className="text-blue-600">ZEROES</span>
+            THE <span className="text-[#007AFF]">ZEROES</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+          <nav className="hidden md:flex items-center gap-1 p-1 rounded-full bg-[#767680]/10 text-[13px] font-semibold text-[#3C3C43]">
             <button
               type="button"
               disabled={!selectedLocationUid}
               onClick={() =>
                 selectedLocationUid && onNavigate(`/menu/${selectedSlug}/${selectedLocationUid}`)
               }
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               Guest Menu
             </button>
@@ -198,7 +198,7 @@ export function PortalLanding({
                   ? onNavigate('/kitchen')
                   : handleLaunchRole('nav-kitchen', 'kitchen@ceylonroast.lk', 'demo-kitchen', '/kitchen')
               }
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Kitchen
             </button>
@@ -209,7 +209,7 @@ export function PortalLanding({
                   ? onNavigate('/waiter')
                   : handleLaunchRole('nav-waiter', 'waiter@ceylonroast.lk', 'demo-waiter', '/waiter')
               }
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Waiter
             </button>
@@ -220,7 +220,7 @@ export function PortalLanding({
                   ? onNavigate('/admin')
                   : handleLaunchRole('nav-admin', 'owner@ceylonroast.lk', 'demo-owner', '/admin')
               }
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Admin
             </button>
@@ -231,7 +231,7 @@ export function PortalLanding({
                   ? onNavigate('/superadmin')
                   : handleLaunchRole('nav-super', 'admin@thezeroes.lk', 'demo-super', '/superadmin')
               }
-              className="hover:text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Super Admin
             </button>
@@ -242,7 +242,7 @@ export function PortalLanding({
               <button
                 type="button"
                 onClick={() => onNavigate(primaryStaffPath)}
-                className="px-4 py-2 text-sm font-semibold text-white bg-slate-950 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-9 px-4 text-[13px] font-semibold text-white bg-black rounded-full hover:bg-black/85 transition-colors whitespace-nowrap shrink-0 cursor-pointer ios-press"
               >
                 Open Workspace
               </button>
@@ -250,7 +250,7 @@ export function PortalLanding({
               <button
                 type="button"
                 onClick={() => onNavigate('/login')}
-                className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-9 px-4 text-[13px] font-semibold text-white bg-[#007AFF] rounded-full hover:bg-[#0066D6] transition-colors whitespace-nowrap shrink-0 cursor-pointer ios-press ios-tactile-btn"
               >
                 Staff Login
               </button>
@@ -260,18 +260,19 @@ export function PortalLanding({
       </header>
 
       <main className="flex-1">
-        {/* Hero Band */}
-        <section className="bg-slate-950 text-white border-b border-slate-800">
-          <div className="max-w-7xl mx-auto px-6 py-12 lg:py-16 grid lg:grid-cols-12 gap-10 items-stretch">
+        {/* Hero Band (Dark Mode Surface with Muted Borders & High-Contrast Hierarchy) */}
+        <section className="bg-[#0B0B0F] text-white">
+          <div className="max-w-7xl mx-auto px-5 sm:px-6 py-12 lg:py-16 grid lg:grid-cols-12 gap-10 items-stretch">
             <div className="lg:col-span-7 flex flex-col justify-center">
-              <p className="text-sm font-medium text-blue-400 mb-3">
-                Zero Hassle · Full Control · Hotel &amp; Restaurant QR SaaS
-              </p>
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-white leading-tight [text-wrap:balance] mb-5">
+              <div className="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-[#0A84FF]/15 text-[#64B5FF] text-[12px] font-semibold mb-4">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#30D158]" />
+                Waiter-Verified QR · Zero Commission · Hotel &amp; Café SaaS
+              </div>
+              <h1 className="text-[36px] sm:text-[52px] font-bold tracking-[-0.03em] text-white leading-[1.08] [text-wrap:balance] mb-5">
                 QR Table &amp; Room Ordering with Live Kitchen Control
               </h1>
-              <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl mb-8">
-                Guests scan a dining table or hotel room QR code, browse bilingual English and Sinhala menus, send dine-in or room service orders straight to the kitchen display, and track live preparation until delivered.
+              <p className="text-[16px] sm:text-[18px] text-[#EBEBF5]/70 leading-[1.5] max-w-2xl mb-8">
+                Guests scan a dining table or hotel room QR code, ask the waiter to unlock their table with a one-time code, and send orders straight to the kitchen display.
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -281,7 +282,7 @@ export function PortalLanding({
                   onClick={() =>
                     selectedLocationUid && onNavigate(`/menu/${selectedSlug}/${selectedLocationUid}`)
                   }
-                  className="px-5 py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-semibold rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  className="h-12 px-6 bg-[#007AFF] hover:bg-[#0A84FF] disabled:opacity-50 text-white text-[15px] font-semibold rounded-full inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ios-press ios-tactile-btn"
                 >
                   <Smartphone className="w-4 h-4" />
                   Open Guest {resolvedLocationTab === 'room' ? 'Room' : 'Table'} Menu
@@ -290,15 +291,15 @@ export function PortalLanding({
                 <button
                   type="button"
                   onClick={() => onNavigate('/login')}
-                  className="px-5 py-3 bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-700 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  className="h-12 px-6 bg-[#1C1C1E] hover:bg-[#2C2C2E] text-white border border-white/10 text-[15px] font-semibold rounded-full transition-colors whitespace-nowrap cursor-pointer ios-press"
                 >
                   Sign In to Staff Console
                 </button>
               </div>
             </div>
 
-            {/* Interactive Table & Room QR Simulator Card */}
-            <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col justify-between">
+            {/* Interactive Table & Room QR Simulator Card (Elevated Dark Card) */}
+            <div className="lg:col-span-5 bg-[#1C1C1E] border border-white/10 rounded-[24px] p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-4 mb-4">
                   <h2 className="text-base font-semibold text-white">
@@ -433,30 +434,30 @@ export function PortalLanding({
         </section>
 
         {/* Role Workspaces Grid */}
-        <section className="max-w-7xl mx-auto px-6 py-12">
+        <section className="max-w-7xl mx-auto px-5 sm:px-6 py-12">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
             <div>
-              <h2 className="text-2xl font-bold text-slate-950 tracking-tight">
+              <h2 className="text-[28px] font-bold text-black tracking-[-0.025em] leading-[1.15]">
                 Live Operational Workspaces
               </h2>
-                <p className="text-sm text-slate-600 mt-1">
+              <p className="text-[15px] text-[#3C3C43]/75 mt-1">
                 Every role shares real-time WebSocket state across dining tables and guest rooms.
               </p>
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#3C3C43]/60">
               All staff workspaces use scrypt-hashed login &amp; role verification
             </p>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {/* Kitchen Display */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+            <div className="bg-white rounded-[22px] ios-shadow-card p-6 flex flex-col justify-between">
               <div>
-                <div className="w-10 h-10 rounded-lg bg-slate-950 text-white flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-[14px] bg-black text-white flex items-center justify-center mb-4">
                   <ChefHat className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-slate-950">Kitchen Display</h3>
-                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                <h3 className="text-[17px] font-bold tracking-[-0.01em] text-black">Kitchen Display</h3>
+                <p className="text-[14px] text-[#3C3C43]/75 mt-1.5 leading-[1.45]">
                   Full-screen tablet queue distinguishing Table dine-in vs Room service tickets with one-tap status updates.
                 </p>
               </div>
@@ -471,21 +472,21 @@ export function PortalLanding({
                     '/kitchen',
                   )
                 }
-                className="mt-6 w-full h-10 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                className="mt-6 w-full h-11 px-4 rounded-full bg-black hover:bg-black/85 text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
               >
                 {busyRole === 'card-kitchen' ? 'Opening...' : 'Launch Kitchen Tablet'}
               </button>
             </div>
 
             {/* Waiter Screen */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+            <div className="bg-white rounded-[22px] ios-shadow-card p-6 flex flex-col justify-between">
               <div>
-                <div className="w-10 h-10 rounded-lg bg-blue-600 text-white flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-[14px] bg-[#007AFF] text-white flex items-center justify-center mb-4">
                   <Bell className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-slate-950">Waiter &amp; Room Runner</h3>
-                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                  Instant alerts for Ready table dishes and room trays, plus live attendant calls and bill requests.
+                <h3 className="text-[17px] font-bold tracking-[-0.01em] text-black">Waiter &amp; Room Runner</h3>
+                <p className="text-[14px] text-[#3C3C43]/75 mt-1.5 leading-[1.45]">
+                  Verify table guests with one-time codes, handle Ready dishes, and close tables when bills are paid.
                 </p>
               </div>
               <button
@@ -499,20 +500,20 @@ export function PortalLanding({
                     '/waiter',
                   )
                 }
-                className="mt-6 w-full h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                className="mt-6 w-full h-11 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
               >
                 {busyRole === 'card-waiter' ? 'Opening...' : 'Launch Runner Screen'}
               </button>
             </div>
 
             {/* Restaurant Admin */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+            <div className="bg-white rounded-[22px] ios-shadow-card p-6 flex flex-col justify-between">
               <div>
-                <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-900 border border-slate-200 flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-[14px] bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center mb-4">
                   <LayoutDashboard className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-slate-950">Property &amp; Café Admin</h3>
-                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                <h3 className="text-[17px] font-bold tracking-[-0.01em] text-black">Property &amp; Café Admin</h3>
+                <p className="text-[14px] text-[#3C3C43]/75 mt-1.5 leading-[1.45]">
                   Sales analytics, menu &amp; LKR pricing, printable Table &amp; Room QR codes, and open/close control.
                 </p>
               </div>
@@ -527,20 +528,20 @@ export function PortalLanding({
                     '/admin',
                   )
                 }
-                className="mt-6 w-full h-10 px-4 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                className="mt-6 w-full h-11 px-4 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
               >
                 {busyRole === 'card-admin' ? 'Opening...' : 'Open Property Admin'}
               </button>
             </div>
 
             {/* Super Admin */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+            <div className="bg-white rounded-[22px] ios-shadow-card p-6 flex flex-col justify-between">
               <div>
-                <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-900 border border-slate-200 flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-[14px] bg-[#767680]/12 text-black flex items-center justify-center mb-4">
                   <ShieldCheck className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-slate-950">TheZeroes Super Admin</h3>
-                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                <h3 className="text-[17px] font-bold tracking-[-0.01em] text-black">TheZeroes Super Admin</h3>
+                <p className="text-[14px] text-[#3C3C43]/75 mt-1.5 leading-[1.45]">
                   Onboard hotels &amp; restaurants, manage free trials, monitor tenant stats, error logs, and backups.
                 </p>
               </div>
@@ -555,7 +556,7 @@ export function PortalLanding({
                     '/superadmin',
                   )
                 }
-                className="mt-6 w-full h-10 px-4 rounded-lg bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                className="mt-6 w-full h-11 px-4 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
               >
                 {busyRole === 'card-super' ? 'Opening...' : 'Open Super Admin'}
               </button>
@@ -564,25 +565,25 @@ export function PortalLanding({
         </section>
 
         {/* 5-Step Flow Strip */}
-        <section className="border-t border-slate-200 bg-white">
-          <div className="max-w-7xl mx-auto px-6 py-10">
-            <h2 className="text-lg font-bold text-slate-950 mb-6">
-              How Table &amp; Room Ordering Works
+        <section className="border-t-[0.5px] border-[#C6C6C8] bg-white">
+          <div className="max-w-7xl mx-auto px-5 sm:px-6 py-10">
+            <h2 className="text-[20px] font-bold tracking-[-0.02em] text-black mb-6">
+              How Waiter-Verified QR Ordering Works
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-6">
               {[
                 { num: '01', title: 'Scan QR', desc: 'Guest scans the QR code on their dining table or in their hotel room.' },
-                { num: '02', title: 'Browse Menu', desc: 'Bilingual categories, photos, options and LKR prices.' },
-                { num: '03', title: 'Place Order', desc: 'Idempotent order sent straight to the kitchen queue.' },
+                { num: '02', title: 'Ask & Verify', desc: 'Waiter glances over, taps Accept, and issues a one-time table code.' },
+                { num: '03', title: 'Friends Join', desc: 'Tablemates enter the 4-digit code (3 wrong tries locks out).' },
                 { num: '04', title: 'Kitchen Prepares', desc: 'Table & room-service tickets sync live to guest & runners.' },
-                { num: '05', title: 'Served / Delivered', desc: 'Waiter serves the table or room runner delivers the tray.' },
+                { num: '05', title: 'Bill Paid · Reset', desc: 'Closing the table kills the old code so QR photos cannot be reused.' },
               ].map((step) => (
-                <div key={step.num} className="pt-3 border-t border-slate-200">
-                  <span className="font-mono text-xs font-semibold text-blue-600 tabular-nums">
+                <div key={step.num} className="pt-3 border-t-[0.5px] border-[#C6C6C8]">
+                  <span className="font-mono text-xs font-bold text-[#007AFF] tabular-nums">
                     {step.num}
                   </span>
-                  <h3 className="text-sm font-bold text-slate-950 mt-1">{step.title}</h3>
-                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{step.desc}</p>
+                  <h3 className="text-[15px] font-bold text-black mt-1">{step.title}</h3>
+                  <p className="text-[13px] text-[#3C3C43]/75 mt-1 leading-[1.45]">{step.desc}</p>
                 </div>
               ))}
             </div>
@@ -590,8 +591,8 @@ export function PortalLanding({
         </section>
       </main>
 
-      <footer className="border-t border-slate-200 bg-slate-50">
-        <div className="max-w-7xl mx-auto px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
+      <footer className="border-t-[0.5px] border-[#C6C6C8] bg-[#F2F2F7]">
+        <div className="max-w-7xl mx-auto px-5 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#3C3C43]/70">
           <span>TheZeroes · Zero hassle. Full control.</span>
           <span>Colombo &amp; Kandy Pilot Edition · LKR Currency · English &amp; සිංහල</span>
         </div>

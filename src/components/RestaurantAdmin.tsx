@@ -819,12 +819,12 @@ export function RestaurantAdmin({
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
-      {/* Left Sidebar (256px) */}
-      <aside className="w-64 bg-white border-r border-slate-200 hidden lg:flex flex-col justify-between shrink-0 no-print">
+    <div className="min-h-screen bg-[#F2F2F7] text-black flex">
+      {/* Left iOS Translucent Sidebar (256px) */}
+      <aside className="w-64 ios-glass border-r-[0.5px] border-[#C6C6C8] hidden lg:flex flex-col justify-between shrink-0 no-print">
         <div>
-          <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
-            <span className="text-sm font-extrabold tracking-tight text-slate-950 truncate">
+          <div className="h-16 px-5 border-b-[0.5px] border-[#C6C6C8]/80 flex items-center justify-between">
+            <span className="text-[15px] font-bold tracking-[-0.01em] text-black truncate">
               {data.restaurant.name}
             </span>
           </div>
@@ -838,10 +838,10 @@ export function RestaurantAdmin({
                   key={item.id}
                   type="button"
                   onClick={() => setSection(item.id)}
-                  className={`w-full h-10 px-3 rounded-lg text-sm font-medium flex items-center gap-2.5 transition-colors cursor-pointer ${
+                  className={`w-full h-10 px-3 rounded-[10px] text-[14px] font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ios-press ${
                     active
-                      ? 'bg-slate-950 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
+                      ? 'bg-[#007AFF]/12 text-[#007AFF]'
+                      : 'text-[#3C3C43] hover:bg-[#767680]/10 hover:text-black'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -852,11 +852,11 @@ export function RestaurantAdmin({
           </nav>
         </div>
 
-        <div className="p-4 border-t border-slate-200 space-y-2">
+        <div className="p-4 border-t-[0.5px] border-[#C6C6C8]/80 space-y-2">
           <button
             type="button"
             onClick={() => onNavigate('/kitchen')}
-            className="w-full h-9 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 text-left cursor-pointer"
+            className="w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black text-left cursor-pointer ios-press"
           >
             Open Kitchen Display
           </button>

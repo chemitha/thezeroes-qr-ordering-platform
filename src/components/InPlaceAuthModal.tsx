@@ -80,9 +80,9 @@ export function InPlaceAuthModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="inplace-auth-title"
-      className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 no-print"
+      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-center justify-center p-4 no-print"
     >
-      <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 shadow-xl">
+      <div className="bg-white rounded-[24px] max-w-md w-full p-6 ios-shadow-float">
         <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">

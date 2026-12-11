@@ -431,7 +431,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
             type="button"
             onClick={() => onNavigate('/')}
             aria-label="Back to portal"
-            className="w-10 h-10 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 flex items-center justify-center text-black shrink-0 cursor-pointer ios-press"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -557,9 +557,9 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
           </div>
 
           {loading ? (
-            <div className="h-44 bg-white border border-slate-200 rounded-xl animate-pulse" />
+            <div className="h-44 bg-white rounded-[22px] ios-shadow-card animate-pulse" />
           ) : readyOrders.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+            <div className="bg-white rounded-[22px] ios-shadow-card p-8 text-center text-sm text-[#3C3C43]/70">
               All ready orders have been served. Waiting for kitchen alerts.
             </div>
           ) : (
@@ -571,7 +571,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                 return (
                   <article
                     key={order.id}
-                    className="bg-white border-2 border-emerald-500 rounded-xl p-5 flex flex-col justify-between"
+                    className="bg-white border-2 border-[#34C759] rounded-[22px] ios-shadow-card p-5 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2 mb-3">
@@ -608,7 +608,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                       type="button"
                       disabled={busyId === order.id}
                       onClick={() => markServed(order.id)}
-                      className="w-full min-h-[44px] px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                      className="w-full min-h-[44px] px-4 rounded-full bg-[#34C759] hover:bg-[#2DB84E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       {isRoom
@@ -683,7 +683,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                   return (
                     <article
                       key={reqItem.id}
-                      className="bg-white border-2 border-amber-400 rounded-xl p-4 space-y-3"
+                      className="bg-white border-2 border-[#FF9500] rounded-[22px] ios-shadow-card p-4 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">

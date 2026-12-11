@@ -231,20 +231,20 @@ export function KitchenDashboard({
         : `${restaurant?.name ?? 'Kitchen'} · KDS`;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      {/* Top KDS Control Header */}
-      <header className="border-b border-slate-800 bg-slate-900 px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20">
+    <div className="min-h-screen bg-[#000000] text-white flex flex-col">
+      {/* Top KDS Control Header (Dark Liquid Glass) */}
+      <header className="border-b-[0.5px] border-white/12 bg-[#1C1C1E]/85 backdrop-blur-xl px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={() => onNavigate('/')}
             aria-label="Exit kitchen display"
-            className="w-10 h-10 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 shrink-0 cursor-pointer"
+            className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white shrink-0 cursor-pointer ios-press"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="flex items-center gap-2.5 min-w-0">
-            <ChefHat className="w-5 h-5 text-blue-400 shrink-0" />
+            <ChefHat className="w-5 h-5 text-[#0A84FF] shrink-0" />
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-bold text-white truncate">
                 {stationTitle}
@@ -316,13 +316,13 @@ export function KitchenDashboard({
       </header>
 
       {/* Station Scope & Channel Separation Bar */}
-      <div className="border-b border-slate-800 bg-slate-900/60 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="border-b-[0.5px] border-white/10 bg-[#1C1C1E]/60 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
         {effectiveScope === 'both' ? (
           <>
             <div
               role="group"
               aria-label="Kitchen station channel filter"
-              className="inline-flex items-center p-1 bg-slate-950 border border-slate-800 rounded-lg"
+              className="inline-flex items-center p-1 bg-white/8 rounded-full"
             >
               {(
                 [
@@ -335,12 +335,12 @@ export function KitchenDashboard({
                   key={opt.id}
                   type="button"
                   onClick={() => setChannelTab(opt.id)}
-                  className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     channelTab === opt.id
                       ? opt.id === 'room'
-                        ? 'bg-sky-600 text-white'
-                        : 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                        ? 'bg-[#64D2FF] text-black'
+                        : 'bg-[#0A84FF] text-white'
+                      : 'text-[#EBEBF5]/60 hover:text-white'
                   }`}
                 >
                   {opt.label}
@@ -454,12 +454,12 @@ export function KitchenDashboard({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
+                  <div className="flex items-center gap-2 pt-3 border-t-[0.5px] border-white/10">
                     <button
                       type="button"
                       disabled={busyOrderId === order.id}
                       onClick={() => updateOrderStatus(order.id, 'preparing')}
-                      className="flex-1 min-h-[44px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      className="flex-1 min-h-[44px] px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
                     >
                       <Check className="w-4 h-4" />
                       Accept &amp; Cook
@@ -471,7 +471,7 @@ export function KitchenDashboard({
                         setRejectTarget(order);
                         setRejectReason('');
                       }}
-                      className="min-h-[44px] px-3 rounded-lg bg-slate-900 hover:bg-red-950 border border-slate-700 hover:border-red-800 text-xs font-semibold text-slate-300 hover:text-red-200 cursor-pointer"
+                      className="min-h-[44px] px-4 rounded-full bg-[#FF453A]/15 hover:bg-[#FF453A]/25 text-xs font-semibold text-[#FF453A] cursor-pointer ios-press"
                     >
                       Reject
                     </button>
@@ -484,7 +484,7 @@ export function KitchenDashboard({
         </section>
 
         {/* Column 2: Preparing */}
-        <section className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <section className="bg-[#1C1C1E] border border-white/8 rounded-[22px] p-4">
           <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
             <h2 className="text-sm font-bold text-white">Preparing Now</h2>
             <span className="font-mono text-xs font-bold text-amber-400 tabular-nums">

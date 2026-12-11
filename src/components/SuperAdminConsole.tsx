@@ -221,20 +221,20 @@ export function SuperAdminConsole({
   ).length;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      <header className="bg-slate-950 text-white border-b border-slate-800 px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-20">
+    <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
+      <header className="bg-[#0B0B0F]/95 backdrop-blur-xl text-white border-b-[0.5px] border-white/12 px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => onNavigate('/')}
             aria-label="Back to portal"
-            className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-white cursor-pointer"
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center text-white cursor-pointer ios-press"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-blue-400" />
-            <span className="text-sm sm:text-base font-bold">
+            <ShieldCheck className="w-5 h-5 text-[#0A84FF]" />
+            <span className="text-[15px] font-bold tracking-[-0.01em]">
               TheZeroes · Super Admin Platform
             </span>
           </div>

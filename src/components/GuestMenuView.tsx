@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   Receipt,
+  Search,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -120,7 +121,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'menu' | 'orders'>('menu');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'service'>('menu');
+  const [toastChip, setToastChip] = useState<string | null>(null);
 
   // Table verification state
   const [codeInput, setCodeInput] = useState('');
@@ -306,7 +309,14 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
       ];
     });
     setCustomizingItem(null);
+    setToastChip(`Added ${customizingItem.name}`);
   };
+
+  useEffect(() => {
+    if (!toastChip) return;
+    const timer = window.setTimeout(() => setToastChip(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [toastChip]);
 
   const updateCartQty = (cartKey: string, delta: number) => {
     setCart((prev) =>
@@ -517,10 +527,20 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const noOrdersLabel = isRoom ? t.noRoomOrdersYet : t.noOrdersYet;
   const cartHeadingLabel = isRoom ? t.yourRoomCart : t.yourCart;
 
-  const visibleItems =
-    selectedCategoryId === 'all'
-      ? data.menuItems
-      : data.menuItems.filter((item) => item.categoryId === selectedCategoryId);
+  const visibleItems = useMemo(() => {
+    const byCategory =
+      selectedCategoryId === 'all'
+        ? data.menuItems
+        : data.menuItems.filter((item) => item.categoryId === selectedCategoryId);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return byCategory;
+    return byCategory.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.nameSi.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q),
+    );
+  }, [data.menuItems, selectedCategoryId, searchQuery]);
 
   const activeOrderCount = data.orders.filter(
     (o) => o.status !== 'served' && o.status !== 'cancelled',
@@ -528,100 +548,150 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
   const waiterRequested = data.openRequests.some((r) => r.type === 'call_waiter');
   const billRequested = data.openRequests.some((r) => r.type === 'request_bill');
+  const isSheetOpen = Boolean(customizingItem || cartOpen);
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] text-black pb-28">
-      {/* Compact Sticky iOS Glass Navigation Bar */}
-      <header className="sticky top-0 z-30 ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8]">
-        <div className="max-w-6xl mx-auto px-4 h-[44px] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={onExit}
-              aria-label="Back to portal"
-              className="w-10 h-10 -ml-2 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-950 hover:bg-slate-100 shrink-0 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-950 truncate">
-                {pickLocalizedText(data.restaurant.name, data.restaurant.nameSi, lang)}
-              </div>
-              <div className="text-xs text-slate-500 flex items-center gap-1.5 truncate">
-                <span className="font-semibold text-blue-600 tabular-nums">
+    <div className="min-h-screen bg-[#F2F2F7] text-black">
+      {/* Sliding Micro-Interaction Confirmation Chip */}
+      {toastChip && (
+        <div
+          role="status"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-black/90 text-white text-xs font-semibold ios-shadow-float flex items-center gap-2 pointer-events-none animate-in fade-in slide-in-from-top-2 duration-200"
+        >
+          <Check className="w-3.5 h-3.5 text-[#34C759]" />
+          <span>{toastChip}</span>
+        </div>
+      )}
+
+      <div
+        className={`min-h-screen pb-32 transition-all duration-300 ease-out origin-top ${
+          isSheetOpen ? 'scale-[0.96] rounded-[24px] overflow-hidden opacity-85' : ''
+        }`}
+      >
+        {/* Liquid Glass Top Navigation Bar */}
+        <header className="sticky top-0 z-30 ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8]/80">
+          <div className="max-w-6xl mx-auto px-4 h-[48px] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={onExit}
+                aria-label="Back to portal"
+                className="w-9 h-9 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 flex items-center justify-center text-black shrink-0 cursor-pointer ios-press"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="min-w-0 flex items-center gap-2">
+                <span className="text-[15px] font-semibold tracking-[-0.01em] text-black truncate">
+                  {pickLocalizedText(data.restaurant.name, data.restaurant.nameSi, lang)}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[12px] font-semibold tabular-nums shrink-0">
                   {locationText}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>{data.restaurant.isOpen ? t.openStatus : t.closedStatus}</span>
               </div>
             </div>
-          </div>
 
-          {/* Bilingual EN / සිංහල iOS Segmented Control */}
-          <div
-            role="group"
-            aria-label="Language switcher"
-            className="flex items-center p-0.5 bg-[#767680]/12 rounded-[9px] shrink-0 h-8"
-          >
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-2.5 h-7 text-xs font-semibold rounded-[7px] transition-colors cursor-pointer whitespace-nowrap ${
-                lang === 'en'
-                  ? 'bg-white text-black shadow-xs'
-                  : 'text-[#3C3C43]/70 hover:text-black'
-              }`}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('si')}
-              className={`px-2.5 h-7 text-xs font-semibold rounded-[7px] transition-colors cursor-pointer whitespace-nowrap ${
-                lang === 'si'
-                  ? 'bg-white text-black shadow-xs'
-                  : 'text-[#3C3C43]/70 hover:text-black'
-              }`}
-            >
-              සිංහල
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-6xl mx-auto px-4 pt-5">
-        {/* Distinct Dining vs Room Service Zone Banner */}
-        <div
-          className={`mb-4 px-4 py-3 rounded-xl border flex items-center justify-between gap-3 ${
-            isRoom
-              ? 'bg-sky-50 border-sky-200 text-sky-950'
-              : 'bg-white border-slate-200 text-slate-950'
-          }`}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                isRoom ? 'bg-sky-600 text-white' : 'bg-blue-600 text-white'
-              }`}
-            >
-              {isRoom ? (
-                <BedDouble className="w-4 h-4" />
-              ) : (
-                <UtensilsCrossed className="w-4 h-4" />
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Desktop Cart Pill */}
+              {cartCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(true)}
+                  className="hidden sm:inline-flex h-8 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold items-center gap-1.5 cursor-pointer ios-press ios-tactile-btn tabular-nums"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>{cartCount}</span>
+                  <span>·</span>
+                  <span>{formatLkr(cartSubtotal)}</span>
+                </button>
               )}
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-bold truncate">
-                {isRoom ? t.roomZoneLabel : t.diningZoneLabel} ·{' '}
-                <span className="tabular-nums">{locationText}</span>
-              </div>
-              <div className="text-[11px] sm:text-xs text-slate-600 truncate">
-                {isRoom ? t.roomZoneHint : t.diningZoneHint}
-                {data.table.label ? ` · ${data.table.label}` : ''}
+
+              {/* Bilingual EN / සිංහල iOS Segmented Control */}
+              <div
+                role="group"
+                aria-label="Language switcher"
+                className="flex items-center p-0.5 bg-[#767680]/12 rounded-full shrink-0 h-8"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`px-2.5 h-7 text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                    lang === 'en'
+                      ? 'bg-white text-black shadow-xs'
+                      : 'text-[#3C3C43]/70 hover:text-black'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('si')}
+                  className={`px-2.5 h-7 text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                    lang === 'si'
+                      ? 'bg-white text-black shadow-xs'
+                      : 'text-[#3C3C43]/70 hover:text-black'
+                  }`}
+                >
+                  සිංහල
+                </button>
               </div>
             </div>
           </div>
-        </div>
+        </header>
+
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5">
+          {/* Apple Large Title Header */}
+          <div className="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#3C3C43]/70 mb-1">
+                {isRoom ? (
+                  <BedDouble className="w-3.5 h-3.5 text-[#007AFF]" />
+                ) : (
+                  <UtensilsCrossed className="w-3.5 h-3.5 text-[#007AFF]" />
+                )}
+                <span>{isRoom ? t.roomZoneLabel : t.diningZoneLabel}</span>
+                <span>·</span>
+                <span className={data.restaurant.isOpen ? 'text-[#34C759] font-semibold' : 'text-[#FF3B30] font-semibold'}>
+                  {data.restaurant.isOpen ? t.openStatus : t.closedStatus}
+                </span>
+              </div>
+              <h1 className="text-[30px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.12] text-black">
+                {activeTab === 'menu'
+                  ? pickLocalizedText(data.restaurant.name, data.restaurant.nameSi, lang)
+                  : activeTab === 'orders'
+                    ? liveOrdersLabel
+                    : `${locationText} Service`}
+              </h1>
+            </div>
+
+            {/* Desktop Segmented Navigation + Quick Service */}
+            <div className="hidden sm:flex items-center gap-2">
+              <div className="flex items-center p-1 bg-[#767680]/12 rounded-full">
+                {(
+                  [
+                    { id: 'menu', label: t.browseMenu },
+                    {
+                      id: 'orders',
+                      label: `${liveOrdersLabel} (${activeOrderCount > 0 ? activeOrderCount : data.orders.length})`,
+                    },
+                    { id: 'service', label: 'Table & Bill' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`h-8 px-4 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                      activeTab === tab.id
+                        ? 'bg-white text-black shadow-xs'
+                        : 'text-[#3C3C43]/70 hover:text-black'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
         {!data.restaurant.isOpen && (
           <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 font-medium">
@@ -785,89 +855,54 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         {feedbackMsg && (
           <div
             role="status"
-            className="mb-4 px-4 py-3 rounded-xl bg-blue-50 border border-blue-200 text-sm text-blue-900 flex items-center justify-between gap-3"
+            className="mb-5 px-4 py-3 rounded-[16px] bg-white ios-shadow-card border-[0.5px] border-[#C6C6C8]/60 text-[14px] text-black flex items-center justify-between gap-3"
           >
             <span className="font-medium">{feedbackMsg}</span>
             <button
               type="button"
               onClick={() => setFeedbackMsg(null)}
               aria-label="Dismiss notification"
-              className="p-1 text-blue-700 hover:text-blue-950 cursor-pointer"
+              className="w-7 h-7 rounded-full bg-[#767680]/12 flex items-center justify-center text-[#3C3C43] hover:text-black cursor-pointer shrink-0"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {/* Table Action Strip: Call Waiter, Request Bill, Menu vs Live Orders View */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
-            <button
-              type="button"
-              onClick={() => setActiveTab('menu')}
-              className={`min-h-[40px] px-4 text-sm font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === 'menu'
-                  ? 'bg-white text-slate-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-950'
-              }`}
-            >
-              {t.browseMenu}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('orders')}
-              className={`min-h-[40px] px-4 text-sm font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                activeTab === 'orders'
-                  ? 'bg-white text-slate-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-950'
-              }`}
-            >
-              {liveOrdersLabel} ({activeOrderCount > 0 ? activeOrderCount : data.orders.length})
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={actionBusy !== null}
-              onClick={() => handleTableRequest('call_waiter')}
-              className={`min-h-[44px] px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold border inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer ${
-                waiterRequested
-                  ? 'bg-amber-50 border-amber-300 text-amber-900'
-                  : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
-              }`}
-            >
-              <Bell className="w-4 h-4 shrink-0" />
-              <span>{waiterRequested ? callStaffBusyLabel : callStaffIdleLabel}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={actionBusy !== null}
-              onClick={() => handleTableRequest('request_bill')}
-              className={`min-h-[44px] px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold border inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer ${
-                billRequested
-                  ? 'bg-blue-50 border-blue-300 text-blue-900'
-                  : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-100'
-              }`}
-            >
-              <Receipt className="w-4 h-4 shrink-0" />
-              <span>{billRequested ? requestBillBusyLabel : requestBillIdleLabel}</span>
-            </button>
-          </div>
-        </div>
-
         {activeTab === 'menu' ? (
           <>
-            {/* Category Filter Tabs */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-5">
+            {/* iOS Search Bar (38px, 12% gray fill, magnifying glass + clear button) */}
+            <div className="mb-4 relative">
+              <Search className="w-4 h-4 text-[#3C3C43]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search dishes, coffee, desserts..."
+                aria-label="Search menu"
+                className="w-full h-10 pl-10 pr-10 rounded-[12px] bg-[#767680]/12 text-[16px] text-black placeholder:text-[#3C3C43]/55 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="w-6 h-6 rounded-full bg-[#3C3C43]/25 text-white flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Category Filter Capsule Strip (One Direction Horizontal Scroll) */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-5 no-scrollbar">
               <button
                 type="button"
                 onClick={() => setSelectedCategoryId('all')}
-                className={`min-h-[40px] px-3.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`h-9 px-4 rounded-full text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ios-press ${
                   selectedCategoryId === 'all'
-                    ? 'bg-slate-950 text-white'
-                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                    ? 'bg-black text-white ios-shadow-card'
+                    : 'bg-white text-[#3C3C43] hover:text-black ios-shadow-card'
                 }`}
               >
                 {t.allCategories}
@@ -877,10 +912,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`min-h-[40px] px-3.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`h-9 px-4 rounded-full text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ios-press ${
                     selectedCategoryId === cat.id
-                      ? 'bg-slate-950 text-white'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                      ? 'bg-black text-white ios-shadow-card'
+                      : 'bg-white text-[#3C3C43] hover:text-black ios-shadow-card'
                   }`}
                 >
                   {pickLocalizedText(cat.name, cat.nameSi, lang)}
@@ -888,84 +923,188 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               ))}
             </div>
 
-            {/* Responsive Menu Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {visibleItems.map((item) => {
-                const displayTitle = pickLocalizedText(item.name, item.nameSi, lang);
-                const displayDesc = pickLocalizedText(
-                  item.description,
-                  item.descriptionSi,
-                  lang,
-                );
-                return (
-                  <article
-                    key={item.id}
-                    className={`bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between transition-colors ${
-                      item.soldOut ? 'opacity-65' : 'hover:border-slate-300'
-                    }`}
-                  >
-                    <div>
-                      <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden">
-                        <DishVisual
-                          imageUrl={item.imageUrl}
-                          visualKey={item.visualKey}
-                          name={displayTitle}
-                        />
-                        {item.soldOut && (
-                          <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center">
-                            <span className="px-3 py-1.5 rounded-md bg-white text-slate-950 text-xs font-bold">
-                              {t.soldOut}
+            {/* Intentional Search Empty State */}
+            {visibleItems.length === 0 ? (
+              <div className="bg-white rounded-[22px] ios-shadow-card p-10 text-center max-w-md mx-auto my-6">
+                <div className="w-12 h-12 rounded-2xl bg-[#767680]/10 text-[#3C3C43]/60 flex items-center justify-center mx-auto mb-3">
+                  <Search className="w-6 h-6" />
+                </div>
+                <h3 className="text-[18px] font-bold tracking-[-0.02em] text-black">
+                  Oops, nothing found
+                </h3>
+                <p className="text-[14px] text-[#3C3C43]/70 mt-1 mb-5">
+                  No menu items matched &ldquo;{searchQuery}&rdquo;. Try another keyword or browse all items.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedCategoryId('all');
+                  }}
+                  className="h-10 px-5 rounded-full bg-[#007AFF] text-white text-xs font-semibold cursor-pointer ios-press ios-tactile-btn"
+                >
+                  Show All Items
+                </button>
+              </div>
+            ) : (
+              /* Image-First Concentric Dish Cards (Right-aligned #007AFF Price) */
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                {visibleItems.map((item) => {
+                  const displayTitle = pickLocalizedText(item.name, item.nameSi, lang);
+                  const displayDesc = pickLocalizedText(
+                    item.description,
+                    item.descriptionSi,
+                    lang,
+                  );
+                  return (
+                    <article
+                      key={item.id}
+                      onClick={() => openItemModal(item)}
+                      className={`bg-white rounded-[22px] ios-shadow-card overflow-hidden flex flex-col justify-between transition-all ${
+                        item.soldOut
+                          ? 'opacity-60 cursor-not-allowed'
+                          : 'cursor-pointer hover:shadow-md ios-press'
+                      }`}
+                    >
+                      <div>
+                        <div className="aspect-[16/10] bg-[#F2F2F7] relative overflow-hidden">
+                          <DishVisual
+                            imageUrl={item.imageUrl}
+                            visualKey={item.visualKey}
+                            name={displayTitle}
+                          />
+                          {/* Subtle Bottom Linear Gradient Scrim */}
+                          <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 via-black/10 to-transparent pointer-events-none" />
+                          <span className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[11px] font-medium inline-flex items-center gap-1 tabular-nums">
+                            <Clock className="w-3 h-3" />
+                            {item.prepMinutes} {t.prepTime}
+                          </span>
+                          {item.soldOut && (
+                            <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex items-center justify-center">
+                              <span className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold">
+                                {t.soldOut}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="p-4 pb-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <h3 className="text-[17px] font-bold tracking-[-0.02em] text-black leading-[1.25]">
+                              {displayTitle}
+                            </h3>
+                            <span className="font-mono text-[15px] font-bold text-[#007AFF] tabular-nums shrink-0">
+                              {formatLkr(item.price)}
                             </span>
                           </div>
-                        )}
-                      </div>
-
-                      <div className="p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <h3 className="text-base font-bold text-slate-950 leading-snug">
-                            {displayTitle}
-                          </h3>
-                          <span className="font-mono text-sm font-bold text-slate-950 tabular-nums shrink-0">
-                            {formatLkr(item.price)}
-                          </span>
+                          <p className="text-[13px] text-[#3C3C43]/75 mt-1.5 leading-[1.45] line-clamp-2">
+                            {displayDesc}
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-600 mt-1.5 leading-relaxed line-clamp-2">
-                          {displayDesc}
-                        </p>
                       </div>
-                    </div>
 
-                    <div className="px-4 pb-4 pt-2 flex items-center justify-between gap-3">
-                      <span className="text-xs text-slate-500 inline-flex items-center gap-1 tabular-nums">
-                        <Clock className="w-3.5 h-3.5" />
-                        {item.prepMinutes} {t.prepTime}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={item.soldOut || !data.restaurant.isOpen}
-                        onClick={() => openItemModal(item)}
-                        aria-label={`${t.add} ${displayTitle}`}
-                        className="min-h-[40px] px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
-                      >
-                        <Plus className="w-4 h-4" />
-                        {item.soldOut ? t.soldOut : t.add}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                      <div className="px-4 pb-4 pt-2 flex items-center justify-end">
+                        <button
+                          type="button"
+                          disabled={item.soldOut || !data.restaurant.isOpen}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openItemModal(item);
+                          }}
+                          aria-label={`${t.add} ${displayTitle}`}
+                          className="h-9 px-4 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 disabled:bg-[#767680]/12 disabled:text-[#3C3C43]/40 text-[#007AFF] text-[13px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap ios-press"
+                        >
+                          <Plus className="w-4 h-4" />
+                          {item.soldOut ? t.soldOut : t.add}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </>
+        ) : activeTab === 'service' ? (
+          /* Dedicated Table & Service Screen (One Screen = One Purpose) */
+          <section className="max-w-xl mx-auto space-y-4">
+            <div className="bg-white rounded-[22px] ios-shadow-card overflow-hidden divide-y divide-[#C6C6C8]/50">
+              <button
+                type="button"
+                disabled={actionBusy !== null}
+                onClick={() => handleTableRequest('call_waiter')}
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center shrink-0">
+                    <Bell className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-[16px] font-semibold text-black">
+                      {waiterRequested ? callStaffBusyLabel : callStaffIdleLabel}
+                    </div>
+                    <div className="text-[13px] text-[#3C3C43]/70">
+                      Notify your floor waiter to come to {locationText}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                    waiterRequested
+                      ? 'bg-[#FF9500]/15 text-[#FF9500]'
+                      : 'bg-[#767680]/12 text-[#3C3C43]'
+                  }`}
+                >
+                  {waiterRequested ? 'Sent' : 'Notify'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={actionBusy !== null}
+                onClick={() => handleTableRequest('request_bill')}
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#007AFF]/15 text-[#007AFF] flex items-center justify-center shrink-0">
+                    <Receipt className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-[16px] font-semibold text-black">
+                      {billRequested ? requestBillBusyLabel : requestBillIdleLabel}
+                    </div>
+                    <div className="text-[13px] text-[#3C3C43]/70">
+                      Settle your bill and close {locationText}&apos;s one-time code
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                    billRequested
+                      ? 'bg-[#007AFF]/15 text-[#007AFF]'
+                      : 'bg-[#767680]/12 text-[#3C3C43]'
+                  }`}
+                >
+                  {billRequested ? 'Requested' : 'Request'}
+                </span>
+              </button>
+            </div>
+          </section>
         ) : (
           /* Live Table Orders Status View */
           <section className="space-y-4">
             {data.orders.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
-                <p className="text-sm text-slate-600 mb-4">{noOrdersLabel}</p>
+              <div className="bg-white rounded-[22px] ios-shadow-card p-10 text-center max-w-md mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-[#007AFF]/10 text-[#007AFF] flex items-center justify-center mx-auto mb-3">
+                  <UtensilsCrossed className="w-6 h-6" />
+                </div>
+                <h3 className="text-[18px] font-bold tracking-[-0.02em] text-black mb-1">
+                  No active orders yet
+                </h3>
+                <p className="text-[14px] text-[#3C3C43]/70 mb-5">{noOrdersLabel}</p>
                 <button
                   type="button"
                   onClick={() => setActiveTab('menu')}
-                  className="px-4 py-2.5 rounded-lg bg-slate-950 text-white text-sm font-semibold cursor-pointer"
+                  className="h-11 px-6 rounded-full bg-[#007AFF] text-white text-sm font-semibold cursor-pointer ios-press ios-tactile-btn"
                 >
                   {t.browseMenu}
                 </button>
@@ -1072,26 +1211,80 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           </section>
         )}
       </main>
+      </div>
 
-      {/* Sticky Bottom Cart Trigger (iOS Glass + Safe Area) */}
-      {cartCount > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 px-4 pt-2.5 pb-3 ios-glass ios-chrome safe-bottom border-t-[0.5px] border-[#C6C6C8]">
-          <div className="max-w-6xl mx-auto">
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              className="w-full h-[50px] px-5 rounded-[14px] bg-[#007AFF] hover:bg-[#0066D6] text-white text-[17px] font-semibold flex items-center justify-between transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2.5 tabular-nums">
-                <ShoppingBag className="w-4 h-4" />
-                {t.viewOrder} · {cartCount}{' '}
-                {lang === 'en' && cartCount === 1 ? 'item' : t.itemsCount}
+      {/* Mobile Floating Liquid Glass Bottom Bar + Detached Circular Cart Button */}
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pb-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-3">
+        <nav
+          aria-label="Guest navigation"
+          className="ios-glass-pill rounded-full p-1.5 flex items-center gap-1 pointer-events-auto"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab('menu')}
+            className={`min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
+              activeTab === 'menu'
+                ? 'bg-black/8 text-[#007AFF]'
+                : 'text-[#3C3C43]/75'
+            }`}
+          >
+            <UtensilsCrossed className="w-4 h-4" />
+            <span className="text-[10px] font-semibold">{t.browseMenu}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
+              activeTab === 'orders'
+                ? 'bg-black/8 text-[#007AFF]'
+                : 'text-[#3C3C43]/75'
+            }`}
+          >
+            <Receipt className="w-4 h-4" />
+            <span className="text-[10px] font-semibold">Orders</span>
+            {activeOrderCount > 0 && (
+              <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#34C759] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {activeOrderCount}
               </span>
-              <span className="font-mono tabular-nums">{formatLkr(cartSubtotal)}</span>
-            </button>
-          </div>
-        </div>
-      )}
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('service')}
+            className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
+              activeTab === 'service'
+                ? 'bg-black/8 text-[#007AFF]'
+                : 'text-[#3C3C43]/75'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+            <span className="text-[10px] font-semibold">Service</span>
+            {(waiterRequested || billRequested) && (
+              <span className="absolute top-2 right-4 w-2 h-2 rounded-full bg-[#FF9500]" />
+            )}
+          </button>
+        </nav>
+
+        <button
+          type="button"
+          onClick={() => setCartOpen(true)}
+          aria-label="Open cart"
+          className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-all ${
+            cartCount > 0
+              ? 'bg-[#007AFF] text-white ios-tactile-btn'
+              : 'ios-glass-pill text-black'
+          }`}
+        >
+          <ShoppingBag className="w-5 h-5" />
+          {cartCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1.5 rounded-full bg-[#FF3B30] text-white text-[11px] font-bold flex items-center justify-center tabular-nums shadow-sm">
+              {cartCount}
+            </span>
+          )}
+        </button>
+      </div>
 
       {/* Item Customization Modal */}
       {customizingItem && (
