@@ -45,6 +45,7 @@ import type {
 } from '../shared/types';
 import { ApiError, apiRequest, useRestaurantSocket } from '../utils/api';
 import { AdminSalesAnalytics } from './AdminSalesAnalytics';
+import { PushToggleButton } from './PushToggleButton';
 import { InPlaceAuthModal } from './InPlaceAuthModal';
 
 interface WorkspaceData {
@@ -912,6 +913,10 @@ export function RestaurantAdmin({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <PushToggleButton
+              mode={{ kind: 'staff', token: session.token }}
+              compact
+            />
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}

@@ -52,6 +52,7 @@ import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { DishVisual } from './DishVisual';
 import { IosSheet } from './IosSheet';
 import { MenuAiChat } from './MenuAiChat';
+import { PushToggleButton } from './PushToggleButton';
 
 interface PublicMenuResponse {
   restaurant: {
@@ -713,6 +714,17 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     </>
                   )}
                 </motion.button>
+
+                <PushToggleButton
+                  mode={{
+                    kind: 'guest',
+                    slug,
+                    tableCode: data.table.qrCodeToken ?? tableCode,
+                    guestDeviceId,
+                  }}
+                  dark
+                  compact
+                />
 
                 <div
                   role="group"

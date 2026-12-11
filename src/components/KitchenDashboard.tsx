@@ -29,6 +29,7 @@ import type {
   WsEvent,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
+import { PushToggleButton } from './PushToggleButton';
 import { playKitchenChime } from '../utils/sound';
 
 interface WorkspaceResponse {
@@ -258,6 +259,12 @@ export function KitchenDashboard({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <PushToggleButton
+            mode={{ kind: 'staff', token: session.token }}
+            dark
+            compact
+          />
+
           <button
             type="button"
             onClick={() => {

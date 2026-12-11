@@ -63,6 +63,12 @@ import {
   verifyToken,
 } from './server/auth.js';
 import {
+  dispatchPushNotifications,
+  getVapidPublicKey,
+  removePushSubscription,
+  upsertPushSubscription,
+} from './server/push.js';
+import {
   createBackupSnapshot,
   flushDb,
   generateTablePinCode,
@@ -454,7 +460,7 @@ export function createApiApp(): express.Express {
   });
 
   // Public Guest: Ask waiter to unlock table and issue a one-time code
-  app.post('/api/public/table-access/request', (req, res) => {
+  app.post('/api/public/table-access/request', async (req, res) => {
     const { slug, tableCode, guestDeviceId } = req.body as {
       slug?: string;
       tableCode?: string;
@@ -544,6 +550,25 @@ export function createApiApp(): express.Express {
       payload: { request: staffSafeRequest },
     });
 
+    const locTitle = formatLocationTitle(table.locationType, table.number);
+    await dispatchPushNotifications(
+      db,
+      {
+        restaurantId: restaurant.id,
+        roles: ['waiter'],
+        locationType: normalizeLocationType(table.locationType, table.number),
+        tableNumber: table.number,
+        activeServiceMode: getRestaurantActiveMode(restaurant),
+      },
+      {
+        title: `Verify ${locTitle}`,
+        body: `Guest is asking to order. Check ${locTitle} and enter their 4-digit PIN to unlock.`,
+        url: '/waiter',
+        tag: `pin-req-${table.id}`,
+        urgent: true,
+      },
+    );
+
     res.status(201).json({
       request: accessRequest,
       deduplicated: false,
@@ -551,8 +576,122 @@ export function createApiApp(): express.Express {
     });
   });
 
+  // Web Push Notifications: VAPID public key + guest/staff subscriptions
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    const db = loadDb();
+    res.json({ publicKey: getVapidPublicKey(db) });
+  });
+
+  app.post('/api/public/push/subscribe', (req, res) => {
+    const { slug, tableCode, guestDeviceId, subscription } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      guestDeviceId?: string;
+      subscription?: {
+        endpoint?: string;
+        keys?: { p256dh?: string; auth?: string };
+      };
+    };
+
+    const endpoint = String(subscription?.endpoint ?? '').trim();
+    const p256dh = String(subscription?.keys?.p256dh ?? '').trim();
+    const auth = String(subscription?.keys?.auth ?? '').trim();
+    if (!endpoint || !p256dh || !auth) {
+      res.status(400).json({ error: 'Valid PushSubscription endpoint and keys are required.' });
+      return;
+    }
+
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+
+    const cleanDeviceId = String(guestDeviceId ?? '').trim().slice(0, 80) || undefined;
+    const saved = upsertPushSubscription(db, {
+      endpoint,
+      keys: { p256dh, auth },
+      restaurantId: restaurant.id,
+      role: 'guest',
+      tableId: table.id,
+      guestDeviceId: cleanDeviceId,
+    });
+    res.status(201).json({ subscribed: true, id: saved.id });
+  });
+
+  app.post('/api/public/push/unsubscribe', (req, res) => {
+    const endpoint = String((req.body as { endpoint?: string })?.endpoint ?? '').trim();
+    if (!endpoint) {
+      res.status(400).json({ error: 'Endpoint is required.' });
+      return;
+    }
+    const db = loadDb();
+    const removed = removePushSubscription(db, endpoint);
+    res.json({ unsubscribed: removed });
+  });
+
+  app.post(
+    '/api/tenant/push/subscribe',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { subscription } = req.body as {
+        subscription?: {
+          endpoint?: string;
+          keys?: { p256dh?: string; auth?: string };
+        };
+      };
+      const endpoint = String(subscription?.endpoint ?? '').trim();
+      const p256dh = String(subscription?.keys?.p256dh ?? '').trim();
+      const auth = String(subscription?.keys?.auth ?? '').trim();
+      if (!endpoint || !p256dh || !auth) {
+        res.status(400).json({ error: 'Valid PushSubscription endpoint and keys are required.' });
+        return;
+      }
+
+      const db = loadDb();
+      const staff = db.users.find((u) => u.id === req.authUser?.userId);
+      const role = req.authUser!.role as 'restaurant_owner' | 'kitchen' | 'waiter';
+      const saved = upsertPushSubscription(db, {
+        endpoint,
+        keys: { p256dh, auth },
+        restaurantId,
+        role,
+        serviceScope: staff?.serviceScope ?? req.authUser?.serviceScope ?? 'both',
+      });
+      res.status(201).json({ subscribed: true, id: saved.id });
+    },
+  );
+
+  app.post(
+    '/api/tenant/push/unsubscribe',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const endpoint = String((req.body as { endpoint?: string })?.endpoint ?? '').trim();
+      if (!endpoint) {
+        res.status(400).json({ error: 'Endpoint is required.' });
+        return;
+      }
+      const db = loadDb();
+      const removed = removePushSubscription(db, endpoint);
+      res.json({ unsubscribed: removed });
+    },
+  );
+
   // Public Guest: Anonymous Suggestion Box / Feedback (Candour-style)
-  app.post('/api/public/feedback', (req, res) => {
+  app.post('/api/public/feedback', async (req, res) => {
     const { slug, tableCode, message } = req.body as {
       slug?: string;
       tableCode?: string;
@@ -588,6 +727,18 @@ export function createApiApp(): express.Express {
     };
     db.feedbacks.unshift(entry);
     saveDb(db);
+
+    await dispatchPushNotifications(
+      db,
+      { restaurantId: restaurant.id, roles: ['restaurant_owner'] },
+      {
+        title: `New Guest Feedback · ${formatLocationTitle(table.locationType, table.number)}`,
+        body: cleanMsg,
+        url: '/admin',
+        tag: `feedback-${entry.id}`,
+      },
+    );
+
     res.status(201).json({ feedback: entry });
   });
 
@@ -873,7 +1024,7 @@ ${compactItems}`;
   });
 
   // Public Guest Order submission with duplicate protection, table verification & server-side pricing
-  app.post('/api/public/orders', (req, res) => {
+  app.post('/api/public/orders', async (req, res) => {
     const { slug, tableCode, tableAccessToken, idempotencyKey, items, customerNotes } = req.body as {
       slug?: string;
       tableCode?: string;
@@ -1069,11 +1220,34 @@ ${compactItems}`;
       payload: { order: newOrder },
     });
 
+    const orderLocTitle = formatLocationTitle(newOrder.locationType, newOrder.tableNumber);
+    const itemsSummary = newOrder.items
+      .map((i) => `${i.quantity}× ${i.name}`)
+      .slice(0, 4)
+      .join(', ');
+    await dispatchPushNotifications(
+      db,
+      {
+        restaurantId: restaurant.id,
+        roles: ['kitchen'],
+        locationType: newOrder.locationType,
+        tableNumber: newOrder.tableNumber,
+        activeServiceMode: getRestaurantActiveMode(restaurant),
+      },
+      {
+        title: `New Ticket · ${orderLocTitle} (${newOrder.orderNumber})`,
+        body: itemsSummary,
+        url: '/kitchen',
+        tag: `order-new-${newOrder.id}`,
+        urgent: true,
+      },
+    );
+
     res.status(201).json({ order: newOrder, deduplicated: false });
   });
 
   // Public Guest Call Waiter / Request Bill
-  app.post('/api/public/table-requests', (req, res) => {
+  app.post('/api/public/table-requests', async (req, res) => {
     const { slug, tableCode, type } = req.body as {
       slug?: string;
       tableCode?: string;
@@ -1138,6 +1312,31 @@ ${compactItems}`;
       type: 'table_request:created',
       payload: { request: created },
     });
+
+    const reqLocTitle = formatLocationTitle(created.locationType, created.tableNumber);
+    await dispatchPushNotifications(
+      db,
+      {
+        restaurantId: restaurant.id,
+        roles: ['waiter'],
+        locationType: created.locationType,
+        tableNumber: created.tableNumber,
+        activeServiceMode: getRestaurantActiveMode(restaurant),
+      },
+      {
+        title:
+          created.type === 'request_bill'
+            ? `Bill Requested · ${reqLocTitle}`
+            : `Waiter Called · ${reqLocTitle}`,
+        body:
+          created.type === 'request_bill'
+            ? `${reqLocTitle} is ready to settle the bill.`
+            : `Guest at ${reqLocTitle} requested assistance.`,
+        url: '/waiter',
+        tag: `req-${created.id}`,
+        urgent: true,
+      },
+    );
 
     res.status(201).json({ request: created, deduplicated: false });
   });
@@ -1296,7 +1495,7 @@ ${compactItems}`;
   app.patch(
     '/api/tenant/orders/:orderId/status',
     requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
       const { orderId } = req.params;
@@ -1379,6 +1578,96 @@ ${compactItems}`;
         payload: { order },
       });
 
+      const statusLocTitle = formatLocationTitle(order.locationType, order.tableNumber);
+      const guestMenuPath = `/menu/${restaurant.slug}/${
+        db.tables.find((t) => t.id === order.tableId)?.qrCodeToken ?? order.tableNumber
+      }`;
+
+      if (status === 'preparing') {
+        await dispatchPushNotifications(
+          db,
+          { restaurantId, roles: ['guest'], tableId: order.tableId },
+          {
+            title: `Kitchen Started Cooking (${order.orderNumber})`,
+            body: `Your order for ${statusLocTitle} is now being prepared.`,
+            url: guestMenuPath,
+            tag: `order-${order.id}`,
+          },
+        );
+      } else if (status === 'ready') {
+        await Promise.all([
+          dispatchPushNotifications(
+            db,
+            { restaurantId, roles: ['guest'], tableId: order.tableId },
+            {
+              title: `Order Ready! (${order.orderNumber})`,
+              body: `Your order is ready and heading to ${statusLocTitle}.`,
+              url: guestMenuPath,
+              tag: `order-${order.id}`,
+              urgent: true,
+            },
+          ),
+          dispatchPushNotifications(
+            db,
+            {
+              restaurantId,
+              roles: ['waiter'],
+              locationType: order.locationType,
+              tableNumber: order.tableNumber,
+              activeServiceMode: getRestaurantActiveMode(restaurant),
+            },
+            {
+              title: `Ready for Pickup · ${statusLocTitle}`,
+              body: `${order.orderNumber}: ${order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}`,
+              url: '/waiter',
+              tag: `order-ready-${order.id}`,
+              urgent: true,
+            },
+          ),
+        ]);
+      } else if (status === 'cancelled') {
+        await Promise.all([
+          dispatchPushNotifications(
+            db,
+            { restaurantId, roles: ['guest'], tableId: order.tableId },
+            {
+              title: `Order ${order.orderNumber} Could Not Be Prepared`,
+              body: `${order.cancelReason ?? 'Item unavailable'}. A waiter is on the way to ${statusLocTitle} to help you choose another dish.`,
+              url: guestMenuPath,
+              tag: `order-rejected-${order.id}`,
+              urgent: true,
+            },
+          ),
+          dispatchPushNotifications(
+            db,
+            {
+              restaurantId,
+              roles: ['waiter'],
+              locationType: order.locationType,
+              tableNumber: order.tableNumber,
+              activeServiceMode: getRestaurantActiveMode(restaurant),
+            },
+            {
+              title: `Assist ${statusLocTitle} · Order Rejected`,
+              body: `${order.orderNumber} rejected (${order.cancelReason ?? 'Kitchen'}). Please guide guest to another dish.`,
+              url: '/waiter',
+              tag: `order-assist-${order.id}`,
+              urgent: true,
+            },
+          ),
+          dispatchPushNotifications(
+            db,
+            { restaurantId, roles: ['restaurant_owner'] },
+            {
+              title: `Order Rejected · ${order.orderNumber}`,
+              body: `${statusLocTitle}: ${order.cancelReason ?? 'Cancelled by kitchen'}`,
+              url: '/admin',
+              tag: `admin-cancel-${order.id}`,
+            },
+          ),
+        ]);
+      }
+
       if (dispatchedWaiterCall) {
         broadcastToRestaurant(restaurantId, {
           type: 'table_request:created',
@@ -1437,7 +1726,7 @@ ${compactItems}`;
   app.post(
     '/api/tenant/table-access/:requestId/approve',
     requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
       const db = loadDb();
@@ -1541,6 +1830,26 @@ ${compactItems}`;
         },
       });
 
+      const approvedLoc = formatLocationTitle(accessReq.locationType, accessReq.tableNumber);
+      const approvedQr =
+        db.tables.find((t) => t.id === session.tableId)?.qrCodeToken ?? accessReq.tableNumber;
+      await dispatchPushNotifications(
+        db,
+        {
+          restaurantId,
+          roles: ['guest'],
+          tableId: session.tableId,
+          guestDeviceId: accessReq.guestDeviceId,
+        },
+        {
+          title: `${approvedLoc} Unlocked!`,
+          body: 'Your waiter verified your table. You can now send orders straight to the kitchen.',
+          url: `/menu/${restaurant.slug}/${approvedQr}`,
+          tag: `table-unlocked-${session.tableId}`,
+          urgent: true,
+        },
+      );
+
       res.json({ request: accessReq, session });
     },
   );
@@ -1549,7 +1858,7 @@ ${compactItems}`;
   app.post(
     '/api/tenant/table-access/:requestId/deny',
     requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
       const db = loadDb();
@@ -1592,6 +1901,25 @@ ${compactItems}`;
         type: 'table_access:denied',
         payload: { request: accessReq },
       });
+
+      const deniedLoc = formatLocationTitle(accessReq.locationType, accessReq.tableNumber);
+      const deniedQr =
+        db.tables.find((t) => t.id === accessReq.tableId)?.qrCodeToken ?? accessReq.tableNumber;
+      await dispatchPushNotifications(
+        db,
+        {
+          restaurantId,
+          roles: ['guest'],
+          tableId: accessReq.tableId,
+          guestDeviceId: accessReq.guestDeviceId,
+        },
+        {
+          title: `${deniedLoc} Request Declined`,
+          body: 'Your waiter could not verify you at the table. Please speak with staff.',
+          url: `/menu/${restaurant.slug}/${deniedQr}`,
+          tag: `table-denied-${accessReq.tableId}`,
+        },
+      );
 
       res.json({ request: accessReq });
     },

@@ -257,3 +257,21 @@ export type WsEvent =
     }
   | { type: 'menu:updated'; payload: { restaurantId: string } }
   | { type: 'restaurant:updated'; payload: { restaurant: Restaurant } };
+
+export type PushRole = 'guest' | 'waiter' | 'kitchen' | 'restaurant_owner';
+
+export interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  restaurantId: string;
+  role: PushRole;
+  tableId?: string;
+  guestDeviceId?: string;
+  serviceScope?: StaffServiceScope;
+  createdAt: string;
+  updatedAt: string;
+}

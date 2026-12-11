@@ -35,6 +35,7 @@ import type {
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { playWaiterChime } from '../utils/sound';
 import { IosSheet } from './IosSheet';
+import { PushToggleButton } from './PushToggleButton';
 
 interface WorkspaceResponse {
   restaurant: Restaurant;
@@ -466,6 +467,11 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <PushToggleButton
+            mode={{ kind: 'staff', token: session.token }}
+            compact
+          />
+
           <button
             type="button"
             onClick={() => {

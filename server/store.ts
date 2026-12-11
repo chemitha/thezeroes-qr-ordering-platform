@@ -9,6 +9,7 @@ import type {
   GuestFeedback,
   MenuItem,
   Order,
+  PushSubscriptionRecord,
   Restaurant,
   StaffUser,
   TableAccessRequest,
@@ -41,6 +42,11 @@ export interface DatabaseState {
   feedbacks: GuestFeedback[];
   users: StoredStaffUser[];
   errorLogs: ErrorLogEntry[];
+  pushSubscriptions: PushSubscriptionRecord[];
+  vapidKeys?: {
+    publicKey: string;
+    privateKey: string;
+  };
   orderSeqByRestaurant: Record<string, number>;
   lastDailyBackupDate: string;
 }
@@ -1147,6 +1153,7 @@ function createInitialSeedState(): DatabaseState {
     feedbacks: [],
     users,
     errorLogs: [],
+    pushSubscriptions: [],
     orderSeqByRestaurant: {
       'rest-ceylon-roast': 105,
       'rest-kandy-spice': 101,
@@ -1356,6 +1363,11 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
         changed = true;
       }
     }
+  }
+
+  if (!Array.isArray(state.pushSubscriptions)) {
+    state.pushSubscriptions = [];
+    changed = true;
   }
 
   return changed;
