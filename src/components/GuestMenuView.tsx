@@ -4,9 +4,13 @@ import {
   BedDouble,
   Bell,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Copy,
   KeyRound,
   Lock,
+  MessageSquare,
   Minus,
   Plus,
   Receipt,
@@ -14,8 +18,10 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Trash2,
   UtensilsCrossed,
+  Wifi,
   X,
 } from 'lucide-react';
 import { GUEST_COPY } from '../shared/i18n';
@@ -56,6 +62,8 @@ interface PublicMenuResponse {
     logoColor: string;
     logoInitials: string;
     isOpen: boolean;
+    wifiSsid?: string;
+    wifiPassword?: string;
   };
   table: {
     id: string;
@@ -121,9 +129,13 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [categorySheetOpen, setCategorySheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'service'>('menu');
   const [toastChip, setToastChip] = useState<string | null>(null);
+  const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
 
   // Table verification state
   const [codeInput, setCodeInput] = useState('');
@@ -317,6 +329,40 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
     const timer = window.setTimeout(() => setToastChip(null), 2200);
     return () => window.clearTimeout(timer);
   }, [toastChip]);
+
+  const handleSendFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!data || feedbackBusy || feedbackText.trim().length < 3) return;
+    setFeedbackBusy(true);
+    try {
+      await apiRequest('/api/public/feedback', {
+        method: 'POST',
+        body: {
+          slug: data.restaurant.slug,
+          tableCode: data.table.qrCodeToken ?? tableCode,
+          message: feedbackText.trim(),
+        },
+      });
+      setFeedbackText('');
+      setFeedbackSheetOpen(false);
+      setToastChip('Feedback sent anonymously');
+    } catch (err) {
+      setFeedbackMsg(err instanceof Error ? err.message : 'Could not send feedback.');
+    } finally {
+      setFeedbackBusy(false);
+    }
+  };
+
+  const handleCopyWifi = async () => {
+    const pw = data?.restaurant.wifiPassword;
+    if (!pw) return;
+    try {
+      await navigator.clipboard.writeText(pw);
+      setToastChip('Wi-Fi password copied');
+    } catch {
+      setFeedbackMsg(`Wi-Fi Password: ${pw}`);
+    }
+  };
 
   const updateCartQty = (cartKey: string, delta: number) => {
     setCart((prev) =>
@@ -547,7 +593,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
   const waiterRequested = data.openRequests.some((r) => r.type === 'call_waiter');
   const billRequested = data.openRequests.some((r) => r.type === 'request_bill');
-  const isSheetOpen = Boolean(customizingItem || cartOpen);
+  const isSheetOpen = Boolean(
+    customizingItem || cartOpen || categorySheetOpen || feedbackSheetOpen,
+  );
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black">
@@ -785,18 +833,37 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             )}
           </div>
         ) : data.tableSession.latestRequest?.status === 'pending' ? (
-          <div className="mb-4 px-4 py-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
-              <Clock className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-amber-950">
-                Waiting for Waiter to Accept {locationText}...
+          <div className="mb-5 p-4 rounded-[22px] bg-white ios-shadow-card border border-[#007AFF]/25 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[15px] font-bold text-black">
+                    Share this PIN with your waiter
+                  </div>
+                  <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
+                    Like Uber — tell your waiter these 4 digits to activate {locationText}.
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-amber-800 mt-0.5">
-                Your waiter is glancing over to verify you&apos;re at the table. Your one-time code will appear here automatically.
-              </p>
+              <span className="px-2.5 py-1 rounded-full bg-[#FF9500]/15 text-[#FF9500] text-[11px] font-bold shrink-0">
+                Waiting
+              </span>
             </div>
+            {data.tableSession.latestRequest.pinCode && (
+              <div className="flex items-center justify-center gap-2.5 py-2">
+                {data.tableSession.latestRequest.pinCode.split('').map((digit, i) => (
+                  <span
+                    key={i}
+                    className="w-12 h-14 rounded-[14px] bg-[#F2F2F7] border border-[#C6C6C8]/60 flex items-center justify-center font-mono text-[26px] font-extrabold text-black tabular-nums"
+                  >
+                    {digit}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         ) : data.tableSession.latestRequest?.status === 'denied' ? (
           <div className="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
@@ -823,20 +890,20 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </button>
           </div>
         ) : (
-          <div className="mb-4 p-4 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-5 p-4 rounded-[22px] bg-white ios-shadow-card flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0 flex-1">
-              <div className="w-9 h-9 rounded-lg bg-slate-950 text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-black text-white flex items-center justify-center shrink-0">
                 <KeyRound className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-950">
-                  Ask to Order at {locationText}
+                <div className="text-[15px] font-bold text-black">
+                  Get your 4-digit PIN for {locationText}
                 </div>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Your waiter glances over, taps Accept, and your table gets a one-time code.
+                <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
+                  Browse freely now — share your 4-digit PIN with your waiter when ready to order.
                 </p>
                 {verifyError && (
-                  <p className="text-xs font-semibold text-red-700 mt-1">{verifyError}</p>
+                  <p className="text-xs font-semibold text-[#FF3B30] mt-1">{verifyError}</p>
                 )}
               </div>
             </div>
@@ -844,9 +911,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               type="button"
               disabled={verifyBusy}
               onClick={handleAskToOrder}
-              className="h-11 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shrink-0 cursor-pointer disabled:opacity-60"
+              className="h-10 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
             >
-              {verifyBusy ? 'Requesting...' : 'Ask to Order'}
+              {verifyBusy ? 'Generating...' : 'Get Table PIN'}
             </button>
           </div>
         )}
@@ -870,57 +937,115 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
         {activeTab === 'menu' ? (
           <>
-            {/* iOS Search Bar (38px, 12% gray fill, magnifying glass + clear button) */}
-            <div className="mb-4 relative">
-              <Search className="w-4 h-4 text-[#3C3C43]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search dishes, coffee, desserts..."
-                aria-label="Search menu"
-                className="w-full h-10 pl-10 pr-10 rounded-[12px] bg-[#767680]/12 text-[16px] text-black placeholder:text-[#3C3C43]/55 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear search"
-                  className="w-6 h-6 rounded-full bg-[#3C3C43]/25 text-white flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Category Filter Capsule Strip (One Direction Horizontal Scroll) */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-5 no-scrollbar">
+            {/* PickMe Foods Sticky Category Dropdown Pill + Compact Search */}
+            <div className="mb-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setSelectedCategoryId('all')}
-                className={`h-9 px-4 rounded-full text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ios-press ${
-                  selectedCategoryId === 'all'
-                    ? 'bg-black text-white ios-shadow-card'
-                    : 'bg-white text-[#3C3C43] hover:text-black ios-shadow-card'
-                }`}
+                onClick={() => setCategorySheetOpen(true)}
+                className="h-11 px-4 rounded-full bg-[#2C2C2E] hover:bg-black text-white text-[13px] font-bold tracking-wide uppercase inline-flex items-center justify-between gap-3 cursor-pointer ios-press shrink-0 sm:min-w-[210px]"
               >
-                {t.allCategories}
+                <span className="inline-flex items-center gap-2 truncate">
+                  <UtensilsCrossed className="w-4 h-4 text-white/80 shrink-0" />
+                  <span className="truncate">
+                    {selectedCategoryId === 'all'
+                      ? t.allCategories
+                      : pickLocalizedText(
+                          data.categories.find((c) => c.id === selectedCategoryId)?.name ?? t.allCategories,
+                          data.categories.find((c) => c.id === selectedCategoryId)?.nameSi ?? t.allCategories,
+                          lang,
+                        )}
+                  </span>
+                </span>
+                <ChevronDown className="w-4 h-4 text-white/80 shrink-0" />
               </button>
-              {data.categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`h-9 px-4 rounded-full text-[13px] font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ios-press ${
-                    selectedCategoryId === cat.id
-                      ? 'bg-black text-white ios-shadow-card'
-                      : 'bg-white text-[#3C3C43] hover:text-black ios-shadow-card'
-                  }`}
-                >
-                  {pickLocalizedText(cat.name, cat.nameSi, lang)}
-                </button>
-              ))}
+
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#3C3C43]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search dishes, coffee, desserts..."
+                  aria-label="Search menu"
+                  className="w-full h-11 pl-10 pr-10 rounded-full bg-[#767680]/12 text-[16px] text-black placeholder:text-[#3C3C43]/55 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="w-6 h-6 rounded-full bg-[#3C3C43]/25 text-white flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Uber Eats "Featured / Most Liked" Horizontal Swipeable Row */}
+            {!searchQuery &&
+              selectedCategoryId === 'all' &&
+              data.menuItems.some((m) => m.featured && !m.soldOut) && (
+                <section className="mb-6">
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="text-[20px] font-bold tracking-[-0.02em] text-black">
+                      Featured Items
+                    </h2>
+                    <span className="text-xs font-medium text-[#3C3C43]/65">
+                      Most liked at {locationText}
+                    </span>
+                  </div>
+                  <div className="flex gap-3.5 overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0">
+                    {data.menuItems
+                      .filter((m) => m.featured && !m.soldOut)
+                      .map((item, idx) => {
+                        const displayTitle = pickLocalizedText(item.name, item.nameSi, lang);
+                        return (
+                          <article
+                            key={item.id}
+                            onClick={() => openItemModal(item)}
+                            className="w-[172px] sm:w-[196px] shrink-0 bg-white rounded-[20px] ios-shadow-card overflow-hidden cursor-pointer ios-press flex flex-col"
+                          >
+                            <div className="aspect-[4/3] bg-[#F2F2F7] relative overflow-hidden">
+                              <DishVisual
+                                imageUrl={item.imageUrl}
+                                visualKey={item.visualKey}
+                                name={displayTitle}
+                              />
+                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-[#2E7D32] text-white text-[10px] font-bold shadow-xs">
+                                #{idx + 1} most liked
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!data.restaurant.isOpen}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openItemModal(item);
+                                }}
+                                aria-label={`${t.add} ${displayTitle}`}
+                                className="absolute bottom-2 right-2 w-8 h-8 rounded-full bg-white text-black shadow-md flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer"
+                              >
+                                <Plus className="w-4 h-4" />
+                              </button>
+                            </div>
+                            <div className="p-3">
+                              <div className="text-[14px] font-bold text-black leading-snug line-clamp-2">
+                                {displayTitle}
+                              </div>
+                              <div className="mt-1 flex items-center gap-1.5 text-[12px] text-[#3C3C43]/75 tabular-nums">
+                                <span className="font-semibold text-black">
+                                  {formatLkr(item.price)}
+                                </span>
+                                <span>·</span>
+                                <span>{item.prepMinutes} {t.prepTime}</span>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                  </div>
+                </section>
+              )}
 
             {/* Intentional Search Empty State */}
             {visibleItems.length === 0 ? (
@@ -946,85 +1071,108 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 </button>
               </div>
             ) : (
-              /* Image-First Concentric Dish Cards (Right-aligned #007AFF Price) */
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-                {visibleItems.map((item) => {
-                  const displayTitle = pickLocalizedText(item.name, item.nameSi, lang);
-                  const displayDesc = pickLocalizedText(
-                    item.description,
-                    item.descriptionSi,
-                    lang,
-                  );
-                  return (
-                    <article
-                      key={item.id}
-                      onClick={() => openItemModal(item)}
-                      className={`bg-white rounded-[22px] ios-shadow-card overflow-hidden flex flex-col justify-between transition-all ${
-                        item.soldOut
-                          ? 'opacity-60 cursor-not-allowed'
-                          : 'cursor-pointer hover:shadow-md ios-press'
-                      }`}
-                    >
-                      <div>
-                        <div className="aspect-[16/10] bg-[#F2F2F7] relative overflow-hidden">
-                          <DishVisual
-                            imageUrl={item.imageUrl}
-                            visualKey={item.visualKey}
-                            name={displayTitle}
-                          />
-                          {/* Subtle Bottom Linear Gradient Scrim */}
-                          <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 via-black/10 to-transparent pointer-events-none" />
-                          <span className="absolute bottom-2.5 left-3 px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[11px] font-medium inline-flex items-center gap-1 tabular-nums">
-                            <Clock className="w-3 h-3" />
-                            {item.prepMinutes} {t.prepTime}
-                          </span>
-                          {item.soldOut && (
-                            <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex items-center justify-center">
-                              <span className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold">
-                                {t.soldOut}
-                              </span>
-                            </div>
-                          )}
-                        </div>
+              /* PickMe Foods & Uber Eats Scannable Vertical Category List */
+              <div className="space-y-6">
+                {data.categories
+                  .filter(
+                    (cat) =>
+                      selectedCategoryId === 'all' || cat.id === selectedCategoryId,
+                  )
+                  .map((cat) => {
+                    const catItems = visibleItems.filter((i) => i.categoryId === cat.id);
+                    if (catItems.length === 0) return null;
+                    return (
+                      <section key={cat.id}>
+                        <h2 className="text-[15px] font-extrabold uppercase tracking-wider text-black mb-2.5 px-1">
+                          {pickLocalizedText(cat.name, cat.nameSi, lang)}
+                        </h2>
+                        <div className="bg-white rounded-[22px] ios-shadow-card overflow-hidden divide-y divide-[#C6C6C8]/45">
+                          {catItems.map((item) => {
+                            const displayTitle = pickLocalizedText(item.name, item.nameSi, lang);
+                            const displayDesc = pickLocalizedText(
+                              item.description,
+                              item.descriptionSi,
+                              lang,
+                            );
+                            const hasTags = item.dietaryTags && item.dietaryTags.length > 0;
+                            return (
+                              <article
+                                key={item.id}
+                                onClick={() => openItemModal(item)}
+                                className={`p-4 flex items-center justify-between gap-4 transition-colors ${
+                                  item.soldOut
+                                    ? 'opacity-55 cursor-not-allowed'
+                                    : 'cursor-pointer hover:bg-[#F2F2F7]/50 active:bg-[#F2F2F7]'
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <h3 className="text-[16px] font-bold tracking-[-0.01em] text-black leading-snug">
+                                    {displayTitle}
+                                  </h3>
+                                  <div className="flex items-center flex-wrap gap-1.5 text-[14px]">
+                                    <span className="font-mono font-bold text-black tabular-nums">
+                                      {formatLkr(item.price)}
+                                    </span>
+                                    <span className="text-[#3C3C43]/50 text-xs">·</span>
+                                    <span className="text-xs text-[#3C3C43]/70 inline-flex items-center gap-1 tabular-nums">
+                                      <Clock className="w-3 h-3" />
+                                      {item.prepMinutes} {t.prepTime}
+                                    </span>
+                                    {hasTags && (
+                                      <span className="px-2 py-0.5 rounded-full bg-[#34C759]/12 text-[#248A3D] text-[11px] font-semibold">
+                                        {item.dietaryTags![0]}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[13px] text-[#3C3C43]/70 leading-[1.4] line-clamp-2">
+                                    {displayDesc}
+                                  </p>
+                                  {item.ingredients && item.ingredients.length > 0 && (
+                                    <div className="pt-0.5 text-[11px] text-[#007AFF] font-medium truncate">
+                                      {item.ingredients.slice(0, 3).join(' · ')}
+                                    </div>
+                                  )}
+                                </div>
 
-                        <div className="p-4 pb-2">
-                          <div className="flex items-start justify-between gap-3">
-                            <h3 className="text-[17px] font-bold tracking-[-0.02em] text-black leading-[1.25]">
-                              {displayTitle}
-                            </h3>
-                            <span className="font-mono text-[15px] font-bold text-[#007AFF] tabular-nums shrink-0">
-                              {formatLkr(item.price)}
-                            </span>
-                          </div>
-                          <p className="text-[13px] text-[#3C3C43]/75 mt-1.5 leading-[1.45] line-clamp-2">
-                            {displayDesc}
-                          </p>
+                                <div className="relative w-[96px] h-[96px] rounded-[16px] bg-[#F2F2F7] overflow-hidden shrink-0">
+                                  <DishVisual
+                                    imageUrl={item.imageUrl}
+                                    visualKey={item.visualKey}
+                                    name={displayTitle}
+                                  />
+                                  {item.soldOut ? (
+                                    <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                                      <span className="px-2 py-0.5 rounded bg-white text-black text-[10px] font-bold">
+                                        {t.soldOut}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={!data.restaurant.isOpen}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openItemModal(item);
+                                      }}
+                                      aria-label={`${t.add} ${displayTitle}`}
+                                      className="absolute bottom-1.5 right-1.5 w-8 h-8 rounded-[10px] bg-white/95 border border-[#E5C158]/60 text-black shadow-sm flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer ios-press"
+                                    >
+                                      <Plus className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              </article>
+                            );
+                          })}
                         </div>
-                      </div>
-
-                      <div className="px-4 pb-4 pt-2 flex items-center justify-end">
-                        <button
-                          type="button"
-                          disabled={item.soldOut || !data.restaurant.isOpen}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openItemModal(item);
-                          }}
-                          aria-label={`${t.add} ${displayTitle}`}
-                          className="h-9 px-4 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 disabled:bg-[#767680]/12 disabled:text-[#3C3C43]/40 text-[#007AFF] text-[13px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap ios-press"
-                        >
-                          <Plus className="w-4 h-4" />
-                          {item.soldOut ? t.soldOut : t.add}
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                      </section>
+                    );
+                  })}
               </div>
             )}
           </>
         ) : activeTab === 'service' ? (
-          /* Dedicated Table & Service Screen (One Screen = One Purpose) */
+          /* Candour-Style Table Hub Tab (Call Waiter, Bill, Wi-Fi, Anonymous Feedback) */
           <section className="max-w-xl mx-auto space-y-4">
             <div className="bg-white rounded-[22px] ios-shadow-card overflow-hidden divide-y divide-[#C6C6C8]/50">
               <button
@@ -1085,6 +1233,51 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 >
                   {billRequested ? 'Requested' : 'Request'}
                 </span>
+              </button>
+
+              {data.restaurant.wifiSsid && (
+                <button
+                  type="button"
+                  onClick={handleCopyWifi}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-[#34C759]/15 text-[#34C759] flex items-center justify-center shrink-0">
+                      <Wifi className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[16px] font-semibold text-black">
+                        Connect to Wi-Fi
+                      </div>
+                      <div className="text-[13px] text-[#3C3C43]/70 truncate">
+                        {data.restaurant.wifiSsid}
+                        {data.restaurant.wifiPassword ? ` · Tap to copy password` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <Copy className="w-4 h-4 text-[#3C3C43]/60 shrink-0" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setFeedbackSheetOpen(true)}
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#AF52DE]/15 text-[#AF52DE] flex items-center justify-center shrink-0">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-[16px] font-semibold text-black">
+                      Suggestion Box
+                    </div>
+                    <div className="text-[13px] text-[#3C3C43]/70">
+                      Send honest, anonymous feedback to the café team
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
               </button>
             </div>
           </section>
@@ -1328,6 +1521,41 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     lang,
                   )}
                 </p>
+
+                {/* Optional Meal-Kit Glanceable Pills & Key Ingredients */}
+                <div className="flex flex-wrap items-center gap-1.5 mt-3">
+                  <span className="px-2.5 py-1 rounded-full bg-[#F2F2F7] text-[#3C3C43] text-[12px] font-semibold inline-flex items-center gap-1 tabular-nums">
+                    <Clock className="w-3.5 h-3.5 text-[#007AFF]" />
+                    {customizingItem.prepMinutes} {t.prepTime}
+                  </span>
+                  {customizingItem.dietaryTags?.map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2.5 py-1 rounded-full bg-[#34C759]/12 text-[#248A3D] text-[12px] font-semibold"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+
+                {customizingItem.ingredients && customizingItem.ingredients.length > 0 && (
+                  <div className="mt-4 p-3.5 rounded-[16px] bg-[#F2F2F7]">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#3C3C43]/70 mb-2 inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#007AFF]" />
+                      Key Ingredients
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {customizingItem.ingredients.map((ing) => (
+                        <span
+                          key={ing}
+                          className="px-2.5 py-1 rounded-full bg-white text-black text-[12px] font-medium ios-shadow-card"
+                        >
+                          {ing}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {customizingItem.optionGroups.map((group) => (
@@ -1619,21 +1847,149 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     )}
                   </form>
                 ) : data.tableSession.latestRequest?.status === 'pending' ? (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 text-center">
-                    Waiting for your waiter to accept {locationText}...
+                  <div className="p-3.5 rounded-[16px] bg-[#007AFF]/8 border border-[#007AFF]/20 text-center space-y-1.5">
+                    <div className="text-xs font-semibold text-[#007AFF]">
+                      Tell your waiter this 4-digit PIN to activate {locationText}:
+                    </div>
+                    {data.tableSession.latestRequest.pinCode && (
+                      <div className="font-mono text-2xl font-extrabold tracking-[0.25em] text-black tabular-nums">
+                        {data.tableSession.latestRequest.pinCode}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <button
                     type="button"
                     disabled={verifyBusy}
                     onClick={handleAskToOrder}
-                    className="w-full h-12 px-5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-sm font-bold transition-colors cursor-pointer disabled:opacity-60"
+                    className="w-full h-12 px-5 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 ios-press"
                   >
-                    {verifyBusy ? 'Asking Waiter...' : `Ask Waiter to Unlock ${locationText}`}
+                    {verifyBusy ? 'Generating PIN...' : `Get 4-Digit PIN for ${locationText}`}
                   </button>
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* PickMe Foods Category Jump Sheet */}
+      {categorySheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose menu category"
+          onClick={() => setCategorySheetOpen(false)}
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full sm:max-w-md rounded-t-[22px] sm:rounded-[20px] max-h-[80vh] flex flex-col overflow-hidden safe-bottom ios-shadow-float"
+          >
+            <div className="sm:hidden flex justify-center pt-2 pb-1">
+              <div className="w-9 h-[5px] rounded-full bg-[#C6C6C8]" />
+            </div>
+            <div className="px-5 py-3.5 border-b-[0.5px] border-[#C6C6C8] flex items-center justify-between">
+              <h2 className="text-[17px] font-bold text-black">Browse Categories</h2>
+              <button
+                type="button"
+                onClick={() => setCategorySheetOpen(false)}
+                aria-label="Close categories"
+                className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-y-auto divide-y divide-[#C6C6C8]/45">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategoryId('all');
+                  setCategorySheetOpen(false);
+                }}
+                className={`w-full px-5 py-4 flex items-center justify-between text-left text-[15px] font-bold cursor-pointer ${
+                  selectedCategoryId === 'all'
+                    ? 'bg-[#F2F2F7] text-[#007AFF]'
+                    : 'text-black hover:bg-[#F2F2F7]/60'
+                }`}
+              >
+                <span>{t.allCategories}</span>
+                <ChevronRight className="w-4 h-4 opacity-50" />
+              </button>
+              {data.categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategoryId(cat.id);
+                    setCategorySheetOpen(false);
+                  }}
+                  className={`w-full px-5 py-4 flex items-center justify-between text-left text-[15px] font-semibold cursor-pointer ${
+                    selectedCategoryId === cat.id
+                      ? 'bg-[#F2F2F7] text-[#007AFF]'
+                      : 'text-black hover:bg-[#F2F2F7]/60'
+                  }`}
+                >
+                  <span>{pickLocalizedText(cat.name, cat.nameSi, lang)}</span>
+                  <ChevronRight className="w-4 h-4 opacity-50" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Candour-Style Anonymous Feedback Sheet */}
+      {feedbackSheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Honest Feedback"
+          onClick={() => setFeedbackSheetOpen(false)}
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full sm:max-w-md rounded-t-[22px] sm:rounded-[20px] p-5 safe-bottom ios-shadow-float space-y-4"
+          >
+            <div className="sm:hidden flex justify-center -mt-2 mb-1">
+              <div className="w-9 h-[5px] rounded-full bg-[#C6C6C8]" />
+            </div>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-[20px] font-bold tracking-[-0.02em] text-black">
+                  Honest Feedback
+                </h2>
+                <p className="text-[13px] text-[#3C3C43]/70 mt-0.5">
+                  Speak freely — your feedback is completely anonymous.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedbackSheetOpen(false)}
+                aria-label="Close feedback"
+                className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSendFeedback} className="space-y-3">
+              <textarea
+                rows={4}
+                maxLength={500}
+                value={feedbackText}
+                onChange={(e) => setFeedbackText(e.target.value)}
+                placeholder="Tell us what you loved, or what we could do better..."
+                className="w-full p-3.5 rounded-[14px] bg-[#F2F2F7] text-[16px] text-black placeholder:text-[#3C3C43]/50 focus:outline-none focus:ring-2 focus:ring-[#007AFF] resize-none"
+              />
+              <button
+                type="submit"
+                disabled={feedbackBusy || feedbackText.trim().length < 3}
+                className="w-full h-12 rounded-full bg-black hover:bg-black/85 disabled:bg-[#767680]/30 text-white text-[15px] font-semibold cursor-pointer ios-press disabled:cursor-not-allowed"
+              >
+                {feedbackBusy ? 'Sending...' : 'Send Feedback'}
+              </button>
+            </form>
           </div>
         </div>
       )}

@@ -6,6 +6,7 @@ import type {
   CafeTable,
   Category,
   ErrorLogEntry,
+  GuestFeedback,
   MenuItem,
   Order,
   Restaurant,
@@ -36,6 +37,7 @@ export interface DatabaseState {
   tableRequests: TableRequest[];
   tableSessions: TableSession[];
   tableAccessRequests: TableAccessRequest[];
+  feedbacks: GuestFeedback[];
   users: StoredStaffUser[];
   errorLogs: ErrorLogEntry[];
   orderSeqByRestaurant: Record<string, number>;
@@ -1141,6 +1143,7 @@ function createInitialSeedState(): DatabaseState {
     tableRequests,
     tableSessions: [],
     tableAccessRequests: [],
+    feedbacks: [],
     users,
     errorLogs: [],
     orderSeqByRestaurant: {
@@ -1161,6 +1164,61 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   if (!Array.isArray(state.tableAccessRequests)) {
     state.tableAccessRequests = [];
     changed = true;
+  }
+  if (!Array.isArray(state.feedbacks)) {
+    state.feedbacks = [];
+    changed = true;
+  }
+
+  for (const r of state.restaurants) {
+    if (!r.wifiSsid) {
+      r.wifiSsid = `${r.name.split(' ').slice(0, 2).join('')}_Guest`;
+      r.wifiPassword = `${r.slug.replace(/[^a-z0-9]/gi, '')}2026`;
+      changed = true;
+    }
+  }
+
+  const seedMenuMeta: Record<
+    string,
+    { featured?: boolean; ingredients: string[]; dietaryTags: string[] }
+  > = {
+    'item-iced-cinnamon-latte': {
+      featured: true,
+      ingredients: ['Highland Double Espresso', 'Alba Ceylon Cinnamon', 'Chilled Milk', 'Raw Cane Syrup'],
+      dietaryTags: ['Signature', 'Iced'],
+    },
+    'item-egg-hopper': {
+      featured: true,
+      ingredients: ['Fermented Rice Batter', 'Coconut Milk', 'Free-Range Egg', 'Lunu Miris'],
+      dietaryTags: ['Chef Pick', 'Gluten-Free'],
+    },
+    'item-chicken-kottu': {
+      featured: true,
+      ingredients: ['Godamba Roti', 'Spiced Roast Chicken', 'Leeks & Carrots', 'Roasted Curry Gravy'],
+      dietaryTags: ['Spicy', 'Popular'],
+    },
+    'item-pol-roti-platter': {
+      ingredients: ['Fresh Scraped Coconut', 'Stone-Ground Flour', 'Pol Sambol', 'Seeni Sambol'],
+      dietaryTags: ['Vegetarian'],
+    },
+    'item-passion-cooler': {
+      ingredients: ['Fresh Passionfruit', 'Crushed Mint', 'Lime', 'Sparkling Soda'],
+      dietaryTags: ['Vegan', 'Refreshing'],
+    },
+    'item-wattalapam': {
+      ingredients: ['Kithul Jaggery', 'Coconut Cream', 'Cardamom & Nutmeg', 'Roasted Cashews'],
+      dietaryTags: ['Traditional', 'Sweet'],
+    },
+  };
+
+  for (const item of state.menuItems) {
+    const meta = seedMenuMeta[item.id];
+    if (meta && item.ingredients === undefined) {
+      item.ingredients = meta.ingredients;
+      item.dietaryTags = meta.dietaryTags;
+      if (meta.featured) item.featured = true;
+      changed = true;
+    }
   }
 
   for (const table of state.tables) {

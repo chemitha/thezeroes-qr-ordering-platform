@@ -31,6 +31,8 @@ export interface Restaurant {
   planName: string;
   provisionedServiceMode?: ServiceMode;
   activeServiceMode?: ServiceMode;
+  wifiSsid?: string;
+  wifiPassword?: string;
   createdAt: string;
 }
 
@@ -70,6 +72,9 @@ export interface MenuItem {
   visualKey?: string;
   soldOut: boolean;
   prepMinutes: number;
+  featured?: boolean;
+  ingredients?: string[];
+  dietaryTags?: string[];
   optionGroups: MenuOptionGroup[];
 }
 
@@ -197,11 +202,21 @@ export interface TableAccessRequest {
   tableNumber: string;
   locationType?: ServiceLocationType;
   guestDeviceId: string;
+  /** True Uber-style 4-digit PIN shown to the guest and entered by the waiter to activate */
+  pinCode?: string;
   status: TableAccessRequestStatus;
   sessionId?: string;
   createdAt: string;
   resolvedAt?: string;
   resolvedByName?: string;
+}
+
+export interface GuestFeedback {
+  id: string;
+  restaurantId: string;
+  tableNumber: string;
+  message: string;
+  createdAt: string;
 }
 
 export interface PublicTableSessionState {

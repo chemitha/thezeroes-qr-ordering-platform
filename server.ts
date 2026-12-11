@@ -406,6 +406,8 @@ export function createApiApp(): express.Express {
         isOpen: restaurant.isOpen,
         provisionedServiceMode: normalizeServiceMode(restaurant.provisionedServiceMode),
         activeServiceMode,
+        wifiSsid: restaurant.wifiSsid ?? '',
+        wifiPassword: restaurant.wifiPassword ?? '',
       },
       table: {
         id: table.id,
@@ -501,15 +503,17 @@ export function createApiApp(): express.Express {
       tableNumber: table.number,
       locationType: normalizeLocationType(table.locationType, table.number),
       guestDeviceId: cleanDeviceId,
+      pinCode: generateTablePinCode(),
       status: 'pending',
       createdAt: new Date().toISOString(),
     };
     db.tableAccessRequests.unshift(accessRequest);
     saveDb(db);
 
+    const { pinCode: _secretPin, ...staffSafeRequest } = accessRequest;
     broadcastToStaff(restaurant.id, {
       type: 'table_access:requested',
-      payload: { request: accessRequest },
+      payload: { request: staffSafeRequest },
     });
 
     res.status(201).json({
@@ -517,6 +521,46 @@ export function createApiApp(): express.Express {
       deduplicated: false,
       tableSession: buildPublicTableSessionState(db, restaurant.id, table.id, cleanDeviceId),
     });
+  });
+
+  // Public Guest: Anonymous Suggestion Box / Feedback (Candour-style)
+  app.post('/api/public/feedback', (req, res) => {
+    const { slug, tableCode, message } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      message?: string;
+    };
+    const cleanMsg = String(message ?? '').trim().slice(0, 500);
+    if (cleanMsg.length < 3) {
+      res.status(400).json({ error: 'Please write at least 3 characters of feedback.' });
+      return;
+    }
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+    const entry = {
+      id: `fb-${crypto.randomBytes(5).toString('hex')}`,
+      restaurantId: restaurant.id,
+      tableNumber: table.number,
+      message: cleanMsg,
+      createdAt: new Date().toISOString(),
+    };
+    db.feedbacks.unshift(entry);
+    saveDb(db);
+    res.status(201).json({ feedback: entry });
   });
 
   // Public Guest: Friends at the table enter the 4-digit one-time code (3 wrong tries -> locked out)
@@ -995,7 +1039,15 @@ export function createApiApp(): express.Express {
 
       const allAccessRequests = db.tableAccessRequests
         .filter((r) => r.restaurantId === restaurantId)
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .map((r) => {
+          // Never leak guest's Uber PIN to staff before the waiter enters it
+          if (r.status === 'pending') {
+            const { pinCode: _omit, ...safe } = r;
+            return safe;
+          }
+          return r;
+        });
       const tableAccessRequests =
         role === 'restaurant_owner'
           ? allAccessRequests
@@ -1183,6 +1235,23 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      // True Uber-style PIN verification: waiter enters the guest's 4-digit PIN to activate
+      const incomingPin = normalizeTablePinCode((req.body as { pinCode?: string })?.pinCode);
+      if (accessReq.pinCode) {
+        if (!isValidTablePinCode(incomingPin)) {
+          res.status(400).json({
+            error: 'Enter the guest\'s 4-digit PIN to activate this table.',
+          });
+          return;
+        }
+        if (incomingPin !== accessReq.pinCode) {
+          res.status(400).json({
+            error: 'PIN does not match the guest\'s code. Ask the guest to confirm their 4-digit PIN.',
+          });
+          return;
+        }
+      }
+
       const nowIso = new Date().toISOString();
       let session = db.tableSessions.find(
         (s) =>
@@ -1197,7 +1266,7 @@ export function createApiApp(): express.Express {
           tableId: accessReq.tableId,
           tableNumber: accessReq.tableNumber,
           locationType: normalizeLocationType(accessReq.locationType, accessReq.tableNumber),
-          code: generateTablePinCode(),
+          code: accessReq.pinCode || generateTablePinCode(),
           status: 'active',
           createdAt: nowIso,
           approvedByUserId: currentStaff?.id,
@@ -1472,6 +1541,19 @@ export function createApiApp(): express.Express {
           typeof body.visualKey === 'string' ? body.visualKey.slice(0, 40) : 'ceylon_tea',
         soldOut: Boolean(body.soldOut),
         prepMinutes: Math.max(1, Math.min(90, Number(body.prepMinutes) || 8)),
+        featured: Boolean(body.featured),
+        ingredients: Array.isArray(body.ingredients)
+          ? body.ingredients
+              .map((s) => String(s ?? '').trim().slice(0, 40))
+              .filter(Boolean)
+              .slice(0, 12)
+          : undefined,
+        dietaryTags: Array.isArray(body.dietaryTags)
+          ? body.dietaryTags
+              .map((s) => String(s ?? '').trim().slice(0, 24))
+              .filter(Boolean)
+              .slice(0, 6)
+          : undefined,
         optionGroups: Array.isArray(body.optionGroups) ? body.optionGroups.slice(0, 4) : [],
       };
       db.menuItems.push(item);
@@ -1516,6 +1598,21 @@ export function createApiApp(): express.Express {
       }
       if (typeof patch.soldOut === 'boolean') {
         item.soldOut = patch.soldOut;
+      }
+      if (typeof patch.featured === 'boolean') {
+        item.featured = patch.featured;
+      }
+      if (Array.isArray(patch.ingredients)) {
+        item.ingredients = patch.ingredients
+          .map((s) => String(s ?? '').trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 12);
+      }
+      if (Array.isArray(patch.dietaryTags)) {
+        item.dietaryTags = patch.dietaryTags
+          .map((s) => String(s ?? '').trim().slice(0, 24))
+          .filter(Boolean)
+          .slice(0, 6);
       }
       if (typeof patch.categoryId === 'string') {
         const catExists = db.categories.some(

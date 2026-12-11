@@ -56,6 +56,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
   const [requests, setRequests] = useState<TableRequest[]>([]);
   const [tableSessions, setTableSessions] = useState<TableSession[]>([]);
   const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
+  const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>('all');
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -254,6 +255,11 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
   };
 
   const approveAccessRequest = async (requestId: string) => {
+    const pinCode = (pinInputs[requestId] ?? '').replace(/\D+/g, '').slice(0, 4);
+    if (pinCode.length !== 4) {
+      setErrorMsg('Enter the guest\'s 4-digit PIN to activate this table.');
+      return;
+    }
     setBusyId(requestId);
     try {
       const res = await apiRequest<{
@@ -262,6 +268,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
       }>(`/api/tenant/table-access/${encodeURIComponent(requestId)}/approve`, {
         method: 'POST',
         token: session.token,
+        body: { pinCode },
       });
       setAccessRequests((prev) =>
         prev.map((r) => (r.id === res.request.id ? res.request : r)),
@@ -271,9 +278,14 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
           ? prev.map((s) => (s.id === res.session.id ? res.session : s))
           : [res.session, ...prev],
       );
+      setPinInputs((prev) => {
+        const next = { ...prev };
+        delete next[requestId];
+        return next;
+      });
       setErrorMsg(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to approve table request.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to activate table.');
     } finally {
       setBusyId(null);
     }
@@ -692,10 +704,10 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                           </div>
                           <div className="min-w-0">
                             <div className="text-base font-extrabold text-slate-950 tabular-nums">
-                              {locationTitle} · Asking to Order
+                              {locationTitle} · Enter Guest PIN
                             </div>
                             <div className="text-xs text-slate-600">
-                              Glance over — is a guest seated there? ·{' '}
+                              Ask the guest at {locationTitle} for their 4-digit code ·{' '}
                               <span className="font-mono tabular-nums">
                                 {new Date(reqItem.createdAt).toLocaleTimeString([], {
                                   hour: '2-digit',
@@ -707,24 +719,43 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={4}
+                          value={pinInputs[reqItem.id] ?? ''}
+                          onChange={(e) =>
+                            setPinInputs((prev) => ({
+                              ...prev,
+                              [reqItem.id]: e.target.value.replace(/\D+/g, '').slice(0, 4),
+                            }))
+                          }
+                          placeholder="4-digit PIN"
+                          aria-label={`Guest PIN for ${locationTitle}`}
+                          className="w-28 h-[44px] px-3 rounded-[12px] border border-[#C6C6C8] bg-[#F2F2F7] font-mono text-base font-bold tracking-widest text-center text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                        />
                         <button
                           type="button"
-                          disabled={busyId === reqItem.id}
+                          disabled={
+                            busyId === reqItem.id ||
+                            (pinInputs[reqItem.id] ?? '').length !== 4
+                          }
                           onClick={() => approveAccessRequest(reqItem.id)}
-                          className="min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          className="flex-1 min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] disabled:bg-[#767680]/25 disabled:text-[#3C3C43]/50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ios-press"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          Accept &amp; Issue Code
+                          Activate
                         </button>
                         <button
                           type="button"
                           disabled={busyId === reqItem.id}
                           onClick={() => denyAccessRequest(reqItem.id)}
-                          className="min-h-[44px] px-3 rounded-[12px] bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          className="min-h-[44px] px-3 rounded-[12px] bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 ios-press"
                         >
                           <XCircle className="w-4 h-4" />
-                          Deny (Empty)
+                          Deny
                         </button>
                       </div>
                     </article>

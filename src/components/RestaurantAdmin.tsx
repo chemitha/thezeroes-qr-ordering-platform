@@ -133,6 +133,9 @@ export function RestaurantAdmin({
   const [newItemCatId, setNewItemCatId] = useState('');
   const [newItemImage, setNewItemImage] = useState('');
   const [newItemPrep, setNewItemPrep] = useState('8');
+  const [newItemIngredients, setNewItemIngredients] = useState('');
+  const [newItemTags, setNewItemTags] = useState('');
+  const [newItemFeatured, setNewItemFeatured] = useState(false);
 
   // Table & room creation, filter, and QR modal
   const [newLocationType, setNewLocationType] = useState<ServiceLocationType>('table');
@@ -332,6 +335,15 @@ export function RestaurantAdmin({
           price: Number(newItemPrice),
           prepMinutes: Number(newItemPrep),
           imageUrl: newItemImage || undefined,
+          featured: newItemFeatured,
+          ingredients: newItemIngredients
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          dietaryTags: newItemTags
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
         },
       });
       setData((prev) =>
@@ -342,6 +354,9 @@ export function RestaurantAdmin({
       setNewItemDesc('');
       setNewItemPrice('850');
       setNewItemImage('');
+      setNewItemIngredients('');
+      setNewItemTags('');
+      setNewItemFeatured(false);
       setItemFormOpen(false);
       setStatusNotice({ message: `Menu item "${res.item.name}" published.` });
     } catch (err) {
@@ -1287,6 +1302,45 @@ export function RestaurantAdmin({
                         placeholder="Short description shown on Guest menu"
                         className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
                       />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Key Ingredients (Optional — comma-separated, leave blank to hide)
+                      </label>
+                      <input
+                        type="text"
+                        value={newItemIngredients}
+                        onChange={(e) => setNewItemIngredients(e.target.value)}
+                        placeholder="e.g. Alba Cinnamon, Double Espresso, Oat Milk"
+                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Tags (Optional — comma-separated)
+                      </label>
+                      <input
+                        type="text"
+                        value={newItemTags}
+                        onChange={(e) => setNewItemTags(e.target.value)}
+                        placeholder="e.g. Vegetarian, Spicy, Chef Pick"
+                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-3 flex items-center gap-2">
+                      <input
+                        id="new-item-featured"
+                        type="checkbox"
+                        checked={newItemFeatured}
+                        onChange={(e) => setNewItemFeatured(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 accent-[#007AFF]"
+                      />
+                      <label
+                        htmlFor="new-item-featured"
+                        className="text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        Feature in &ldquo;Most Liked&rdquo; horizontal row at top of menu
+                      </label>
                     </div>
                     <div className="sm:col-span-2 lg:col-span-3 flex justify-end gap-2">
                       <button
