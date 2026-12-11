@@ -558,7 +558,7 @@ export function KitchenDashboard({
                               type="button"
                               disabled={busyOrderId === order.id}
                               onClick={() => updateOrderStatus(order.id, 'preparing')}
-                              className="flex-1 h-12 px-4 rounded-[14px] bg-[#0A84FF] hover:bg-[#3399FF] text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
+                              className="flex-1 h-12 px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
                             >
                               <Check className="w-4 h-4 stroke-[2.5]" />
                               Accept &amp; Cook
@@ -570,7 +570,7 @@ export function KitchenDashboard({
                                 setRejectTarget(order);
                                 setRejectReason('');
                               }}
-                              className="h-12 px-4 rounded-[14px] bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border border-[#FF453A]/50 text-[14px] font-bold text-[#FF6961] inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                              className="h-12 px-5 rounded-full bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border border-[#FF453A]/50 text-[14px] font-bold text-[#FF6961] inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
                             >
                               Reject
                             </button>
@@ -582,7 +582,7 @@ export function KitchenDashboard({
                             type="button"
                             disabled={busyOrderId === order.id}
                             onClick={() => updateOrderStatus(order.id, 'ready')}
-                            className="w-full h-12 px-4 rounded-[14px] bg-[#30D158] hover:bg-[#4CD964] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                            className="w-full h-12 px-4 rounded-full bg-[#30D158] hover:bg-[#4CD964] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
                           >
                             Mark Ready · Alert Waiter
                           </button>
@@ -593,7 +593,7 @@ export function KitchenDashboard({
                             type="button"
                             disabled={busyOrderId === order.id}
                             onClick={() => updateOrderStatus(order.id, 'served')}
-                            className="w-full h-12 px-4 rounded-[14px] bg-white hover:bg-[#E5E5EA] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                            className="w-full h-12 px-4 rounded-full bg-white hover:bg-[#E5E5EA] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
                           >
                             {isRoom ? 'Mark Delivered to Room' : 'Mark Served'}
                           </button>

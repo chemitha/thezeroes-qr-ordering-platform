@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  ArrowLeft,
+  Home,
   BedDouble,
   ClipboardList,
   ExternalLink,
@@ -836,7 +836,7 @@ export function RestaurantAdmin({
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex">
       {/* Left iOS Translucent Sidebar (256px) */}
-      <aside className="w-64 ios-glass border-r-[0.5px] border-[#C6C6C8] hidden lg:flex flex-col justify-between shrink-0 no-print">
+      <aside className="w-64 sticky top-0 h-screen ios-glass border-r-[0.5px] border-[#C6C6C8] hidden lg:flex flex-col justify-between shrink-0 no-print">
         <div>
           <div className="h-16 px-5 border-b-[0.5px] border-[#C6C6C8]/80 flex items-center justify-between">
             <span className="text-[15px] font-bold tracking-[-0.01em] text-black truncate">
@@ -902,7 +902,7 @@ export function RestaurantAdmin({
               aria-label="Back to portal"
               className="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <Home className="w-4 h-4" />
             </button>
             <div className="text-sm text-slate-500 truncate">
               <span>{data.restaurant.name}</span>

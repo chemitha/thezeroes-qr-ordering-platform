@@ -568,7 +568,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
 
       <main className="max-w-7xl mx-auto w-full p-5 grid lg:grid-cols-12 gap-6 items-start">
         {/* Ready for Pickup (Primary Focus) */}
-        <section className="lg:col-span-7 space-y-4">
+        <section className="lg:col-span-7 space-y-4 min-w-0">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-950">Ready to Serve</h2>
             <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
@@ -677,7 +677,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
         </section>
 
         {/* Guest Table & Room Alerts (Verify Guests, Active Codes, Call Waiter, Request Bill) */}
-        <section className="lg:col-span-5 space-y-5">
+        <section className="lg:col-span-5 space-y-5 min-w-0">
           {/* Pending "Ask to Order" Verification Requests */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">

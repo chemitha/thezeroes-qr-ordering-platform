@@ -263,7 +263,7 @@ export function PortalLanding({
         {/* Hero Band (Dark Mode Surface with Muted Borders & High-Contrast Hierarchy) */}
         <section className="bg-[#0B0B0F] text-white">
           <div className="max-w-7xl mx-auto px-5 sm:px-6 py-12 lg:py-16 grid lg:grid-cols-12 gap-10 items-stretch">
-            <div className="lg:col-span-7 flex flex-col justify-center">
+            <div className="lg:col-span-7 flex flex-col justify-center min-w-0">
               <div className="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full bg-[#0A84FF]/15 text-[#64B5FF] text-[12px] font-semibold mb-4">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#30D158]" />
                 Waiter-Verified QR · Zero Commission · Hotel &amp; Café SaaS
@@ -299,7 +299,7 @@ export function PortalLanding({
             </div>
 
             {/* Interactive Table & Room QR Simulator Card (Elevated Dark Card) */}
-            <div className="lg:col-span-5 bg-[#1C1C1E] border border-white/10 rounded-[24px] p-6 flex flex-col justify-between">
+            <div className="lg:col-span-5 bg-[#1C1C1E] border border-white/10 rounded-[24px] p-5 sm:p-6 flex flex-col justify-between min-w-0">
               <div>
                 <div className="flex items-center justify-between gap-4 mb-4">
                   <h2 className="text-base font-semibold text-white">

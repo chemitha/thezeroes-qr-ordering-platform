@@ -138,12 +138,12 @@ export function IosSheet({
             drag={isDesktop ? false : 'y'}
             dragControls={dragControls}
             dragListener={false}
-            dragConstraints={{ top: 0 }}
-            dragElastic={{ top: 0, bottom: 0.65 }}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.18, bottom: 0.65 }}
             onDragEnd={handleDragEnd}
             onPointerDown={handleSheetPointerDown}
             onClick={(e) => e.stopPropagation()}
-            className={`bg-white w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] flex flex-col overflow-hidden relative ios-shadow-float touch-auto`}
+            className={`bg-white w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] pb-[84px] -mb-[84px] sm:pb-0 sm:mb-0 flex flex-col overflow-hidden relative ios-shadow-float touch-auto`}
           >
             {showGrabber && (
               <div
