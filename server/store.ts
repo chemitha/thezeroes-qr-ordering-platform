@@ -23,6 +23,7 @@ import {
   resolveEffectiveServiceMode,
 } from '../src/shared/orderLogic';
 import { hashPassword } from './auth';
+import { enqueuePgWrite, flushPgWrites, isPgConfigured, loadOrSeedPgState } from './pgStore';
 
 export interface StoredStaffUser extends StaffUser {
   passwordHash: string;
@@ -1362,9 +1363,49 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
 
 let cachedState: DatabaseState | null = null;
 
+function loadLocalOrSeedState(): DatabaseState {
+  if (fs.existsSync(DB_PATH)) {
+    try {
+      const raw = fs.readFileSync(DB_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as DatabaseState;
+      migrateAndNormalizeDb(parsed);
+      return parsed;
+    } catch {
+      // Corrupt db fallback
+    }
+  }
+  return createInitialSeedState();
+}
+
+export async function initDb(options?: { forceRefresh?: boolean }): Promise<DatabaseState> {
+  if (isPgConfigured()) {
+    if (cachedState && !options?.forceRefresh) {
+      return cachedState;
+    }
+    const pgState = await loadOrSeedPgState(loadLocalOrSeedState);
+    if (pgState) {
+      const migrated = migrateAndNormalizeDb(pgState);
+      cachedState = pgState;
+      if (migrated) {
+        await enqueuePgWrite(cachedState);
+      }
+      return cachedState;
+    }
+  }
+  return loadDb();
+}
+
+export async function flushDb(): Promise<void> {
+  await flushPgWrites();
+}
+
 export function loadDb(): DatabaseState {
-  ensureDirs();
   if (cachedState) return cachedState;
+  try {
+    ensureDirs();
+  } catch {
+    // Ignore dir errors in read-only serverless environments
+  }
   if (fs.existsSync(DB_PATH)) {
     try {
       const raw = fs.readFileSync(DB_PATH, 'utf8');
@@ -1387,11 +1428,18 @@ export function loadDb(): DatabaseState {
 }
 
 export function saveDb(state: DatabaseState): void {
-  ensureDirs();
   cachedState = state;
-  const tmpPath = `${DB_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
-  fs.renameSync(tmpPath, DB_PATH);
+  if (isPgConfigured()) {
+    void enqueuePgWrite(state);
+  }
+  try {
+    ensureDirs();
+    const tmpPath = `${DB_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf8');
+    fs.renameSync(tmpPath, DB_PATH);
+  } catch {
+    // Ignore local filesystem write failures in serverless environments when using Postgres
+  }
 }
 
 export function ensureDailyBackup(state: DatabaseState): void {

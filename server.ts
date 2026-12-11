@@ -5,7 +5,6 @@ import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import QRCode from 'qrcode';
-import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   calculateItemUnitPrice,
@@ -65,8 +64,10 @@ import {
 } from './server/auth';
 import {
   createBackupSnapshot,
+  flushDb,
   generateTablePinCode,
   generateUniqueQrUid,
+  initDb,
   listBackups,
   loadDb,
   readBackupFile,
@@ -278,11 +279,32 @@ function getAuthedRestaurantId(req: AuthedRequest, res: Response): string | null
 }
 
 export function createApiApp(): express.Express {
-  loadDb();
+  if (process.env.VERCEL !== '1') {
+    loadDb();
+  }
 
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '1mb' }));
+
+  app.use('/api', async (req, res, next) => {
+    try {
+      await initDb({ forceRefresh: process.env.VERCEL === '1' });
+      const origEnd = res.end.bind(res);
+      let flushed = false;
+      res.end = ((...args: Parameters<Response['end']>) => {
+        if (flushed || req.method === 'GET' || req.method === 'HEAD') {
+          return origEnd(...args);
+        }
+        flushed = true;
+        void flushDb().finally(() => origEnd(...args));
+        return res;
+      }) as Response['end'];
+      next();
+    } catch (err) {
+      next(err);
+    }
+  });
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2637,6 +2659,7 @@ async function startServer(): Promise<void> {
   // Vite dev middleware or static dist serving
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
