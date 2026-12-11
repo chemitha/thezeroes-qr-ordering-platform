@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Volume2,
   VolumeX,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -33,6 +34,7 @@ import type {
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { playWaiterChime } from '../utils/sound';
+import { IosSheet } from './IosSheet';
 
 interface WorkspaceResponse {
   restaurant: Restaurant;
@@ -57,6 +59,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
   const [tableSessions, setTableSessions] = useState<TableSession[]>([]);
   const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
+  const [selectedSession, setSelectedSession] = useState<TableSession | null>(null);
   const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>('all');
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -436,9 +439,9 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
         : `${restaurant?.name ?? 'Service'} · Waiter & Room Runner`;
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
-      <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8] px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col overflow-x-hidden">
+      <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8] px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => onNavigate('/')}
@@ -448,21 +451,21 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="min-w-0">
-            <h1 className="text-base font-bold text-slate-950 truncate">
+            <h1 className="text-sm sm:text-base font-bold text-slate-950 truncate">
               {roleHeaderTitle}
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              {readyOrders.length} ready for delivery · {openRequests.length}{' '}
+            <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+              {readyOrders.length} ready · {openRequests.length}{' '}
               {effectiveScope === 'rooms'
                 ? 'room calls'
                 : effectiveScope === 'tables'
                   ? 'table calls'
-                  : 'table & room calls'}
+                  : 'calls'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -470,10 +473,11 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
               setSoundEnabled(next);
               if (next) playWaiterChime();
             }}
-            className="h-10 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+            aria-label={soundEnabled ? 'Mute alerts' : 'Enable alerts'}
+            className="h-9 px-2.5 sm:px-3 rounded-full border border-[#C6C6C8] bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer ios-press"
           >
             {soundEnabled ? (
-              <Volume2 className="w-4 h-4 text-blue-600" />
+              <Volume2 className="w-4 h-4 text-[#007AFF]" />
             ) : (
               <VolumeX className="w-4 h-4 text-slate-400" />
             )}
@@ -485,15 +489,16 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
           <button
             type="button"
             onClick={() => onNavigate('/kitchen')}
-            className="h-10 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer"
+            className="h-9 px-3 rounded-full bg-black hover:bg-black/85 text-xs font-semibold text-white cursor-pointer ios-press whitespace-nowrap"
           >
-            Kitchen View
+            <span className="sm:hidden">Kitchen</span>
+            <span className="hidden sm:inline">Kitchen View</span>
           </button>
 
           <button
             type="button"
             onClick={onLogout}
-            className="h-10 px-3 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
+            className="h-9 px-2.5 sm:px-3 rounded-full border border-[#C6C6C8] bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer ios-press whitespace-nowrap"
           >
             Sign Out
           </button>
@@ -501,36 +506,39 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
       </header>
 
       {/* Runner Channel Isolation / Switcher Strip */}
-      <div className="border-b-[0.5px] border-[#C6C6C8] bg-white px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="border-b-[0.5px] border-[#C6C6C8] bg-white px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
         {effectiveScope === 'both' ? (
           <>
             <div
               role="group"
               aria-label="Waiter and room runner channel filter"
-              className="inline-flex items-center p-0.5 bg-[#767680]/12 rounded-[9px] h-8"
+              className="w-full sm:w-auto overflow-x-auto no-scrollbar"
             >
-              {(
-                [
-                  { id: 'all', label: `All Active (${tableAlertsCount + roomAlertsCount})` },
-                  { id: 'table', label: `Dining Waiter · Tables (${tableAlertsCount})` },
-                  { id: 'room', label: `Room Runner · Rooms (${roomAlertsCount})` },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setChannelTab(opt.id)}
-                  className={`h-7 px-3 rounded-[7px] text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    channelTab === opt.id
-                      ? 'bg-white text-black shadow-xs'
-                      : 'text-[#3C3C43]/70 hover:text-black'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              <div className="inline-flex items-center p-0.5 bg-[#767680]/12 rounded-full h-9 min-w-max">
+                {(
+                  [
+                    { id: 'all', label: `All (${tableAlertsCount + roomAlertsCount})`, full: `All Active (${tableAlertsCount + roomAlertsCount})` },
+                    { id: 'table', label: `Tables (${tableAlertsCount})`, full: `Dining Waiter · Tables (${tableAlertsCount})` },
+                    { id: 'room', label: `Rooms (${roomAlertsCount})`, full: `Room Runner · Rooms (${roomAlertsCount})` },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setChannelTab(opt.id)}
+                    className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      channelTab === opt.id
+                        ? 'bg-white text-black shadow-xs'
+                        : 'text-[#3C3C43]/70 hover:text-black'
+                    }`}
+                  >
+                    <span className="sm:hidden">{opt.label}</span>
+                    <span className="hidden sm:inline">{opt.full}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <span className="text-xs text-slate-500">
+            <span className="hidden sm:inline text-xs text-slate-500">
               Switch between Dining Floor and Hotel Rooms or view both
             </span>
           </>
@@ -719,7 +727,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="text"
                           inputMode="numeric"
@@ -734,7 +742,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                           }
                           placeholder="4-digit PIN"
                           aria-label={`Guest PIN for ${locationTitle}`}
-                          className="w-28 h-[44px] px-3 rounded-[12px] border border-[#C6C6C8] bg-[#F2F2F7] font-mono text-base font-bold tracking-widest text-center text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                          className="w-28 h-[44px] px-3 rounded-[12px] border border-[#C6C6C8] bg-[#F2F2F7] text-base font-bold tracking-widest text-center text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                         />
                         <button
                           type="button"
@@ -787,24 +795,32 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                     sess.locationType,
                     sess.tableNumber,
                   );
+                  const sessionOrders = orders.filter(
+                    (o) => o.tableId === sess.tableId && o.status !== 'cancelled',
+                  );
+                  const sessionGrandTotal = sessionOrders.reduce((s, o) => s + o.subtotal, 0);
                   return (
                     <article
                       key={sess.id}
-                      className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3"
+                      onClick={() => setSelectedSession(sess)}
+                      className="bg-white rounded-[18px] ios-shadow-card p-3.5 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-[#FAFAFC] transition-colors ios-press"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-[#34C759]/15 text-[#248A3D] flex items-center justify-center shrink-0">
                           <ShieldCheck className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-sm font-extrabold text-slate-950 tabular-nums flex items-center gap-2">
+                          <div className="text-sm font-extrabold text-black tabular-nums flex items-center gap-2 flex-wrap">
                             <span>{locationTitle}</span>
-                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-xs font-bold tracking-widest text-slate-900">
+                            <span className="px-2 py-0.5 rounded-full bg-[#F2F2F7] text-xs font-bold tracking-widest text-black">
                               {sess.code}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-500">
-                            One-time code · {sess.verifiedDeviceIds?.length ?? 1} device(s)
+                          <div className="text-[12px] text-[#3C3C43]/75 tabular-nums">
+                            {sessionOrders.length} order(s) ·{' '}
+                            <span className="font-bold text-[#007AFF]">
+                              {formatLkr(sessionGrandTotal)}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -812,8 +828,11 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                       <button
                         type="button"
                         disabled={busyId === sess.id}
-                        onClick={() => closeTableSession(sess.id)}
-                        className="min-h-[36px] px-3 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void closeTableSession(sess.id);
+                        }}
+                        className="h-9 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
                       >
                         Bill Paid · Close
                       </button>
@@ -936,6 +955,108 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
           )}
         </section>
       </main>
+
+      {/* Active Table Grand Total & Bill Breakdown Sheet */}
+      <IosSheet
+        open={Boolean(selectedSession)}
+        onClose={() => setSelectedSession(null)}
+        ariaLabel="Active Table Grand Total"
+        maxWidthClass="sm:max-w-md"
+      >
+        {selectedSession && (() => {
+          const locationTitle = formatLocationTitle(
+            selectedSession.locationType,
+            selectedSession.tableNumber,
+          );
+          const sessionOrders = orders.filter(
+            (o) => o.tableId === selectedSession.tableId && o.status !== 'cancelled',
+          );
+          const grandTotal = sessionOrders.reduce((sum, o) => sum + o.subtotal, 0);
+          return (
+            <>
+              <div className="px-5 py-3.5 border-b-[0.5px] border-[#E5E5EA] flex items-center justify-between">
+                <div>
+                  <h2 className="text-[17px] font-bold text-black flex items-center gap-2">
+                    <span>{locationTitle}</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#F2F2F7] text-xs font-bold tracking-widest text-black">
+                      {selectedSession.code}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-[#6B6B6B]">
+                    {sessionOrders.length} active order(s) ·{' '}
+                    {selectedSession.verifiedDeviceIds?.length ?? 1} connected device(s)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSession(null)}
+                  aria-label="Close table summary"
+                  className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-3 max-h-[55vh]">
+                {sessionOrders.length === 0 ? (
+                  <p className="text-sm text-[#6B6B6B] text-center py-6">
+                    No orders placed for {locationTitle} yet.
+                  </p>
+                ) : (
+                  sessionOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="rounded-[16px] bg-[#F2F2F7] p-3.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold text-black">
+                        <span>{ord.orderNumber}</span>
+                        <span className="capitalize text-[#007AFF]">{ord.status}</span>
+                      </div>
+                      <div className="space-y-1">
+                        {ord.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between text-xs text-[#3C3C43]"
+                          >
+                            <span>
+                              <strong className="text-black tabular-nums">{item.quantity}×</strong>{' '}
+                              {item.name}
+                            </span>
+                            <span className="font-semibold text-black tabular-nums">
+                              {formatLkr(item.lineTotal)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="p-4 border-t-[0.5px] border-[#E5E5EA] bg-white safe-bottom space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-[#6B6B6B]">Grand Total</span>
+                  <span className="text-[22px] font-bold text-black tabular-nums">
+                    {formatLkr(grandTotal)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyId === selectedSession.id}
+                  onClick={() => {
+                    const id = selectedSession.id;
+                    setSelectedSession(null);
+                    void closeTableSession(id);
+                  }}
+                  className="w-full h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-60 ios-press"
+                >
+                  Bill Paid · Close {locationTitle}
+                </button>
+              </div>
+            </>
+          );
+        })()}
+      </IosSheet>
     </div>
   );
 }

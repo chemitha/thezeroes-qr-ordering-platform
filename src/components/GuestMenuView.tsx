@@ -623,6 +623,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const activeOrderCount = data.orders.filter(
     (o) => o.status !== 'served' && o.status !== 'cancelled',
   ).length;
+  const tableGrandTotal = data.orders
+    .filter((o) => o.status !== 'cancelled')
+    .reduce((sum, o) => sum + o.subtotal, 0);
 
   const waiterRequested = data.openRequests.some((r) => r.type === 'call_waiter');
   const billRequested = data.openRequests.some((r) => r.type === 'request_bill');
@@ -1316,7 +1319,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                       {billRequested ? requestBillBusyLabel : requestBillIdleLabel}
                     </div>
                     <div className="text-[13px] text-[#3C3C43]/70">
-                      Settle your bill and close {locationText}&apos;s one-time code
+                      {tableGrandTotal > 0
+                        ? `Current table bill: ${formatLkr(tableGrandTotal)}`
+                        : `Settle your bill and close ${locationText}'s one-time code`}
                     </div>
                   </div>
                 </div>
@@ -1398,8 +1403,28 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 </button>
               </div>
             ) : (
-              <div className="grid md:grid-cols-2 gap-4">
-                {data.orders.map((order) => {
+              <>
+                {/* Customer Running Grand Total Card */}
+                <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex items-center justify-between gap-4 ios-shadow-card">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wider text-white/65">
+                      {locationText} Grand Total
+                    </div>
+                    <div className="text-[13px] text-white/80 mt-0.5 tabular-nums">
+                      {data.orders.filter((o) => o.status !== 'cancelled').length}{' '}
+                      {data.orders.filter((o) => o.status !== 'cancelled').length === 1
+                        ? 'order'
+                        : 'orders'}{' '}
+                      sent to kitchen
+                    </div>
+                  </div>
+                  <div className="text-[22px] sm:text-[26px] font-bold tracking-tight tabular-nums">
+                    {formatLkr(tableGrandTotal)}
+                  </div>
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  {data.orders.map((order) => {
                   const currentStepIdx = ORDER_STATUS_FLOW.indexOf(order.status);
                   return (
                     <div
@@ -1495,6 +1520,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   );
                 })}
               </div>
+              </>
             )}
           </section>
         )}
