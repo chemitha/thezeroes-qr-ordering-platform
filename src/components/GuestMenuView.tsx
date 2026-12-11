@@ -18,7 +18,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Trash2,
   UtensilsCrossed,
   Wifi,
@@ -1573,16 +1572,15 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 </div>
 
                 {customizingItem.ingredients && customizingItem.ingredients.length > 0 && (
-                  <div className="mt-4 p-3.5 rounded-[16px] bg-[#F2F2F7]">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#3C3C43]/70 mb-2 inline-flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[#007AFF]" />
-                      Key Ingredients
+                  <div className="mt-3.5 pt-3 border-t border-[#EFEFEF]">
+                    <div className="text-[12px] font-semibold text-[#6B6B6B] mb-2">
+                      Ingredients
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {customizingItem.ingredients.map((ing) => (
                         <span
                           key={ing}
-                          className="px-2.5 py-1 rounded-full bg-white text-black text-[12px] font-medium ios-shadow-card"
+                          className="px-3 py-1 rounded-full bg-[#F4F4F6] text-[#1C1C1E] text-[12px] font-medium"
                         >
                           {ing}
                         </span>
@@ -1665,24 +1663,24 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center gap-3">
-              <div className="flex items-center border border-slate-300 bg-white rounded-lg h-11">
+            <div className="p-4 border-t-[0.5px] border-[#E5E5EA] bg-white safe-bottom flex items-center gap-3">
+              <div className="flex items-center bg-[#F2F2F7] rounded-full h-12 px-1">
                 <button
                   type="button"
                   aria-label="Decrease quantity"
                   onClick={() => setItemQty((q) => Math.max(1, q - 1))}
-                  className="w-10 h-full flex items-center justify-center text-slate-700 cursor-pointer"
+                  className="w-10 h-10 rounded-full hover:bg-black/5 flex items-center justify-center text-black cursor-pointer ios-press"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
-                <span className="w-8 text-center text-sm font-bold tabular-nums">
+                <span className="w-7 text-center text-[15px] font-bold text-black tabular-nums">
                   {itemQty}
                 </span>
                 <button
                   type="button"
                   aria-label="Increase quantity"
                   onClick={() => setItemQty((q) => Math.min(20, q + 1))}
-                  className="w-10 h-full flex items-center justify-center text-slate-700 cursor-pointer"
+                  className="w-10 h-10 rounded-full hover:bg-black/5 flex items-center justify-center text-black cursor-pointer ios-press"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -1691,10 +1689,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <button
                 type="button"
                 onClick={handleAddToCart}
-                className="flex-1 h-11 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center justify-between cursor-pointer"
+                className="flex-1 h-12 px-5 rounded-full bg-black hover:bg-black/85 text-white text-[15px] font-semibold flex items-center justify-between cursor-pointer ios-press"
               >
                 <span>{t.addToOrder}</span>
-                <span className="font-mono tabular-nums">
+                <span className="font-semibold tabular-nums">
                   {formatLkr(
                     calculateLineTotal(
                       calculateItemUnitPrice(
