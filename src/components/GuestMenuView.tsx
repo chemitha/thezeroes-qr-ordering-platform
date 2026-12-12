@@ -961,7 +961,12 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
         {/* Waiter-Verified Table Session & One-Time Code Card */}
         {data.tableSession.verified ? (
-          <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200/90 flex items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={() => data.tableSession.code && setTableCodeSheetOpen(true)}
+            aria-label="Open table code details"
+            className="w-full mb-4 px-3.5 py-2.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100/75 border border-emerald-200/90 flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ios-press"
+          >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
                 <Check className="w-4 h-4 stroke-[2.75]" />
@@ -971,17 +976,12 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   {locationText} · Ready to Order
                 </div>
                 <div className="text-[11px] text-emerald-800/85 truncate">
-                  Tap code to share with {isRoom ? 'room' : 'table'}mates
+                  Tap to share with {isRoom ? 'room' : 'table'}mates
                 </div>
               </div>
             </div>
             {data.tableSession.code && (
-              <button
-                type="button"
-                onClick={() => setTableCodeSheetOpen(true)}
-                aria-label="Open table code details"
-                className="flex items-center gap-1 shrink-0 cursor-pointer ios-press"
-              >
+              <div className="flex items-center gap-1 shrink-0">
                 {data.tableSession.code.split('').map((digit, idx) => (
                   <span
                     key={idx}
@@ -990,9 +990,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     {digit}
                   </span>
                 ))}
-              </button>
+              </div>
             )}
-          </div>
+          </button>
         ) : data.tableSession.lockedOut ? (
           <div className="mb-4 px-4 py-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-red-600 text-white flex items-center justify-center shrink-0">
