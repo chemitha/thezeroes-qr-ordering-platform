@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Check,
@@ -61,6 +62,9 @@ export function KitchenDashboard({
   const [rejectReason, setRejectReason] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [incomingPulse, setIncomingPulse] = useState(0);
+  const [incomingRipple, setIncomingRipple] = useState(false);
+  const [newOrderId, setNewOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 10_000);
@@ -127,6 +131,11 @@ export function KitchenDashboard({
           if (prev.some((o) => o.id === order.id)) return prev;
           return [order, ...prev];
         });
+        setIncomingPulse((n) => n + 1);
+        setIncomingRipple(true);
+        setNewOrderId(order.id);
+        window.setTimeout(() => setIncomingRipple(false), 1800);
+        window.setTimeout(() => setNewOrderId((cur) => (cur === order.id ? null : cur)), 2800);
         if (soundEnabled) playKitchenChime();
       } else if (event.type === 'order:updated') {
         const updated = event.payload.order;
@@ -424,20 +433,69 @@ export function KitchenDashboard({
               countClass: 'bg-[#30D158]/20 text-[#32D74B] border border-[#30D158]/40',
             },
           ] as const
-        ).map((col) => (
+        ).map((col) => {
+          const oldestMins =
+            col.orders.length > 0
+              ? Math.max(0, Math.floor((nowMs - Date.parse(col.orders[0].createdAt)) / 60000))
+              : 0;
+          const isHighRush =
+            col.key !== 'ready' && (col.orders.length >= 5 || oldestMins >= 10);
+          const isWarmRush =
+            col.key !== 'ready' && !isHighRush && (col.orders.length >= 3 || oldestMins >= 5);
+
+          const sectionUrgencyClass =
+            col.key === 'received' && incomingRipple
+              ? 'border-[#0A84FF] ring-4 ring-[#0A84FF]/45 shadow-[0_0_32px_rgba(10,132,255,0.35)]'
+              : isHighRush
+                ? 'border-[#FF453A]/75 shadow-[0_0_24px_rgba(255,69,58,0.2)]'
+                : isWarmRush
+                  ? 'border-[#FF9F0A]/55'
+                  : 'border-white/12';
+
+          const dynamicCountClass = isHighRush
+            ? 'bg-[#FF453A] text-white border border-[#FF6961] shadow-[0_0_16px_rgba(255,69,58,0.5)]'
+            : isWarmRush
+              ? 'bg-[#FF9F0A] text-black border border-[#FFB340]'
+              : col.countClass;
+
+          return (
           <section
             key={col.key}
-            className="bg-[#161618] border border-white/12 rounded-[22px] p-4 flex flex-col"
+            className={`relative overflow-hidden bg-[#161618] border-2 ${sectionUrgencyClass} rounded-[22px] p-4 flex flex-col transition-all duration-300`}
           >
+            <AnimatePresence>
+              {col.key === 'received' && incomingRipple && (
+                <motion.div
+                  key={`ripple-${incomingPulse}`}
+                  initial={{ opacity: 0.45, scale: 0.92 }}
+                  animate={{ opacity: 0, scale: 1.04 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-0 rounded-[22px] bg-[#0A84FF]/25 border-4 border-[#64D2FF] z-10"
+                />
+              )}
+            </AnimatePresence>
+
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
-              <h2 className="text-[16px] font-extrabold text-white tracking-[-0.01em]">
-                {col.title}
-              </h2>
-              <span
-                className={`px-2.5 py-1 rounded-full text-[12px] font-extrabold tabular-nums ${col.countClass}`}
+              <div className="flex items-center gap-2">
+                <h2 className="text-[17px] font-extrabold text-white tracking-[-0.01em]">
+                  {col.title}
+                </h2>
+                {isHighRush && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#FF453A]/20 text-[#FF6961] text-[10px] font-black uppercase tracking-wider">
+                    Rush
+                  </span>
+                )}
+              </div>
+              <motion.span
+                key={col.key === 'received' ? `cnt-${incomingPulse}` : col.key}
+                initial={col.key === 'received' && incomingPulse > 0 ? { scale: 1.38 } : false}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 20 }}
+                className={`px-3.5 py-1.5 rounded-full text-[14px] font-black tabular-nums ${dynamicCountClass}`}
               >
                 {col.countLabel}
-              </span>
+              </motion.span>
             </div>
 
             {loading && col.key === 'received' ? (
@@ -484,7 +542,11 @@ export function KitchenDashboard({
                   return (
                     <article
                       key={order.id}
-                      className={`bg-[#0B0B0E] border-2 ${stageTheme.border} rounded-[18px] overflow-hidden flex flex-col justify-between shadow-[0_10px_28px_rgba(0,0,0,0.55)]`}
+                      className={`bg-[#0B0B0E] border-2 ${stageTheme.border} rounded-[18px] overflow-hidden flex flex-col justify-between shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-all duration-300 ${
+                        order.id === newOrderId
+                          ? 'ring-4 ring-[#64D2FF] shadow-[0_0_28px_rgba(10,132,255,0.6)]'
+                          : ''
+                      }`}
                     >
                       {/* High-Contrast Ticket Header */}
                       <div
@@ -627,7 +689,8 @@ export function KitchenDashboard({
               </div>
             )}
           </section>
-        ))}
+          );
+        })}
       </main>
 
       {/* Reject Order Modal */}
