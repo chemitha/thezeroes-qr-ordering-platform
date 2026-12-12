@@ -141,6 +141,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [serviceSheetOpen, setServiceSheetOpen] = useState(false);
   const [rejectedOrderAlert, setRejectedOrderAlert] = useState<Order | null>(null);
   const [flyBall, setFlyBall] = useState<{
     id: number;
@@ -714,6 +715,21 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     </>
                   )}
                 </motion.button>
+
+                <button
+                  type="button"
+                  onClick={() => setServiceSheetOpen(true)}
+                  aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
+                  className="relative h-9 px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ios-press"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {isRoom ? 'Attendant' : 'Waiter / Bill'}
+                  </span>
+                  {(waiterRequested || billRequested) && (
+                    <span className="w-2 h-2 rounded-full bg-[#34C759]" />
+                  )}
+                </button>
 
                 <PushToggleButton
                   mode={{
@@ -1424,7 +1440,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             ) : (
               <>
                 {/* Customer Running Grand Total Card */}
-                <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex items-center justify-between gap-4 ios-shadow-card">
+                <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ios-shadow-card">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-white/65">
                       {locationText} Grand Total
@@ -1437,8 +1453,23 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                       sent to kitchen
                     </div>
                   </div>
-                  <div className="text-[22px] sm:text-[26px] font-bold tracking-tight tabular-nums">
-                    {formatLkr(tableGrandTotal)}
+                  <div className="flex items-center gap-3 ml-auto">
+                    <div className="text-[22px] sm:text-[26px] font-bold tracking-tight tabular-nums">
+                      {formatLkr(tableGrandTotal)}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={actionBusy !== null || billRequested}
+                      onClick={() => handleTableRequest('request_bill')}
+                      className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 ios-press ${
+                        billRequested
+                          ? 'bg-[#34C759] text-black'
+                          : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
+                      }`}
+                    >
+                      <Receipt className="w-3.5 h-3.5" />
+                      {billRequested ? 'Bill Requested ✓' : t.requestBill}
+                    </button>
                   </div>
                 </div>
 
@@ -2198,6 +2229,112 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         onSelectItem={openItemModal}
         onSelectCategory={(catId) => setSelectedCategoryId(catId)}
       />
+
+      {/* Quick Service Sheet: 1-Tap Call Waiter & Request Bill */}
+      <IosSheet
+        open={serviceSheetOpen}
+        onClose={() => setServiceSheetOpen(false)}
+        ariaLabel={isRoom ? 'Room Attendant and Bill' : 'Call Waiter and Request Bill'}
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="px-5 pt-4 pb-6 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[18px] font-bold text-black">
+                {locationText} · Quick Service
+              </h2>
+              <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
+                Tap below to alert your {isRoom ? 'room attendant' : 'waiter'} right away.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setServiceSheetOpen(false)}
+              aria-label="Close"
+              className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="bg-[#F2F2F7] rounded-[18px] overflow-hidden divide-y divide-[#C6C6C8]/60">
+            <button
+              type="button"
+              disabled={actionBusy !== null}
+              onClick={() => handleTableRequest('call_waiter')}
+              className="w-full px-4 py-4 flex items-center justify-between gap-3 text-left hover:bg-black/5 transition-colors cursor-pointer ios-press"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center shrink-0">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-[15px] font-semibold text-black">
+                    {isRoom ? t.callAttendant : t.callWaiter}
+                  </div>
+                  <div className="text-[12px] text-[#3C3C43]/75">
+                    {waiterRequested
+                      ? 'Alert sent — staff is on the way'
+                      : 'Need water, cutlery, or menu help'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-[12px] font-bold shrink-0 ${
+                  waiterRequested
+                    ? 'bg-[#34C759]/18 text-[#1B8A3B]'
+                    : 'bg-white text-black shadow-2xs'
+                }`}
+              >
+                {waiterRequested ? 'Called ✓' : 'Call'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={actionBusy !== null}
+              onClick={() => handleTableRequest('request_bill')}
+              className="w-full px-4 py-4 flex items-center justify-between gap-3 text-left hover:bg-black/5 transition-colors cursor-pointer ios-press"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#007AFF]/15 text-[#007AFF] flex items-center justify-center shrink-0">
+                  <Receipt className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-[15px] font-semibold text-black">
+                    {t.requestBill}
+                  </div>
+                  <div className="text-[12px] text-[#3C3C43]/75 tabular-nums">
+                    {tableGrandTotal > 0
+                      ? `Current total: ${formatLkr(tableGrandTotal)}`
+                      : 'Ask waiter to settle your table'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-[12px] font-bold shrink-0 ${
+                  billRequested
+                    ? 'bg-[#34C759]/18 text-[#1B8A3B]'
+                    : 'bg-[#007AFF] text-white'
+                }`}
+              >
+                {billRequested ? 'Sent ✓' : 'Request'}
+              </span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setServiceSheetOpen(false);
+              setActiveTab('service');
+            }}
+            className="w-full h-10 rounded-[12px] bg-black/5 hover:bg-black/8 text-[13px] font-semibold text-[#3C3C43] cursor-pointer ios-press"
+          >
+            View Wi-Fi Password &amp; Table Feedback
+          </button>
+        </div>
+      </IosSheet>
 
       {/* Real-time Kitchen Order Rejection Alert */}
       <IosSheet
