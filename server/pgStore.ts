@@ -259,7 +259,7 @@ export async function loadOrSeedPgState(seedFactory: () => DatabaseState): Promi
   return seeded;
 }
 
-export async function writePgState(state: DatabaseState): Promise<void> {
+export async function writePgState(state: DatabaseState, opts?: { syncTables?: boolean }): Promise<void> {
   const sql = getSql();
   if (!sql) return;
 
@@ -271,7 +271,11 @@ export async function writePgState(state: DatabaseState): Promise<void> {
     ON CONFLICT (id)
     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
   `;
-  await syncNormalizedTables(sql, state);
+  if (opts?.syncTables) {
+    await syncNormalizedTables(sql, state);
+  } else {
+    void syncNormalizedTables(sql, state).catch(() => {});
+  }
 }
 
 export function enqueuePgWrite(state: DatabaseState): Promise<void> {

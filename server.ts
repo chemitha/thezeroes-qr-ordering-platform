@@ -296,16 +296,21 @@ export function createApiApp(): express.Express {
   app.use('/api', async (req, res, next) => {
     try {
       await initDb({ forceRefresh: process.env.VERCEL === '1' });
-      const origEnd = res.end.bind(res);
-      let flushed = false;
-      res.end = ((...args: Parameters<Response['end']>) => {
-        if (flushed || req.method === 'GET' || req.method === 'HEAD') {
-          return origEnd(...args);
-        }
-        flushed = true;
-        void flushDb().finally(() => origEnd(...args));
-        return res;
-      }) as Response['end'];
+      if (process.env.VERCEL === '1' && req.method !== 'GET' && req.method !== 'HEAD') {
+        const origEnd = res.end.bind(res);
+        let flushed = false;
+        res.end = ((...args: Parameters<Response['end']>) => {
+          if (flushed) {
+            return origEnd(...args);
+          }
+          flushed = true;
+          void Promise.race([
+            flushDb(),
+            new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+          ]).finally(() => origEnd(...args));
+          return res;
+        }) as Response['end'];
+      }
       next();
     } catch (err) {
       next(err);
