@@ -143,6 +143,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [serviceSheetOpen, setServiceSheetOpen] = useState(false);
   const [notificationGateOpen, setNotificationGateOpen] = useState(false);
+  const [gateConfirmed, setGateConfirmed] = useState(false);
   const [rejectedOrderAlert, setRejectedOrderAlert] = useState<Order | null>(null);
   const [flyBall, setFlyBall] = useState<{
     id: number;
@@ -2452,17 +2453,30 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               </div>
               <button
                 type="button"
-                disabled={push.busy}
+                disabled={push.busy || gateConfirmed}
                 onClick={async () => {
                   const ok = await push.enablePush();
                   if (ok) {
-                    setNotificationGateOpen(false);
-                    await submitOrderConfirmed();
+                    setGateConfirmed(true);
+                    window.setTimeout(async () => {
+                      setNotificationGateOpen(false);
+                      setGateConfirmed(false);
+                      await submitOrderConfirmed();
+                    }, 480);
                   }
                 }}
-                className="w-full h-12 rounded-full bg-black text-white text-[15px] font-bold cursor-pointer disabled:opacity-60 ios-press"
+                className={`w-full h-12 rounded-full text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-80 transition-colors ios-press ${
+                  gateConfirmed ? 'bg-[#34C759]' : 'bg-black'
+                }`}
               >
-                Check Again &amp; Send
+                {gateConfirmed ? (
+                  <>
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                    Alerts Enabled
+                  </>
+                ) : (
+                  'Check Again & Send'
+                )}
               </button>
             </>
           ) : (
@@ -2472,18 +2486,33 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               </p>
               <button
                 type="button"
-                disabled={push.busy}
+                disabled={push.busy || gateConfirmed}
                 onClick={async () => {
                   const ok = await push.enablePush();
                   if (ok) {
-                    setNotificationGateOpen(false);
-                    await submitOrderConfirmed();
+                    setGateConfirmed(true);
+                    window.setTimeout(async () => {
+                      setNotificationGateOpen(false);
+                      setGateConfirmed(false);
+                      await submitOrderConfirmed();
+                    }, 480);
                   }
                 }}
-                className="w-full h-12 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ios-press"
+                className={`w-full h-12 rounded-full text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-80 transition-colors ios-press ${
+                  gateConfirmed ? 'bg-[#34C759]' : 'bg-[#007AFF] hover:bg-[#0066D6]'
+                }`}
               >
-                <Bell className="w-4 h-4" />
-                {push.busy ? 'Enabling...' : 'Allow & Send Order'}
+                {gateConfirmed ? (
+                  <>
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                    Alerts Enabled
+                  </>
+                ) : (
+                  <>
+                    <Bell className="w-4 h-4" />
+                    {push.busy ? 'Enabling...' : 'Allow & Send Order'}
+                  </>
+                )}
               </button>
             </>
           )}

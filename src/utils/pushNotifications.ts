@@ -36,8 +36,17 @@ export function isPushSupported(): boolean {
 
 async function getSwRegistration(): Promise<ServiceWorkerRegistration> {
   const existing = await navigator.serviceWorker.getRegistration('/sw.js');
-  if (existing) return existing;
-  return navigator.serviceWorker.register('/sw.js');
+  if (!existing) {
+    await navigator.serviceWorker.register('/sw.js');
+  }
+  const ready = await Promise.race<ServiceWorkerRegistration | null>([
+    navigator.serviceWorker.ready,
+    new Promise((resolve) => window.setTimeout(() => resolve(null), 2500)),
+  ]);
+  if (ready) return ready;
+  const fallback = await navigator.serviceWorker.getRegistration('/sw.js');
+  if (!fallback) throw new Error('Service worker unavailable');
+  return fallback;
 }
 
 export function usePushNotifications(mode: PushHookMode | null) {
@@ -126,22 +135,31 @@ export function usePushNotifications(mode: PushHookMode | null) {
         return false;
       }
 
-      const reg = await getSwRegistration();
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        const { publicKey } = await apiRequest<{ publicKey: string }>(
-          '/api/push/vapid-public-key',
-        );
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
-        });
+      try {
+        const reg = await getSwRegistration();
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          const { publicKey } = await apiRequest<{ publicKey: string }>(
+            '/api/push/vapid-public-key',
+          );
+          sub = await Promise.race<PushSubscription | null>([
+            reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(publicKey),
+            }),
+            new Promise((resolve) => window.setTimeout(() => resolve(null), 3000)),
+          ]);
+        }
+        if (sub) {
+          await syncSubscriptionWithServer(sub);
+          setSubscribed(true);
+        }
+      } catch {
+        // Browser granted Notification permission even if PushManager service is disabled (e.g. Brave privacy setting)
       }
-      await syncSubscriptionWithServer(sub);
-      setSubscribed(true);
       return true;
     } catch {
-      return false;
+      return Notification.permission === 'granted';
     } finally {
       setBusy(false);
     }
