@@ -2537,9 +2537,23 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <button
                 type="button"
                 onClick={async () => {
+                  let token = data.tableSession.inviteToken;
+                  if (!token) {
+                    try {
+                      const fresh = await apiRequest<PublicMenuResponse>(
+                        `/api/public/menu/${encodeURIComponent(slug)}/${encodeURIComponent(tableCode)}?deviceId=${encodeURIComponent(guestDeviceId)}`,
+                      );
+                      token = fresh.tableSession.inviteToken;
+                      if (token) {
+                        setData(fresh);
+                      }
+                    } catch {
+                      // ignore
+                    }
+                  }
                   const baseUrl = `${window.location.origin}/menu/${encodeURIComponent(data.restaurant.slug)}/${encodeURIComponent(data.table.qrCodeToken ?? tableCode)}`;
-                  const shareUrl = data.tableSession.inviteToken
-                    ? `${baseUrl}?join=${encodeURIComponent(data.tableSession.inviteToken)}`
+                  const shareUrl = token
+                    ? `${baseUrl}?join=${encodeURIComponent(token)}`
                     : baseUrl;
                   if (typeof navigator.share === 'function') {
                     try {
