@@ -60,6 +60,12 @@ export function KitchenDashboard({
   const [rejectTarget, setRejectTarget] = useState<Order | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 10_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -202,9 +208,18 @@ export function KitchenDashboard({
     return true;
   });
 
-  const receivedOrders = scopedOrders.filter((o) => o.status === 'received');
-  const preparingOrders = scopedOrders.filter((o) => o.status === 'preparing');
-  const readyOrders = scopedOrders.filter((o) => o.status === 'ready');
+  const byOldestFirst = (a: Order, b: Order) =>
+    Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
+  const receivedOrders = scopedOrders
+    .filter((o) => o.status === 'received')
+    .sort(byOldestFirst);
+  const preparingOrders = scopedOrders
+    .filter((o) => o.status === 'preparing')
+    .sort(byOldestFirst);
+  const readyOrders = scopedOrders
+    .filter((o) => o.status === 'ready')
+    .sort(byOldestFirst);
 
   const tableLiveCount = orders.filter(
     (o) =>
@@ -220,7 +235,7 @@ export function KitchenDashboard({
   ).length;
 
   const formatElapsed = (iso: string) => {
-    const mins = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
+    const mins = Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 60000));
     return `${mins}m`;
   };
 
@@ -440,7 +455,7 @@ export function KitchenDashboard({
                     normalizeLocationType(order.locationType, order.tableNumber) === 'room';
                   const elapsedMins = Math.max(
                     0,
-                    Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 60000),
+                    Math.floor((nowMs - Date.parse(order.createdAt)) / 60000),
                   );
                   const isUrgent = col.key !== 'ready' && elapsedMins >= 10;
 
