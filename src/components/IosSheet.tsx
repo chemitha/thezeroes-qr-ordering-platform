@@ -134,8 +134,6 @@ export function IosSheet({
           className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[4px] flex items-end sm:items-center justify-center sm:p-4 touch-none"
         >
           <motion.div
-            ref={sheetRef}
-            style={isDesktop ? undefined : { y }}
             initial={
               isDesktop
                 ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
@@ -144,7 +142,7 @@ export function IosSheet({
             animate={
               isDesktop
                 ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
-                : { y: 0 }
+                : { y: '0%' }
             }
             exit={
               isDesktop
@@ -154,51 +152,54 @@ export function IosSheet({
             transition={
               isDesktop
                 ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
-                : { type: 'spring', stiffness: 380, damping: 36, mass: 0.9 }
+                : { type: 'spring', stiffness: 360, damping: 34, mass: 0.85 }
             }
-            drag={isDesktop ? false : 'y'}
-            dragControls={dragControls}
-            dragListener={false}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0.45, bottom: 0.65 }}
-            transformTemplate={({ y: latestY }) => {
-              if (isDesktop) return 'none';
-              if (typeof latestY === 'string' && latestY.includes('%')) {
-                return `translateY(${latestY})`;
-              }
-              const num =
-                typeof latestY === 'string' ? parseFloat(latestY) : Number(latestY ?? 0);
-              if (!Number.isFinite(num)) return 'translateY(0px)';
-              if (num >= 0) return `translateY(${num}px)`;
-              const pulled = -num;
-              const damped = -SKIRT_HEIGHT * (pulled / (pulled + SKIRT_HEIGHT));
-              return `translateY(${damped.toFixed(2)}px)`;
-            }}
-            onDragEnd={handleDragEnd}
-            onPointerDown={handleSheetPointerDown}
             onClick={(e) => e.stopPropagation()}
-            className={`bg-white w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] pb-[84px] -mb-[84px] sm:pb-0 sm:mb-0 flex flex-col overflow-hidden relative ios-shadow-float touch-auto`}
+            className={`w-full ${maxWidthClass} flex justify-center`}
           >
-            {showGrabber && (
-              <div
-                onPointerDown={(e) => {
-                  if (!isDesktop) dragControls.start(e);
-                }}
-                title="Pull down to close"
-                className={
-                  overlayGrabber
-                    ? 'sm:hidden absolute top-0 inset-x-0 z-20 flex justify-center pt-2 pb-5 cursor-grab active:cursor-grabbing touch-none'
-                    : 'sm:hidden flex justify-center pt-2.5 pb-2 cursor-grab active:cursor-grabbing touch-none shrink-0'
-                }
-              >
+            <motion.div
+              ref={sheetRef}
+              style={isDesktop ? undefined : { y }}
+              drag={isDesktop ? false : 'y'}
+              dragControls={dragControls}
+              dragListener={false}
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0.45, bottom: 0.65 }}
+              transformTemplate={({ y: latestY }) => {
+                if (isDesktop) return 'none';
+                const num =
+                  typeof latestY === 'string' ? parseFloat(latestY) : Number(latestY ?? 0);
+                if (!Number.isFinite(num)) return 'translateY(0px)';
+                if (num >= 0) return `translateY(${num}px)`;
+                const pulled = -num;
+                const damped = -SKIRT_HEIGHT * (pulled / (pulled + SKIRT_HEIGHT));
+                return `translateY(${damped.toFixed(2)}px)`;
+              }}
+              onDragEnd={handleDragEnd}
+              onPointerDown={handleSheetPointerDown}
+              className="bg-white w-full rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] pb-[84px] -mb-[84px] sm:pb-0 sm:mb-0 flex flex-col overflow-hidden relative ios-shadow-float touch-auto"
+            >
+              {showGrabber && (
                 <div
-                  className={`w-10 h-[5px] rounded-full ${
-                    overlayGrabber ? 'bg-white/90 shadow-xs' : 'bg-[#C6C6C8]'
-                  }`}
-                />
-              </div>
-            )}
-            {children}
+                  onPointerDown={(e) => {
+                    if (!isDesktop) dragControls.start(e);
+                  }}
+                  title="Pull down to close"
+                  className={
+                    overlayGrabber
+                      ? 'sm:hidden absolute top-0 inset-x-0 z-20 flex justify-center pt-2 pb-5 cursor-grab active:cursor-grabbing touch-none'
+                      : 'sm:hidden flex justify-center pt-2.5 pb-2 cursor-grab active:cursor-grabbing touch-none shrink-0'
+                  }
+                >
+                  <div
+                    className={`w-10 h-[5px] rounded-full ${
+                      overlayGrabber ? 'bg-white/90 shadow-xs' : 'bg-[#C6C6C8]'
+                    }`}
+                  />
+                </div>
+              )}
+              {children}
+            </motion.div>
           </motion.div>
         </motion.div>
       )}
