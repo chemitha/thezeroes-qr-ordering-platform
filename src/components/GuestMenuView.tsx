@@ -1725,7 +1725,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
       </div>
 
       {/* Mobile Floating Liquid Glass Bottom Bar + Detached Service Bell & Cart */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-3 pb-2 safe-bottom pointer-events-none bg-gradient-to-t from-[#F2F2F7]/90 via-[#F2F2F7]/55 to-transparent backdrop-blur-[6px] flex items-center justify-center gap-2.5">
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-2.5">
         <nav
           aria-label="Guest navigation"
           className="ios-glass-pill rounded-full p-1.5 flex items-center gap-1 pointer-events-auto"
