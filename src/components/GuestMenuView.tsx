@@ -49,10 +49,10 @@ import type {
   WsEvent,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
+import { usePushNotifications } from '../utils/pushNotifications';
 import { DishVisual } from './DishVisual';
 import { IosSheet } from './IosSheet';
 import { MenuAiChat } from './MenuAiChat';
-import { PushToggleButton } from './PushToggleButton';
 
 interface PublicMenuResponse {
   restaurant: {
@@ -142,6 +142,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [serviceSheetOpen, setServiceSheetOpen] = useState(false);
+  const [notificationGateOpen, setNotificationGateOpen] = useState(false);
   const [rejectedOrderAlert, setRejectedOrderAlert] = useState<Order | null>(null);
   const [flyBall, setFlyBall] = useState<{
     id: number;
@@ -177,6 +178,20 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [actionBusy, setActionBusy] = useState<TableRequestType | null>(null);
 
   const t = GUEST_COPY[lang];
+
+  const pushMode = useMemo(
+    () =>
+      data
+        ? ({
+            kind: 'guest',
+            slug,
+            tableCode: data.table.qrCodeToken ?? tableCode,
+            guestDeviceId,
+          } as const)
+        : null,
+    [data, slug, tableCode, guestDeviceId],
+  );
+  const push = usePushNotifications(pushMode);
 
   const loadMenu = useCallback(async () => {
     try {
@@ -484,7 +499,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
     }
   };
 
-  const handleSubmitOrder = async () => {
+  const submitOrderConfirmed = async () => {
     if (!data || cart.length === 0 || submittingOrder) return;
     if (!data.tableSession.verified || !data.tableSession.tableAccessToken) {
       setFeedbackMsg('Please verify your table with your waiter or enter the 4-digit table code first.');
@@ -531,6 +546,19 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
     } finally {
       setSubmittingOrder(false);
     }
+  };
+
+  const handleSubmitOrder = async () => {
+    if (!data || cart.length === 0 || submittingOrder) return;
+    if (!data.tableSession.verified || !data.tableSession.tableAccessToken) {
+      setFeedbackMsg('Please verify your table with your waiter or enter the 4-digit table code first.');
+      return;
+    }
+    if (push.supported && push.permission !== 'granted') {
+      setNotificationGateOpen(true);
+      return;
+    }
+    await submitOrderConfirmed();
   };
 
   const handleTableRequest = async (type: TableRequestType) => {
@@ -720,27 +748,16 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   type="button"
                   onClick={() => setServiceSheetOpen(true)}
                   aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
-                  className="relative h-9 px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ios-press"
+                  className="hidden sm:inline-flex relative h-9 px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold items-center gap-1.5 cursor-pointer transition-colors ios-press"
                 >
                   <Bell className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">
+                  <span>
                     {isRoom ? 'Attendant' : 'Waiter / Bill'}
                   </span>
                   {(waiterRequested || billRequested) && (
                     <span className="w-2 h-2 rounded-full bg-[#34C759]" />
                   )}
                 </button>
-
-                <PushToggleButton
-                  mode={{
-                    kind: 'guest',
-                    slug,
-                    tableCode: data.table.qrCodeToken ?? tableCode,
-                    guestDeviceId,
-                  }}
-                  dark
-                  compact
-                />
 
                 <div
                   role="group"
@@ -1416,6 +1433,56 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
               </button>
             </div>
+
+            {push.supported && (
+              <div className="space-y-1.5">
+                <div className="px-4 text-[13px] font-medium uppercase tracking-wide text-[#3C3C43]/65">
+                  Settings
+                </div>
+                <div className="bg-white rounded-[22px] ios-shadow-card px-5 py-4 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+                      <Bell className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[16px] font-semibold text-black">
+                        Order &amp; Table Alerts
+                      </div>
+                      <div className="text-[13px] text-[#3C3C43]/70">
+                        {push.permission === 'denied'
+                          ? 'Blocked in browser settings'
+                          : push.subscribed
+                            ? 'Live kitchen & waiter push notifications on'
+                            : 'Get notified when dishes are ready or updated'}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={push.subscribed}
+                    aria-label="Toggle order push notifications"
+                    disabled={push.busy || push.permission === 'denied'}
+                    onClick={() => {
+                      if (push.subscribed) {
+                        void push.disablePush();
+                      } else {
+                        void push.enablePush();
+                      }
+                    }}
+                    className={`relative inline-flex w-[51px] h-[31px] shrink-0 rounded-full p-[2px] transition-colors duration-200 cursor-pointer disabled:opacity-50 ${
+                      push.subscribed ? 'bg-[#34C759]' : 'bg-[#E9E9EA]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block w-[27px] h-[27px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${
+                        push.subscribed ? 'translate-x-[20px]' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         ) : (
           /* Live Table Orders Status View */
@@ -2333,6 +2400,91 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           >
             View Wi-Fi Password &amp; Table Feedback
           </button>
+        </div>
+      </IosSheet>
+
+      {/* Order Notification Gate Sheet (Required to receive kitchen status & rejection alerts) */}
+      <IosSheet
+        open={notificationGateOpen}
+        onClose={() => setNotificationGateOpen(false)}
+        ariaLabel="Enable order notifications"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="px-5 pt-4 pb-6 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                  push.permission === 'denied'
+                    ? 'bg-[#FF3B30]/12 text-[#FF3B30]'
+                    : 'bg-[#007AFF]/12 text-[#007AFF]'
+                }`}
+              >
+                <Bell className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-[18px] font-bold text-black leading-tight">
+                  {push.permission === 'denied'
+                    ? 'Notifications Are Blocked'
+                    : 'Turn On Order Alerts'}
+                </h2>
+                <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
+                  Required before sending your order to the kitchen
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotificationGateOpen(false)}
+              aria-label="Close"
+              className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {push.permission === 'denied' ? (
+            <>
+              <div className="p-3.5 rounded-[14px] bg-[#FF3B30]/8 border border-[#FF3B30]/20 text-[13px] font-medium text-[#8E1C16] leading-snug">
+                You denied notifications. To protect your order and alert you if the kitchen runs out of an item or when your food is ready, please enable notifications for this site in your browser settings to proceed.
+              </div>
+              <button
+                type="button"
+                disabled={push.busy}
+                onClick={async () => {
+                  const ok = await push.enablePush();
+                  if (ok) {
+                    setNotificationGateOpen(false);
+                    await submitOrderConfirmed();
+                  }
+                }}
+                className="w-full h-12 rounded-[14px] bg-black text-white text-[15px] font-bold cursor-pointer disabled:opacity-60 ios-press"
+              >
+                I Enabled Alerts · Send Order
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-[14px] text-[#3C3C43] leading-relaxed">
+                We’ll notify you in real time when the kitchen starts preparing your order, when it’s ready for {locationText}, or if an item needs to be swapped.
+              </p>
+              <button
+                type="button"
+                disabled={push.busy}
+                onClick={async () => {
+                  const ok = await push.enablePush();
+                  if (ok) {
+                    setNotificationGateOpen(false);
+                    await submitOrderConfirmed();
+                  }
+                }}
+                className="w-full h-12 rounded-[14px] bg-[#007AFF] hover:bg-[#0066D6] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ios-press"
+              >
+                <Bell className="w-4 h-4" />
+                {push.busy ? 'Enabling Alerts...' : 'Allow Alerts & Send Order'}
+              </button>
+            </>
+          )}
         </div>
       </IosSheet>
 
