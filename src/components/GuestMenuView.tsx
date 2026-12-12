@@ -2534,51 +2534,36 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <div className="mt-2 text-[52px] sm:text-[58px] font-extrabold tracking-[0.22em] pl-[0.22em] leading-none tabular-nums">
                 {data.tableSession.code}
               </div>
-              <div className="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (data.tableSession.code && navigator.clipboard) {
-                      void navigator.clipboard.writeText(data.tableSession.code);
-                      setToastChip('Table code copied');
-                      window.setTimeout(() => setToastChip(null), 2200);
+              <button
+                type="button"
+                onClick={async () => {
+                  const baseUrl = `${window.location.origin}/menu/${encodeURIComponent(data.restaurant.slug)}/${encodeURIComponent(data.table.qrCodeToken ?? tableCode)}`;
+                  const shareUrl = data.tableSession.inviteToken
+                    ? `${baseUrl}?join=${encodeURIComponent(data.tableSession.inviteToken)}`
+                    : baseUrl;
+                  if (typeof navigator.share === 'function') {
+                    try {
+                      await navigator.share({
+                        title: `${data.restaurant.name} · ${locationText}`,
+                        text: `Tap to join ${locationText} and order together:`,
+                        url: shareUrl,
+                      });
+                      return;
+                    } catch {
+                      // User cancelled or share unsupported; fall back to clipboard
                     }
-                  }}
-                  className="h-9 px-4 rounded-full bg-white/18 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  Copy Code
-                </button>
-                {data.tableSession.inviteToken && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const shareUrl = `${window.location.origin}/menu/${encodeURIComponent(data.restaurant.slug)}/${encodeURIComponent(data.table.qrCodeToken ?? tableCode)}?join=${encodeURIComponent(data.tableSession.inviteToken ?? '')}`;
-                      if (typeof navigator.share === 'function') {
-                        try {
-                          await navigator.share({
-                            title: `${data.restaurant.name} · ${locationText}`,
-                            text: `Tap to join ${locationText} and order together:`,
-                            url: shareUrl,
-                          });
-                          return;
-                        } catch {
-                          // User cancelled or share unsupported; fall back to clipboard
-                        }
-                      }
-                      if (navigator.clipboard) {
-                        await navigator.clipboard.writeText(shareUrl);
-                        setToastChip('Invite link copied');
-                        window.setTimeout(() => setToastChip(null), 2400);
-                      }
-                    }}
-                    className="h-9 px-4 rounded-full bg-white text-emerald-700 hover:bg-white/90 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs ios-press"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    Share Link
-                  </button>
-                )}
-              </div>
+                  }
+                  if (navigator.clipboard) {
+                    await navigator.clipboard.writeText(shareUrl);
+                    setToastChip('Invite link copied');
+                    window.setTimeout(() => setToastChip(null), 2400);
+                  }
+                }}
+                className="mt-4 h-9 px-4 rounded-full bg-white/18 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                Share Invite Link
+              </button>
             </div>
 
             <div className="p-5 space-y-4 bg-white">
