@@ -439,6 +439,9 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
         ? `${restaurant?.name ?? 'Service'} · Hotel Room Runner`
         : `${restaurant?.name ?? 'Service'} · Waiter & Room Runner`;
 
+  const canControlFloor =
+    currentUser.role === 'waiter' || currentUser.role === 'restaurant_owner';
+
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col overflow-x-hidden">
       <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8] px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20">
@@ -452,9 +455,16 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-base font-bold text-slate-950 truncate">
-              {roleHeaderTitle}
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm sm:text-base font-bold text-slate-950 truncate">
+                {roleHeaderTitle}
+              </h1>
+              {!canControlFloor && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase tracking-wide shrink-0">
+                  View Only
+                </span>
+              )}
+            </div>
             <p className="text-[11px] sm:text-xs text-slate-500 truncate">
               {readyOrders.length} ready · {openRequests.length}{' '}
               {effectiveScope === 'rooms'
@@ -630,17 +640,23 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                       </ul>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={busyId === order.id}
-                      onClick={() => markServed(order.id)}
-                      className="w-full min-h-[44px] px-4 rounded-full bg-[#34C759] hover:bg-[#2DB84E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      {isRoom
-                        ? `Mark Delivered to ${locationTitle}`
-                        : `Mark Served to ${locationTitle}`}
-                    </button>
+                    {canControlFloor ? (
+                      <button
+                        type="button"
+                        disabled={busyId === order.id}
+                        onClick={() => markServed(order.id)}
+                        className="w-full min-h-[44px] px-4 rounded-full bg-[#34C759] hover:bg-[#2DB84E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        {isRoom
+                          ? `Mark Delivered to ${locationTitle}`
+                          : `Mark Served to ${locationTitle}`}
+                      </button>
+                    ) : (
+                      <div className="w-full min-h-[40px] px-4 rounded-full bg-slate-100 text-slate-500 text-xs font-semibold inline-flex items-center justify-center">
+                        Waiter Control Only
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -733,45 +749,51 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={4}
-                          value={pinInputs[reqItem.id] ?? ''}
-                          onChange={(e) =>
-                            setPinInputs((prev) => ({
-                              ...prev,
-                              [reqItem.id]: e.target.value.replace(/\D+/g, '').slice(0, 4),
-                            }))
-                          }
-                          placeholder="4-digit PIN"
-                          aria-label={`Guest PIN for ${locationTitle}`}
-                          className="w-28 h-[44px] px-3 rounded-[12px] border border-[#C6C6C8] bg-[#F2F2F7] text-base font-bold tracking-widest text-center text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                        />
-                        <button
-                          type="button"
-                          disabled={
-                            busyId === reqItem.id ||
-                            (pinInputs[reqItem.id] ?? '').length !== 4
-                          }
-                          onClick={() => approveAccessRequest(reqItem.id)}
-                          className="flex-1 min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] disabled:bg-[#767680]/25 disabled:text-[#3C3C43]/50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ios-press"
-                        >
-                          <CheckCircle2 className="w-4 h-4" />
-                          Activate
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === reqItem.id}
-                          onClick={() => denyAccessRequest(reqItem.id)}
-                          className="min-h-[44px] px-3 rounded-[12px] bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 ios-press"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          Deny
-                        </button>
-                      </div>
+                      {canControlFloor ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={4}
+                            value={pinInputs[reqItem.id] ?? ''}
+                            onChange={(e) =>
+                              setPinInputs((prev) => ({
+                                ...prev,
+                                [reqItem.id]: e.target.value.replace(/\D+/g, '').slice(0, 4),
+                              }))
+                            }
+                            placeholder="4-digit PIN"
+                            aria-label={`Guest PIN for ${locationTitle}`}
+                            className="w-28 h-[44px] px-3 rounded-[12px] border border-[#C6C6C8] bg-[#F2F2F7] text-base font-bold tracking-widest text-center text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                          />
+                          <button
+                            type="button"
+                            disabled={
+                              busyId === reqItem.id ||
+                              (pinInputs[reqItem.id] ?? '').length !== 4
+                            }
+                            onClick={() => approveAccessRequest(reqItem.id)}
+                            className="flex-1 min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] disabled:bg-[#767680]/25 disabled:text-[#3C3C43]/50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ios-press"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            Activate
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === reqItem.id}
+                            onClick={() => denyAccessRequest(reqItem.id)}
+                            className="min-h-[44px] px-3 rounded-[12px] bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 ios-press"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            Deny
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-xs font-semibold text-slate-400">
+                          Waiter verification pending
+                        </div>
+                      )}
                     </article>
                   );
                 })}
@@ -831,17 +853,19 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={busyId === sess.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void closeTableSession(sess.id);
-                        }}
-                        className="h-9 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
-                      >
-                        Bill Paid · Close
-                      </button>
+                      {canControlFloor && (
+                        <button
+                          type="button"
+                          disabled={busyId === sess.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void closeTableSession(sess.id);
+                          }}
+                          className="h-9 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
+                        >
+                          Bill Paid · Close
+                        </button>
+                      )}
                     </article>
                   );
                 })}
@@ -933,14 +957,16 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={busyId === reqItem.id}
-                      onClick={() => acknowledgeRequest(reqItem.id)}
-                      className="min-h-[40px] px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
-                    >
-                      Acknowledge
-                    </button>
+                    {canControlFloor && (
+                      <button
+                        type="button"
+                        disabled={busyId === reqItem.id}
+                        onClick={() => acknowledgeRequest(reqItem.id)}
+                        className="min-h-[40px] px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                      >
+                        Acknowledge
+                      </button>
+                    )}
                   </article>
                 );
               })}

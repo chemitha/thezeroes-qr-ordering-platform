@@ -58,19 +58,26 @@ export function usePushNotifications(mode: PushHookMode | null) {
   const [subscribed, setSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const kind = mode?.kind ?? null;
+  const slug = mode?.kind === 'guest' ? mode.slug : '';
+  const tableCode = mode?.kind === 'guest' ? mode.tableCode : '';
+  const guestDeviceId = mode?.kind === 'guest' ? mode.guestDeviceId : '';
+  const token = mode?.kind === 'staff' ? mode.token : '';
+  const staffRole = mode?.kind === 'staff' ? mode.staffRole : undefined;
+
   const syncSubscriptionWithServer = useCallback(
     async (sub: PushSubscription) => {
-      if (!mode) return;
+      if (!kind) return;
       const json = sub.toJSON();
       if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return;
 
-      if (mode.kind === 'guest') {
+      if (kind === 'guest') {
         await apiRequest('/api/public/push/subscribe', {
           method: 'POST',
           body: {
-            slug: mode.slug,
-            tableCode: mode.tableCode,
-            guestDeviceId: mode.guestDeviceId,
+            slug,
+            tableCode,
+            guestDeviceId,
             subscription: {
               endpoint: json.endpoint,
               keys: {
@@ -80,12 +87,12 @@ export function usePushNotifications(mode: PushHookMode | null) {
             },
           },
         });
-      } else {
+      } else if (token) {
         await apiRequest('/api/tenant/push/subscribe', {
           method: 'POST',
-          token: mode.token,
+          token,
           body: {
-            role: mode.staffRole,
+            role: staffRole,
             subscription: {
               endpoint: json.endpoint,
               keys: {
@@ -97,23 +104,45 @@ export function usePushNotifications(mode: PushHookMode | null) {
         });
       }
     },
-    [mode],
+    [kind, slug, tableCode, guestDeviceId, token, staffRole],
   );
 
+  const subscribeAndSync = useCallback(async (): Promise<boolean> => {
+    const reg = await getSwRegistration();
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const { publicKey } = await apiRequest<{ publicKey: string }>(
+        '/api/push/vapid-public-key',
+      );
+      sub = await Promise.race<PushSubscription | null>([
+        reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        }),
+        new Promise((resolve) => window.setTimeout(() => resolve(null), 3500)),
+      ]);
+    }
+    if (sub) {
+      await syncSubscriptionWithServer(sub);
+      setSubscribed(true);
+      return true;
+    }
+    return false;
+  }, [syncSubscriptionWithServer]);
+
   useEffect(() => {
-    if (!supported || !mode) return;
+    if (!supported || !kind) return;
     let active = true;
 
     (async () => {
       try {
-        const reg = await getSwRegistration();
-        const existing = await reg.pushManager.getSubscription();
-        if (!active) return;
         setPermission(Notification.permission);
-        if (existing && Notification.permission === 'granted') {
-          setSubscribed(true);
-          await syncSubscriptionWithServer(existing);
+        if (Notification.permission === 'granted') {
+          const ok = await subscribeAndSync();
+          if (!active) return;
+          setSubscribed(ok);
         } else {
+          if (!active) return;
           setSubscribed(false);
         }
       } catch {
@@ -124,10 +153,10 @@ export function usePushNotifications(mode: PushHookMode | null) {
     return () => {
       active = false;
     };
-  }, [supported, mode, syncSubscriptionWithServer]);
+  }, [supported, kind, subscribeAndSync]);
 
   const enablePush = useCallback(async (): Promise<boolean> => {
-    if (!supported || !mode) return false;
+    if (!supported || !kind) return false;
     setBusy(true);
     try {
       const result = await Notification.requestPermission();
@@ -137,42 +166,27 @@ export function usePushNotifications(mode: PushHookMode | null) {
         return false;
       }
 
-      // Register SW & sync Web Push subscription in the background so the UI never hangs
-      void (async () => {
+      if (kind === 'staff') {
         try {
-          const reg = await getSwRegistration();
-          let sub = await reg.pushManager.getSubscription();
-          if (!sub) {
-            const { publicKey } = await apiRequest<{ publicKey: string }>(
-              '/api/push/vapid-public-key',
-            );
-            sub = await Promise.race<PushSubscription | null>([
-              reg.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(publicKey),
-              }),
-              new Promise((resolve) => window.setTimeout(() => resolve(null), 3000)),
-            ]);
-          }
-          if (sub) {
-            await syncSubscriptionWithServer(sub);
-            setSubscribed(true);
-          }
+          await subscribeAndSync();
         } catch {
-          // Browser granted Notification permission even if PushManager service is disabled
+          // Permission is granted even if PushManager is blocked (e.g. Chrome Guest mode)
         }
-      })();
+        return true;
+      }
 
+      // Guest: return immediately after permission grant so checkout never hangs
+      void subscribeAndSync().catch(() => {});
       return true;
     } catch {
       return Notification.permission === 'granted';
     } finally {
       setBusy(false);
     }
-  }, [supported, mode, syncSubscriptionWithServer]);
+  }, [supported, kind, subscribeAndSync]);
 
   const disablePush = useCallback(async () => {
-    if (!supported || !mode) return;
+    if (!supported || !kind) return;
     setBusy(true);
     try {
       const reg = await getSwRegistration();
@@ -181,12 +195,12 @@ export function usePushNotifications(mode: PushHookMode | null) {
         const endpoint = sub.endpoint;
         await sub.unsubscribe();
         await apiRequest(
-          mode.kind === 'guest'
+          kind === 'guest'
             ? '/api/public/push/unsubscribe'
             : '/api/tenant/push/unsubscribe',
           {
             method: 'POST',
-            token: mode.kind === 'staff' ? mode.token : undefined,
+            token: kind === 'staff' ? token : undefined,
             body: { endpoint },
           },
         );
@@ -197,7 +211,7 @@ export function usePushNotifications(mode: PushHookMode | null) {
     } finally {
       setBusy(false);
     }
-  }, [supported, mode]);
+  }, [supported, kind, token]);
 
   return {
     supported,

@@ -1520,6 +1520,21 @@ ${compactItems}`;
         return;
       }
 
+      const actorRole = req.authUser?.role;
+      if (status === 'served') {
+        if (actorRole !== 'waiter' && actorRole !== 'restaurant_owner') {
+          res.status(403).json({
+            error: 'Only floor waiters or property admins can mark orders served.',
+          });
+          return;
+        }
+      } else if (actorRole !== 'kitchen' && actorRole !== 'restaurant_owner') {
+        res.status(403).json({
+          error: 'Only kitchen staff or property admins can update prep status.',
+        });
+        return;
+      }
+
       const db = loadDb();
       const order = db.orders.find(
         (o) => o.id === orderId && o.restaurantId === restaurantId,
@@ -1696,7 +1711,7 @@ ${compactItems}`;
 
   app.patch(
     '/api/tenant/table-requests/:id/acknowledge',
-    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    requireAuth(['restaurant_owner', 'waiter']),
     (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
@@ -1740,7 +1755,7 @@ ${compactItems}`;
   // Waiter / Staff: Accept guest "Ask to Order" -> generates table's one-time code
   app.post(
     '/api/tenant/table-access/:requestId/approve',
-    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    requireAuth(['restaurant_owner', 'waiter']),
     async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
@@ -1872,7 +1887,7 @@ ${compactItems}`;
   // Waiter / Staff: Deny guest "Ask to Order" (e.g., nobody at the table -> no code, no order)
   app.post(
     '/api/tenant/table-access/:requestId/deny',
-    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    requireAuth(['restaurant_owner', 'waiter']),
     async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
@@ -1943,7 +1958,7 @@ ${compactItems}`;
   // Waiter / Staff: Bill Paid / Close Table Session (invalidates one-time code & all guest tokens)
   app.post(
     '/api/tenant/table-sessions/:sessionId/close',
-    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    requireAuth(['restaurant_owner', 'waiter']),
     (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;

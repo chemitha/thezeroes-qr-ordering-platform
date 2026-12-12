@@ -255,6 +255,11 @@ export function KitchenDashboard({
         ? `${restaurant?.name ?? 'Kitchen'} · Room Service KDS`
         : `${restaurant?.name ?? 'Kitchen'} · KDS`;
 
+  const canControlKitchen =
+    currentUser.role === 'kitchen' || currentUser.role === 'restaurant_owner';
+  const canMarkServed =
+    currentUser.role === 'waiter' || currentUser.role === 'restaurant_owner';
+
   return (
     <div className="min-h-screen bg-[#000000] text-white flex flex-col">
       {/* Top KDS Control Header (Dark Liquid Glass) */}
@@ -271,9 +276,16 @@ export function KitchenDashboard({
           <div className="flex items-center gap-2.5 min-w-0">
             <ChefHat className="w-5 h-5 text-[#0A84FF] shrink-0" />
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-bold text-white truncate">
-                {stationTitle}
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm sm:text-base font-bold text-white truncate">
+                  {stationTitle}
+                </h1>
+                {!canControlKitchen && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold uppercase tracking-wide shrink-0">
+                    View Only
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-400 truncate">
                 {receivedOrders.length} incoming · {preparingOrders.length} preparing ·{' '}
                 {readyOrders.length} ready
@@ -636,52 +648,67 @@ export function KitchenDashboard({
 
                       {/* Uniform Aligned Action Footer */}
                       <div className="px-4 pb-4 pt-3 border-t border-white/10 mt-auto">
-                        {col.key === 'received' && (
-                          <div className="flex items-center gap-2.5">
+                        {col.key === 'received' &&
+                          (canControlKitchen ? (
+                            <div className="flex items-center gap-2.5">
+                              <button
+                                type="button"
+                                disabled={busyOrderId === order.id}
+                                onClick={() => updateOrderStatus(order.id, 'preparing')}
+                                className="flex-1 h-12 px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
+                              >
+                                <Check className="w-4 h-4 stroke-[2.5]" />
+                                Accept &amp; Cook
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyOrderId === order.id}
+                                onClick={() => {
+                                  setRejectTarget(order);
+                                  setRejectReason('');
+                                }}
+                                className="h-12 px-5 rounded-full bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border border-[#FF453A]/50 text-[14px] font-bold text-[#FF6961] inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="w-full h-12 px-4 rounded-full bg-white/8 border border-white/12 text-[#8E8E93] text-[13px] font-semibold inline-flex items-center justify-center">
+                              Kitchen Control Only
+                            </div>
+                          ))}
+
+                        {col.key === 'preparing' &&
+                          (canControlKitchen ? (
                             <button
                               type="button"
                               disabled={busyOrderId === order.id}
-                              onClick={() => updateOrderStatus(order.id, 'preparing')}
-                              className="flex-1 h-12 px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
+                              onClick={() => updateOrderStatus(order.id, 'ready')}
+                              className="w-full h-12 px-4 rounded-full bg-[#30D158] hover:bg-[#4CD964] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
                             >
-                              <Check className="w-4 h-4 stroke-[2.5]" />
-                              Accept &amp; Cook
+                              Mark Ready · Alert Waiter
                             </button>
+                          ) : (
+                            <div className="w-full h-12 px-4 rounded-full bg-white/8 border border-white/12 text-[#8E8E93] text-[13px] font-semibold inline-flex items-center justify-center">
+                              Kitchen Control Only
+                            </div>
+                          ))}
+
+                        {col.key === 'ready' &&
+                          (canMarkServed ? (
                             <button
                               type="button"
                               disabled={busyOrderId === order.id}
-                              onClick={() => {
-                                setRejectTarget(order);
-                                setRejectReason('');
-                              }}
-                              className="h-12 px-5 rounded-full bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border border-[#FF453A]/50 text-[14px] font-bold text-[#FF6961] inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                              onClick={() => updateOrderStatus(order.id, 'served')}
+                              className="w-full h-12 px-4 rounded-full bg-white hover:bg-[#E5E5EA] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
                             >
-                              Reject
+                              {isRoom ? 'Mark Delivered to Room' : 'Mark Served'}
                             </button>
-                          </div>
-                        )}
-
-                        {col.key === 'preparing' && (
-                          <button
-                            type="button"
-                            disabled={busyOrderId === order.id}
-                            onClick={() => updateOrderStatus(order.id, 'ready')}
-                            className="w-full h-12 px-4 rounded-full bg-[#30D158] hover:bg-[#4CD964] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
-                          >
-                            Mark Ready · Alert Waiter
-                          </button>
-                        )}
-
-                        {col.key === 'ready' && (
-                          <button
-                            type="button"
-                            disabled={busyOrderId === order.id}
-                            onClick={() => updateOrderStatus(order.id, 'served')}
-                            className="w-full h-12 px-4 rounded-full bg-white hover:bg-[#E5E5EA] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
-                          >
-                            {isRoom ? 'Mark Delivered to Room' : 'Mark Served'}
-                          </button>
-                        )}
+                          ) : (
+                            <div className="w-full h-12 px-4 rounded-full bg-white/8 border border-white/12 text-[#8E8E93] text-[13px] font-semibold inline-flex items-center justify-center">
+                              Waiting for Waiter Pickup
+                            </div>
+                          ))}
                       </div>
                     </article>
                   );
