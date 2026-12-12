@@ -57,9 +57,11 @@ import type {
 import {
   hashPassword,
   signTableAccessToken,
+  signTableInviteToken,
   signToken,
   verifyPassword,
   verifyTableAccessToken,
+  verifyTableInviteToken,
   verifyToken,
 } from './server/auth.js';
 import {
@@ -207,12 +209,19 @@ function buildPublicTableSessionState(
       tableId,
       guestDeviceId: cleanDeviceId,
     });
+    const inviteToken = signTableInviteToken({
+      sessionId: activeSession.id,
+      restaurantId,
+      tableId,
+      code: activeSession.code,
+    });
     return {
       hasActiveSession: true,
       sessionId: activeSession.id,
       verified: true,
       code: activeSession.code,
       tableAccessToken,
+      inviteToken,
       lockedOut: false,
       attemptsRemaining: MAX_TABLE_CODE_ATTEMPTS,
       latestRequest: visibleLatestRequest,
@@ -577,6 +586,76 @@ export function createApiApp(): express.Express {
     res.status(201).json({
       request: accessRequest,
       deduplicated: false,
+      tableSession: buildPublicTableSessionState(db, restaurant.id, table.id, cleanDeviceId),
+    });
+  });
+
+  // Public Guest: Auto-verify via HMAC-signed share link (?join=<inviteToken>)
+  app.post('/api/public/table-access/verify-invite', (req, res) => {
+    const { slug, tableCode, guestDeviceId, inviteToken } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      guestDeviceId?: string;
+      inviteToken?: string;
+    };
+    const cleanDeviceId = String(guestDeviceId ?? '').trim().slice(0, 80);
+    if (cleanDeviceId.length < 6) {
+      res.status(400).json({ error: 'Device identifier is required.' });
+      return;
+    }
+
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+    const table = db.tables.find(
+      (t) =>
+        t.restaurantId === restaurant.id &&
+        t.active &&
+        matchesQrLocationToken(t, tableCode),
+    );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+
+    const payload = verifyTableInviteToken(String(inviteToken ?? '').trim());
+    if (
+      !payload ||
+      payload.restaurantId !== restaurant.id ||
+      payload.tableId !== table.id
+    ) {
+      res.status(403).json({ error: 'Invalid or expired table invite link.' });
+      return;
+    }
+
+    const activeSession = db.tableSessions.find(
+      (s) =>
+        s.id === payload.sessionId &&
+        s.restaurantId === restaurant.id &&
+        s.tableId === table.id &&
+        s.status === 'active' &&
+        s.code === payload.code,
+    );
+    if (!activeSession) {
+      res.status(403).json({ error: 'This table session has already ended.' });
+      return;
+    }
+
+    if (isDeviceLockedOutForSession(activeSession, cleanDeviceId)) {
+      res.status(403).json({ error: 'This device is locked out for the current table session.' });
+      return;
+    }
+
+    if (!activeSession.verifiedDeviceIds.includes(cleanDeviceId)) {
+      activeSession.verifiedDeviceIds.push(cleanDeviceId);
+      saveDb(db);
+    }
+
+    res.json({
+      verified: true,
       tableSession: buildPublicTableSessionState(db, restaurant.id, table.id, cleanDeviceId),
     });
   });

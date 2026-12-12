@@ -16,6 +16,7 @@ import {
   Plus,
   Receipt,
   Search,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -183,6 +184,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [codeInput, setCodeInput] = useState('');
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const joinHandledRef = useRef(false);
 
   // Item customization modal state
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
@@ -198,6 +200,51 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState<TableRequestType | null>(null);
+
+  useEffect(() => {
+    if (!data || joinHandledRef.current || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const joinToken = params.get('join')?.trim();
+    if (!joinToken) return;
+
+    joinHandledRef.current = true;
+    // Immediately remove the invite token from the browser address bar
+    params.delete('join');
+    const cleanSearch = params.toString();
+    const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
+
+    if (data.tableSession.verified) return;
+
+    void (async () => {
+      setVerifyBusy(true);
+      try {
+        const res = await apiRequest<{
+          verified: boolean;
+          tableSession: PublicTableSessionState;
+        }>('/api/public/table-access/verify-invite', {
+          method: 'POST',
+          body: {
+            slug: data.restaurant.slug,
+            tableCode: data.table.qrCodeToken ?? tableCode,
+            guestDeviceId,
+            inviteToken: joinToken,
+          },
+        });
+        setData((prev) =>
+          prev ? { ...prev, tableSession: res.tableSession } : prev,
+        );
+        setToastChip(`Joined ${data.table.number} — ready to order`);
+        window.setTimeout(() => setToastChip(null), 3000);
+      } catch (err) {
+        setVerifyError(
+          err instanceof Error ? err.message : 'Shared link expired or invalid.',
+        );
+      } finally {
+        setVerifyBusy(false);
+      }
+    })();
+  }, [data, guestDeviceId, tableCode]);
 
   const t = GUEST_COPY[lang];
 
@@ -2485,20 +2532,51 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <div className="mt-2 text-[52px] sm:text-[58px] font-extrabold tracking-[0.22em] pl-[0.22em] leading-none tabular-nums">
                 {data.tableSession.code}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (data.tableSession.code && navigator.clipboard) {
-                    void navigator.clipboard.writeText(data.tableSession.code);
-                    setToastChip('Table code copied');
-                    window.setTimeout(() => setToastChip(null), 2200);
-                  }
-                }}
-                className="mt-4 h-8 px-3.5 rounded-full bg-white/18 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                Copy Code
-              </button>
+              <div className="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (data.tableSession.code && navigator.clipboard) {
+                      void navigator.clipboard.writeText(data.tableSession.code);
+                      setToastChip('Table code copied');
+                      window.setTimeout(() => setToastChip(null), 2200);
+                    }
+                  }}
+                  className="h-9 px-4 rounded-full bg-white/18 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Copy Code
+                </button>
+                {data.tableSession.inviteToken && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const shareUrl = `${window.location.origin}/menu/${encodeURIComponent(data.restaurant.slug)}/${encodeURIComponent(data.table.qrCodeToken ?? tableCode)}?join=${encodeURIComponent(data.tableSession.inviteToken ?? '')}`;
+                      if (typeof navigator.share === 'function') {
+                        try {
+                          await navigator.share({
+                            title: `${data.restaurant.name} · ${locationText}`,
+                            text: `Tap to join ${locationText} and order together:`,
+                            url: shareUrl,
+                          });
+                          return;
+                        } catch {
+                          // User cancelled or share unsupported; fall back to clipboard
+                        }
+                      }
+                      if (navigator.clipboard) {
+                        await navigator.clipboard.writeText(shareUrl);
+                        setToastChip('Invite link copied');
+                        window.setTimeout(() => setToastChip(null), 2400);
+                      }
+                    }}
+                    className="h-9 px-4 rounded-full bg-white text-emerald-700 hover:bg-white/90 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs ios-press"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    Share Link
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="p-5 space-y-4 bg-white">

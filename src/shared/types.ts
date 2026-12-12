@@ -226,6 +226,7 @@ export interface PublicTableSessionState {
   verified: boolean;
   code: string | null;
   tableAccessToken: string | null;
+  inviteToken?: string | null;
   lockedOut: boolean;
   attemptsRemaining: number;
   latestRequest: TableAccessRequest | null;

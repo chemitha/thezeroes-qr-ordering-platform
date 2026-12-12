@@ -154,3 +154,67 @@ export function verifyTableAccessToken(token: string): TableAccessTokenPayload |
     return null;
   }
 }
+
+export interface TableInviteTokenPayload {
+  kind: 'table_invite';
+  sessionId: string;
+  restaurantId: string;
+  tableId: string;
+  code: string;
+  exp: number;
+}
+
+export function signTableInviteToken(
+  payload: Omit<TableInviteTokenPayload, 'kind' | 'exp'>,
+  ttlSeconds = 60 * 60 * 12,
+): string {
+  const fullPayload: TableInviteTokenPayload = {
+    kind: 'table_invite',
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyTableInviteToken(token: string): TableInviteTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  try {
+    const expectedSig = crypto
+      .createHmac('sha256', getSessionSecret())
+      .update(encoded)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8'),
+    ) as TableInviteTokenPayload;
+    if (
+      parsed.kind !== 'table_invite' ||
+      !parsed.sessionId ||
+      !parsed.restaurantId ||
+      !parsed.tableId ||
+      !parsed.code ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
