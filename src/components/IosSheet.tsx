@@ -35,6 +35,8 @@ export function IosSheet({
 }: IosSheetProps) {
   const dragControls = useDragControls();
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const overlayDownYRef = useRef<number>(0);
+  const overlayDraggedRef = useRef<boolean>(false);
   const y = useMotionValue(0);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
@@ -111,7 +113,24 @@ export function IosSheet({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          onClick={onClose}
+          onPointerDown={(e) => {
+            if (isDesktop || e.target !== e.currentTarget) return;
+            overlayDownYRef.current = e.clientY;
+            overlayDraggedRef.current = false;
+            dragControls.start(e);
+          }}
+          onPointerMove={(e) => {
+            if (isDesktop) return;
+            if (Math.abs(e.clientY - overlayDownYRef.current) > 6) {
+              overlayDraggedRef.current = true;
+            }
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !overlayDraggedRef.current) {
+              onClose();
+            }
+            overlayDraggedRef.current = false;
+          }}
           className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[4px] flex items-end sm:items-center justify-center sm:p-4 touch-none"
         >
           <motion.div
@@ -144,6 +163,9 @@ export function IosSheet({
             dragElastic={{ top: 0.45, bottom: 0.65 }}
             transformTemplate={({ y: latestY }) => {
               if (isDesktop) return 'none';
+              if (typeof latestY === 'string' && latestY.includes('%')) {
+                return `translateY(${latestY})`;
+              }
               const num =
                 typeof latestY === 'string' ? parseFloat(latestY) : Number(latestY ?? 0);
               if (!Number.isFinite(num)) return 'translateY(0px)';
