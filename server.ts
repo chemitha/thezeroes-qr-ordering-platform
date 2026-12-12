@@ -59,9 +59,9 @@ import {
   signTableAccessToken,
   signTableInviteToken,
   signToken,
+  verifyCompactTableInviteToken,
   verifyPassword,
   verifyTableAccessToken,
-  verifyTableInviteToken,
   verifyToken,
 } from './server/auth.js';
 import {
@@ -621,26 +621,25 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const payload = verifyTableInviteToken(String(inviteToken ?? '').trim());
-    if (
-      !payload ||
-      payload.restaurantId !== restaurant.id ||
-      payload.tableId !== table.id
-    ) {
-      res.status(403).json({ error: 'Invalid or expired table invite link.' });
-      return;
-    }
-
     const activeSession = db.tableSessions.find(
       (s) =>
-        s.id === payload.sessionId &&
         s.restaurantId === restaurant.id &&
         s.tableId === table.id &&
-        s.status === 'active' &&
-        s.code === payload.code,
+        s.status === 'active',
     );
     if (!activeSession) {
       res.status(403).json({ error: 'This table session has already ended.' });
+      return;
+    }
+
+    const isValid = verifyCompactTableInviteToken(String(inviteToken ?? '').trim(), {
+      sessionId: activeSession.id,
+      restaurantId: restaurant.id,
+      tableId: table.id,
+      code: activeSession.code,
+    });
+    if (!isValid) {
+      res.status(403).json({ error: 'Invalid or expired table invite link.' });
       return;
     }
 

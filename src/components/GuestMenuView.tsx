@@ -204,11 +204,12 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   useEffect(() => {
     if (!data || joinHandledRef.current || typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const joinToken = params.get('join')?.trim();
+    const joinToken = (params.get('j') ?? params.get('join'))?.trim();
     if (!joinToken) return;
 
     joinHandledRef.current = true;
     // Immediately remove the invite token from the browser address bar
+    params.delete('j');
     params.delete('join');
     const cleanSearch = params.toString();
     const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
@@ -2552,7 +2553,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   }
                   const baseUrl = `${window.location.origin}/menu/${encodeURIComponent(data.restaurant.slug)}/${encodeURIComponent(data.table.qrCodeToken ?? tableCode)}`;
                   const shareUrl = token
-                    ? `${baseUrl}?join=${encodeURIComponent(token)}`
+                    ? `${baseUrl}?j=${encodeURIComponent(token)}`
                     : baseUrl;
                   if (typeof navigator.share === 'function') {
                     try {
