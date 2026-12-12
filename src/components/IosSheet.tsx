@@ -112,7 +112,11 @@ export function IosSheet({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={
+            isDesktop
+              ? { duration: 0.2 }
+              : { duration: 0.32, ease: [0.32, 0.72, 0, 1] }
+          }
           onPointerDown={(e) => {
             if (isDesktop || e.target !== e.currentTarget) return;
             overlayDownYRef.current = e.clientY;
@@ -152,7 +156,7 @@ export function IosSheet({
             transition={
               isDesktop
                 ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
-                : { type: 'spring', stiffness: 360, damping: 34, mass: 0.85 }
+                : { duration: 0.34, ease: [0.32, 0.72, 0, 1] }
             }
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${maxWidthClass} flex justify-center`}
