@@ -913,35 +913,6 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <div className="text-[11px] text-[#6B6B6B]">Fresh to kitchen</div>
             </div>
           </div>
-
-          {/* Sticky Desktop Tab Switcher */}
-          <div className="hidden sm:flex items-center justify-center sticky top-3 z-30 mb-5 pointer-events-none">
-            <div className="inline-flex items-center p-1 bg-[#EFEFF4]/85 backdrop-blur-xl border border-black/8 shadow-sm rounded-full pointer-events-auto">
-              {(
-                [
-                  { id: 'menu', label: t.browseMenu },
-                  {
-                    id: 'orders',
-                    label: `${liveOrdersLabel} (${activeOrderCount > 0 ? activeOrderCount : data.orders.length})`,
-                  },
-                  { id: 'service', label: 'Table Hub & Wi-Fi' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`h-8 px-4 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                    activeTab === tab.id
-                      ? 'bg-white text-black shadow-xs'
-                      : 'text-[#545454] hover:text-black'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
 
         <main className="max-w-3xl mx-auto px-4">
@@ -1148,6 +1119,35 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </button>
           </div>
         )}
+
+          {/* Sticky Desktop Tab Switcher */}
+          <div className="hidden sm:flex items-center justify-center sticky top-3 z-30 mb-5 pointer-events-none">
+            <div className="inline-flex items-center p-1 bg-[#EFEFF4]/85 backdrop-blur-xl border border-black/8 shadow-sm rounded-full pointer-events-auto">
+              {(
+                [
+                  { id: 'menu', label: t.browseMenu },
+                  {
+                    id: 'orders',
+                    label: `${liveOrdersLabel} (${activeOrderCount > 0 ? activeOrderCount : data.orders.length})`,
+                  },
+                  { id: 'service', label: 'Table Hub & Wi-Fi' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`h-8 px-4 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    activeTab === tab.id
+                      ? 'bg-white text-black shadow-xs'
+                      : 'text-[#545454] hover:text-black'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <AnimatePresence mode="wait">
             <motion.div
