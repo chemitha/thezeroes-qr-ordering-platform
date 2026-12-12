@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   animate,
   AnimatePresence,
@@ -37,6 +37,7 @@ export function IosSheet({
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const overlayDownYRef = useRef<number>(0);
   const overlayDraggedRef = useRef<boolean>(false);
+  const closingFromDragRef = useRef<boolean>(false);
   const y = useMotionValue(0);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
@@ -51,11 +52,21 @@ export function IosSheet({
     return () => mq.removeEventListener('change', update);
   }, []);
 
-  useEffect(() => {
-    if (open) {
+  // Single unified slide-up animation on open (before paint so it never flickers)
+  useLayoutEffect(() => {
+    if (!open || isDesktop) {
       y.set(0);
+      return;
     }
-  }, [open, y]);
+    closingFromDragRef.current = false;
+    const startY = typeof window !== 'undefined' ? window.innerHeight : 700;
+    y.set(startY);
+    const controls = animate(y, 0, {
+      duration: 0.34,
+      ease: [0.32, 0.72, 0, 1],
+    });
+    return () => controls.stop();
+  }, [open, isDesktop, y]);
 
   // Lock background page scroll while any sheet/modal is open
   useEffect(() => {
@@ -78,7 +89,14 @@ export function IosSheet({
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (info.offset.y > 85 || info.velocity.y > 350) {
-      onClose();
+      closingFromDragRef.current = true;
+      const targetY = typeof window !== 'undefined' ? window.innerHeight : 700;
+      void animate(y, targetY, {
+        duration: 0.22,
+        ease: [0.32, 0.72, 0, 1],
+      }).then(() => {
+        onClose();
+      });
     } else {
       animate(y, 0, { type: 'spring', stiffness: 420, damping: 34 });
     }
@@ -102,6 +120,8 @@ export function IosSheet({
     }
   };
 
+  const exitY = typeof window !== 'undefined' ? window.innerHeight : 700;
+
   return (
     <AnimatePresence>
       {open && (
@@ -115,7 +135,7 @@ export function IosSheet({
           transition={
             isDesktop
               ? { duration: 0.2 }
-              : { duration: 0.32, ease: [0.32, 0.72, 0, 1] }
+              : { duration: 0.28, ease: [0.32, 0.72, 0, 1] }
           }
           onPointerDown={(e) => {
             if (isDesktop || e.target !== e.currentTarget) return;
@@ -138,72 +158,66 @@ export function IosSheet({
           className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[4px] flex items-end sm:items-center justify-center sm:p-4 touch-none"
         >
           <motion.div
+            ref={sheetRef}
+            style={isDesktop ? undefined : { y }}
             initial={
               isDesktop
                 ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
-                : { y: '100%' }
+                : false
             }
             animate={
               isDesktop
                 ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
-                : { y: '0%' }
+                : undefined
             }
             exit={
               isDesktop
                 ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
-                : { y: '100%' }
+                : { y: exitY, transition: { duration: 0.26, ease: [0.32, 0.72, 0, 1] } }
             }
             transition={
-              isDesktop
-                ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
-                : { duration: 0.34, ease: [0.32, 0.72, 0, 1] }
+              isDesktop ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] } : undefined
             }
+            drag={isDesktop ? false : 'y'}
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0 }}
+            dragElastic={{ top: 0.45, bottom: 0 }}
+            transformTemplate={({ y: latestY }) => {
+              if (isDesktop) return 'none';
+              const num =
+                typeof latestY === 'string' ? parseFloat(latestY) : Number(latestY ?? 0);
+              if (!Number.isFinite(num)) return 'translateY(0px)';
+              if (num >= 0) return `translateY(${num}px)`;
+              const pulled = -num;
+              const damped = -SKIRT_HEIGHT * (pulled / (pulled + SKIRT_HEIGHT));
+              return `translateY(${damped.toFixed(2)}px)`;
+            }}
+            onDragEnd={handleDragEnd}
+            onPointerDown={handleSheetPointerDown}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full ${maxWidthClass} flex justify-center`}
+            className={`bg-white w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] pb-[84px] -mb-[84px] sm:pb-0 sm:mb-0 flex flex-col overflow-hidden relative ios-shadow-float touch-auto`}
           >
-            <motion.div
-              ref={sheetRef}
-              style={isDesktop ? undefined : { y }}
-              drag={isDesktop ? false : 'y'}
-              dragControls={dragControls}
-              dragListener={false}
-              dragConstraints={{ top: 0, bottom: 0 }}
-              dragElastic={{ top: 0.45, bottom: 0.65 }}
-              transformTemplate={({ y: latestY }) => {
-                if (isDesktop) return 'none';
-                const num =
-                  typeof latestY === 'string' ? parseFloat(latestY) : Number(latestY ?? 0);
-                if (!Number.isFinite(num)) return 'translateY(0px)';
-                if (num >= 0) return `translateY(${num}px)`;
-                const pulled = -num;
-                const damped = -SKIRT_HEIGHT * (pulled / (pulled + SKIRT_HEIGHT));
-                return `translateY(${damped.toFixed(2)}px)`;
-              }}
-              onDragEnd={handleDragEnd}
-              onPointerDown={handleSheetPointerDown}
-              className="bg-white w-full rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] pb-[84px] -mb-[84px] sm:pb-0 sm:mb-0 flex flex-col overflow-hidden relative ios-shadow-float touch-auto"
-            >
-              {showGrabber && (
+            {showGrabber && (
+              <div
+                onPointerDown={(e) => {
+                  if (!isDesktop) dragControls.start(e);
+                }}
+                title="Pull down to close"
+                className={
+                  overlayGrabber
+                    ? 'sm:hidden absolute top-0 inset-x-0 z-20 flex justify-center pt-2 pb-5 cursor-grab active:cursor-grabbing touch-none'
+                    : 'sm:hidden flex justify-center pt-2.5 pb-2 cursor-grab active:cursor-grabbing touch-none shrink-0'
+                }
+              >
                 <div
-                  onPointerDown={(e) => {
-                    if (!isDesktop) dragControls.start(e);
-                  }}
-                  title="Pull down to close"
-                  className={
-                    overlayGrabber
-                      ? 'sm:hidden absolute top-0 inset-x-0 z-20 flex justify-center pt-2 pb-5 cursor-grab active:cursor-grabbing touch-none'
-                      : 'sm:hidden flex justify-center pt-2.5 pb-2 cursor-grab active:cursor-grabbing touch-none shrink-0'
-                  }
-                >
-                  <div
-                    className={`w-10 h-[5px] rounded-full ${
-                      overlayGrabber ? 'bg-white/90 shadow-xs' : 'bg-[#C6C6C8]'
-                    }`}
-                  />
-                </div>
-              )}
-              {children}
-            </motion.div>
+                  className={`w-10 h-[5px] rounded-full ${
+                    overlayGrabber ? 'bg-white/90 shadow-xs' : 'bg-[#C6C6C8]'
+                  }`}
+                />
+              </div>
+            )}
+            {children}
           </motion.div>
         </motion.div>
       )}
