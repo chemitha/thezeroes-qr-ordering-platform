@@ -944,15 +944,6 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         </div>
 
         <main className="max-w-3xl mx-auto px-4">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            >
-
         {!data.restaurant.isOpen && (
           <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 font-medium">
             {t.closedBanner}
@@ -1157,6 +1148,14 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           </div>
         )}
 
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            >
         {activeTab === 'menu' ? (
           <>
             {/* PickMe Foods Sticky Category Dropdown Pill + Compact Search */}
