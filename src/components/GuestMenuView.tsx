@@ -555,7 +555,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
       setFeedbackMsg('Please verify your table with your waiter or enter the 4-digit table code first.');
       return;
     }
-    if (push.supported && push.permission !== 'granted') {
+    const livePermission =
+      typeof Notification !== 'undefined' ? Notification.permission : push.permission;
+    if (push.supported && livePermission !== 'granted') {
       setNotificationGateOpen(true);
       return;
     }

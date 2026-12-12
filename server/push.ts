@@ -155,28 +155,31 @@ export async function dispatchPushNotifications(
   const encoded = JSON.stringify(payload);
   const expiredEndpoints: string[] = [];
 
-  await Promise.allSettled(
-    matching.map(async (sub) => {
-      try {
-        await webpush.sendNotification(
-          {
-            endpoint: sub.endpoint,
-            keys: sub.keys,
-          },
-          encoded,
-          { TTL: 120 },
-        );
-      } catch (err: unknown) {
-        const statusCode =
-          typeof err === 'object' && err !== null && 'statusCode' in err
-            ? Number((err as { statusCode?: number }).statusCode)
-            : 0;
-        if (statusCode === 404 || statusCode === 410) {
-          expiredEndpoints.push(sub.endpoint);
+  await Promise.race([
+    Promise.allSettled(
+      matching.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: sub.keys,
+            },
+            encoded,
+            { TTL: 120, timeout: 2500 },
+          );
+        } catch (err: unknown) {
+          const statusCode =
+            typeof err === 'object' && err !== null && 'statusCode' in err
+              ? Number((err as { statusCode?: number }).statusCode)
+              : 0;
+          if (statusCode === 404 || statusCode === 410) {
+            expiredEndpoints.push(sub.endpoint);
+          }
         }
-      }
-    }),
-  );
+      }),
+    ),
+    new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+  ]);
 
   if (expiredEndpoints.length > 0) {
     const expiredSet = new Set(expiredEndpoints);

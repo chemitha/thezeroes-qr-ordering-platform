@@ -135,28 +135,32 @@ export function usePushNotifications(mode: PushHookMode | null) {
         return false;
       }
 
-      try {
-        const reg = await getSwRegistration();
-        let sub = await reg.pushManager.getSubscription();
-        if (!sub) {
-          const { publicKey } = await apiRequest<{ publicKey: string }>(
-            '/api/push/vapid-public-key',
-          );
-          sub = await Promise.race<PushSubscription | null>([
-            reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(publicKey),
-            }),
-            new Promise((resolve) => window.setTimeout(() => resolve(null), 3000)),
-          ]);
+      // Register SW & sync Web Push subscription in the background so the UI never hangs
+      void (async () => {
+        try {
+          const reg = await getSwRegistration();
+          let sub = await reg.pushManager.getSubscription();
+          if (!sub) {
+            const { publicKey } = await apiRequest<{ publicKey: string }>(
+              '/api/push/vapid-public-key',
+            );
+            sub = await Promise.race<PushSubscription | null>([
+              reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(publicKey),
+              }),
+              new Promise((resolve) => window.setTimeout(() => resolve(null), 3000)),
+            ]);
+          }
+          if (sub) {
+            await syncSubscriptionWithServer(sub);
+            setSubscribed(true);
+          }
+        } catch {
+          // Browser granted Notification permission even if PushManager service is disabled
         }
-        if (sub) {
-          await syncSubscriptionWithServer(sub);
-          setSubscribed(true);
-        }
-      } catch {
-        // Browser granted Notification permission even if PushManager service is disabled (e.g. Brave privacy setting)
-      }
+      })();
+
       return true;
     } catch {
       return Notification.permission === 'granted';
