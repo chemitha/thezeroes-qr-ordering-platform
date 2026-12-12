@@ -11,6 +11,7 @@ export type PushHookMode =
   | {
       kind: 'staff';
       token: string;
+      staffRole?: 'kitchen' | 'waiter' | 'restaurant_owner';
     };
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -84,6 +85,7 @@ export function usePushNotifications(mode: PushHookMode | null) {
           method: 'POST',
           token: mode.token,
           body: {
+            role: mode.staffRole,
             subscription: {
               endpoint: json.endpoint,
               keys: {

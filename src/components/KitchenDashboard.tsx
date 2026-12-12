@@ -284,7 +284,7 @@ export function KitchenDashboard({
 
         <div className="flex items-center gap-2 shrink-0">
           <PushToggleButton
-            mode={{ kind: 'staff', token: session.token }}
+            mode={{ kind: 'staff', token: session.token, staffRole: 'kitchen' }}
             dark
             compact
           />

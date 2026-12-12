@@ -566,8 +566,8 @@ export function createApiApp(): express.Express {
         activeServiceMode: getRestaurantActiveMode(restaurant),
       },
       {
-        title: `Verify ${locTitle}`,
-        body: `Guest is asking to order. Check ${locTitle} and enter their 4-digit PIN to unlock.`,
+        title: `🔑 Verify ${locTitle}`,
+        body: `Guest waiting with a 4-digit PIN — tap to unlock ${locTitle}.`,
         url: '/waiter',
         tag: `pin-req-${table.id}`,
         urgent: true,
@@ -652,7 +652,8 @@ export function createApiApp(): express.Express {
     (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
-      const { subscription } = req.body as {
+      const { subscription, role: requestedRole } = req.body as {
+        role?: 'restaurant_owner' | 'kitchen' | 'waiter';
         subscription?: {
           endpoint?: string;
           keys?: { p256dh?: string; auth?: string };
@@ -668,7 +669,12 @@ export function createApiApp(): express.Express {
 
       const db = loadDb();
       const staff = db.users.find((u) => u.id === req.authUser?.userId);
-      const role = req.authUser!.role as 'restaurant_owner' | 'kitchen' | 'waiter';
+      const authRole = req.authUser!.role as 'restaurant_owner' | 'kitchen' | 'waiter';
+      const role =
+        authRole === 'restaurant_owner' &&
+        (requestedRole === 'kitchen' || requestedRole === 'waiter' || requestedRole === 'restaurant_owner')
+          ? requestedRole
+          : authRole;
       const saved = upsertPushSubscription(db, {
         endpoint,
         keys: { p256dh, auth },
@@ -737,7 +743,7 @@ export function createApiApp(): express.Express {
       db,
       { restaurantId: restaurant.id, roles: ['restaurant_owner'] },
       {
-        title: `New Guest Feedback · ${formatLocationTitle(table.locationType, table.number)}`,
+        title: `💬 Guest Feedback · ${formatLocationTitle(table.locationType, table.number)}`,
         body: cleanMsg,
         url: '/admin',
         tag: `feedback-${entry.id}`,
@@ -1240,7 +1246,7 @@ ${compactItems}`;
         activeServiceMode: getRestaurantActiveMode(restaurant),
       },
       {
-        title: `New Ticket · ${orderLocTitle} (${newOrder.orderNumber})`,
+        title: `🍳 New Ticket · ${orderLocTitle} (${newOrder.orderNumber})`,
         body: itemsSummary,
         url: '/kitchen',
         tag: `order-new-${newOrder.id}`,
@@ -1331,12 +1337,12 @@ ${compactItems}`;
       {
         title:
           created.type === 'request_bill'
-            ? `Bill Requested · ${reqLocTitle}`
-            : `Waiter Called · ${reqLocTitle}`,
+            ? `🧾 Bill Requested · ${reqLocTitle}`
+            : `🔔 Waiter Called · ${reqLocTitle}`,
         body:
           created.type === 'request_bill'
             ? `${reqLocTitle} is ready to settle the bill.`
-            : `Guest at ${reqLocTitle} requested assistance.`,
+            : `Guest at ${reqLocTitle} needs assistance.`,
         url: '/waiter',
         tag: `req-${created.id}`,
         urgent: true,
@@ -1584,6 +1590,10 @@ ${compactItems}`;
       });
 
       const statusLocTitle = formatLocationTitle(order.locationType, order.tableNumber);
+      const orderItemsSummary = order.items
+        .map((i) => `${i.quantity}× ${i.name}`)
+        .slice(0, 3)
+        .join(', ');
       const guestMenuPath = `/menu/${restaurant.slug}/${
         db.tables.find((t) => t.id === order.tableId)?.qrCodeToken ?? order.tableNumber
       }`;
@@ -1593,8 +1603,8 @@ ${compactItems}`;
           db,
           { restaurantId, roles: ['guest'], tableId: order.tableId },
           {
-            title: `Kitchen Started Cooking (${order.orderNumber})`,
-            body: `Your order for ${statusLocTitle} is now being prepared.`,
+            title: `🔥 Cooking Now · ${order.orderNumber}`,
+            body: `${restaurant.name}: ${orderItemsSummary} for ${statusLocTitle}.`,
             url: guestMenuPath,
             tag: `order-${order.id}`,
           },
@@ -1605,8 +1615,8 @@ ${compactItems}`;
             db,
             { restaurantId, roles: ['guest'], tableId: order.tableId },
             {
-              title: `Order Ready! (${order.orderNumber})`,
-              body: `Your order is ready and heading to ${statusLocTitle}.`,
+              title: `✅ Order Ready · ${order.orderNumber}`,
+              body: `Coming to ${statusLocTitle} now: ${orderItemsSummary}.`,
               url: guestMenuPath,
               tag: `order-${order.id}`,
               urgent: true,
@@ -1622,8 +1632,8 @@ ${compactItems}`;
               activeServiceMode: getRestaurantActiveMode(restaurant),
             },
             {
-              title: `Ready for Pickup · ${statusLocTitle}`,
-              body: `${order.orderNumber}: ${order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}`,
+              title: `🍽️ Pickup Ready · ${statusLocTitle} (${order.orderNumber})`,
+              body: orderItemsSummary,
               url: '/waiter',
               tag: `order-ready-${order.id}`,
               urgent: true,
@@ -1636,8 +1646,8 @@ ${compactItems}`;
             db,
             { restaurantId, roles: ['guest'], tableId: order.tableId },
             {
-              title: `Order ${order.orderNumber} Could Not Be Prepared`,
-              body: `${order.cancelReason ?? 'Item unavailable'}. A waiter is on the way to ${statusLocTitle} to help you choose another dish.`,
+              title: `⚠️ Item Unavailable · ${order.orderNumber}`,
+              body: `Kitchen note: "${order.cancelReason ?? 'Unavailable'}" — Waiter heading to ${statusLocTitle}.`,
               url: guestMenuPath,
               tag: `order-rejected-${order.id}`,
               urgent: true,
@@ -1653,8 +1663,8 @@ ${compactItems}`;
               activeServiceMode: getRestaurantActiveMode(restaurant),
             },
             {
-              title: `Assist ${statusLocTitle} · Order Rejected`,
-              body: `${order.orderNumber} rejected (${order.cancelReason ?? 'Kitchen'}). Please guide guest to another dish.`,
+              title: `🚨 Assist ${statusLocTitle} · ${order.orderNumber}`,
+              body: `Rejected (${order.cancelReason ?? 'Kitchen'}) — help guest pick another dish.`,
               url: '/waiter',
               tag: `order-assist-${order.id}`,
               urgent: true,
@@ -1664,7 +1674,7 @@ ${compactItems}`;
             db,
             { restaurantId, roles: ['restaurant_owner'] },
             {
-              title: `Order Rejected · ${order.orderNumber}`,
+              title: `⚠️ Order Rejected · ${order.orderNumber}`,
               body: `${statusLocTitle}: ${order.cancelReason ?? 'Cancelled by kitchen'}`,
               url: '/admin',
               tag: `admin-cancel-${order.id}`,
@@ -1847,8 +1857,8 @@ ${compactItems}`;
           guestDeviceId: accessReq.guestDeviceId,
         },
         {
-          title: `${approvedLoc} Unlocked!`,
-          body: 'Your waiter verified your table. You can now send orders straight to the kitchen.',
+          title: `🔓 ${approvedLoc} Unlocked`,
+          body: `${restaurant.name}: Verified! Send your order straight to the kitchen.`,
           url: `/menu/${restaurant.slug}/${approvedQr}`,
           tag: `table-unlocked-${session.tableId}`,
           urgent: true,
@@ -1919,8 +1929,8 @@ ${compactItems}`;
           guestDeviceId: accessReq.guestDeviceId,
         },
         {
-          title: `${deniedLoc} Request Declined`,
-          body: 'Your waiter could not verify you at the table. Please speak with staff.',
+          title: `⚠️ ${deniedLoc} Request Declined`,
+          body: 'Please check with your waiter at the table.',
           url: `/menu/${restaurant.slug}/${deniedQr}`,
           tag: `table-denied-${accessReq.tableId}`,
         },

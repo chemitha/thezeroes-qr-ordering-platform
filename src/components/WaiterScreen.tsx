@@ -468,7 +468,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PushToggleButton
-            mode={{ kind: 'staff', token: session.token }}
+            mode={{ kind: 'staff', token: session.token, staffRole: 'waiter' }}
             compact
           />
 

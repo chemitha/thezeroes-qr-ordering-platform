@@ -71,7 +71,12 @@ export function upsertPushSubscription(
   },
 ): PushSubscriptionRecord {
   const now = new Date().toISOString();
-  const existing = db.pushSubscriptions.find((s) => s.endpoint === input.endpoint);
+  const existing = db.pushSubscriptions.find(
+    (s) =>
+      s.endpoint === input.endpoint &&
+      s.role === input.role &&
+      (s.tableId ?? '') === (input.tableId ?? ''),
+  );
   if (existing) {
     existing.keys = input.keys;
     existing.restaurantId = input.restaurantId;

@@ -914,7 +914,7 @@ export function RestaurantAdmin({
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <PushToggleButton
-              mode={{ kind: 'staff', token: session.token }}
+              mode={{ kind: 'staff', token: session.token, staffRole: 'restaurant_owner' }}
               compact
             />
             <button
