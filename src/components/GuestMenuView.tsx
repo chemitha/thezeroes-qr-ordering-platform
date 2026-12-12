@@ -54,6 +54,26 @@ import { DishVisual } from './DishVisual';
 import { IosSheet } from './IosSheet';
 import { MenuAiChat } from './MenuAiChat';
 
+function ServiceBellIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <line x1="10" y1="5" x2="14" y2="5" />
+      <line x1="12" y1="5" x2="12" y2="8" />
+      <path d="M5 16.5a7 7 0 0 1 14 0" />
+      <rect x="3" y="16.5" width="18" height="3.2" rx="1.6" />
+    </svg>
+  );
+}
+
 interface PublicMenuResponse {
   restaurant: {
     id: string;
@@ -753,7 +773,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
                   className="hidden sm:inline-flex relative h-9 px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold items-center gap-1.5 cursor-pointer transition-colors ios-press"
                 >
-                  <Bell className="w-3.5 h-3.5" />
+                  <ServiceBellIcon className="w-4 h-4" />
                   <span>
                     {isRoom ? 'Attendant' : 'Waiter / Bill'}
                   </span>
@@ -845,9 +865,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </div>
           </div>
 
-          {/* Desktop Tab Switcher */}
-          <div className="hidden sm:flex items-center justify-center mb-5">
-            <div className="inline-flex items-center p-1 bg-[#F3F3F3] rounded-full">
+          {/* Sticky Desktop Tab Switcher */}
+          <div className="hidden sm:flex items-center justify-center sticky top-3 z-30 mb-5 pointer-events-none">
+            <div className="inline-flex items-center p-1 ios-glass-pill border border-black/8 rounded-full pointer-events-auto">
               {(
                 [
                   { id: 'menu', label: t.browseMenu },
@@ -1704,8 +1724,8 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
       </main>
       </div>
 
-      {/* Mobile Floating Liquid Glass Bottom Bar + Detached Circular Cart Button */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-3">
+      {/* Mobile Floating Liquid Glass Bottom Bar + Detached Service Bell & Cart */}
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-3 pb-2 safe-bottom pointer-events-none bg-gradient-to-t from-[#F2F2F7]/90 via-[#F2F2F7]/55 to-transparent backdrop-blur-[6px] flex items-center justify-center gap-2.5">
         <nav
           aria-label="Guest navigation"
           className="ios-glass-pill rounded-full p-1.5 flex items-center gap-1 pointer-events-auto"
@@ -1780,7 +1800,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               : 'ios-glass-pill text-black'
           }`}
         >
-          <Bell className="w-5 h-5" />
+          <ServiceBellIcon className="w-[22px] h-[22px]" />
           {(waiterRequested || billRequested) && (
             <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#34C759] border-2 border-white" />
           )}
