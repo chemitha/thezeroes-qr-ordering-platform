@@ -18,6 +18,8 @@ interface IosSheetProps {
   children: ReactNode;
 }
 
+const SKIRT_HEIGHT = 84;
+
 /**
  * Native iOS-style bottom sheet on mobile (slide-up + pull-down-to-close)
  * and blur-in / blur-out centered dialog on desktop, with background scroll lock.
@@ -139,7 +141,17 @@ export function IosSheet({
             dragControls={dragControls}
             dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0.18, bottom: 0.65 }}
+            dragElastic={{ top: 0.45, bottom: 0.65 }}
+            transformTemplate={({ y: latestY }) => {
+              if (isDesktop) return 'none';
+              const num =
+                typeof latestY === 'string' ? parseFloat(latestY) : Number(latestY ?? 0);
+              if (!Number.isFinite(num)) return 'translateY(0px)';
+              if (num >= 0) return `translateY(${num}px)`;
+              const pulled = -num;
+              const damped = -SKIRT_HEIGHT * (pulled / (pulled + SKIRT_HEIGHT));
+              return `translateY(${damped.toFixed(2)}px)`;
+            }}
             onDragEnd={handleDragEnd}
             onPointerDown={handleSheetPointerDown}
             onClick={(e) => e.stopPropagation()}
