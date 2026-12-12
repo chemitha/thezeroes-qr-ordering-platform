@@ -1008,25 +1008,27 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </div>
           </div>
         ) : data.tableSession.hasActiveSession ? (
-          <div className="mb-4 p-4 rounded-xl bg-blue-50 border border-blue-200 space-y-3">
-            <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                <KeyRound className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-slate-950">
-                  {locationText} is Active · Enter One-Time Code
+          <div className="mb-4 p-3.5 rounded-2xl bg-[#007AFF]/8 border border-[#007AFF]/20 space-y-3">
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-[#007AFF] text-white flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4" />
                 </div>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Ask your tablemate for the 4-digit table code to join and send orders straight to the kitchen.
-                  {data.tableSession.attemptsRemaining < 3 && (
-                    <span className="ml-1.5 font-semibold text-amber-700">
-                      ({data.tableSession.attemptsRemaining}{' '}
-                      {data.tableSession.attemptsRemaining === 1 ? 'try' : 'tries'} left)
-                    </span>
-                  )}
-                </p>
+                <div className="min-w-0">
+                  <div className="text-[14px] font-bold text-black truncate">
+                    Join {locationText}
+                  </div>
+                  <p className="text-[12px] text-[#3C3C43]/80 truncate">
+                    Enter the 4-digit code from your {isRoom ? 'room' : 'table'}mate
+                  </p>
+                </div>
               </div>
+              {data.tableSession.attemptsRemaining < 3 && (
+                <span className="px-2.5 py-1 rounded-full bg-[#FF9500]/15 text-[#FF9500] text-[11px] font-bold shrink-0 tabular-nums">
+                  {data.tableSession.attemptsRemaining}{' '}
+                  {data.tableSession.attemptsRemaining === 1 ? 'try' : 'tries'} left
+                </span>
+              )}
             </div>
             <form onSubmit={handleVerifyCode} className="flex items-center gap-2">
               <input
@@ -1036,20 +1038,20 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 maxLength={4}
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.replace(/\D+/g, '').slice(0, 4))}
-                placeholder="4-digit code"
+                placeholder="• • • •"
                 aria-label="4-digit table code"
-                className="w-36 h-11 px-3 rounded-lg border border-slate-300 bg-white font-mono text-base font-bold tracking-widest text-center text-slate-950 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#007AFF]/25 bg-white text-[18px] font-extrabold tracking-[0.35em] text-center text-black placeholder:text-[#3C3C43]/30 placeholder:tracking-[0.25em] focus:outline-none focus:ring-2 focus:ring-[#007AFF] tabular-nums"
               />
               <button
                 type="submit"
                 disabled={verifyBusy || codeInput.length !== 4}
-                className="h-11 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer disabled:cursor-not-allowed"
+                className="h-11 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:bg-[#767680]/20 disabled:text-[#3C3C43]/45 text-white text-[13px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 ios-press"
               >
-                {verifyBusy ? 'Checking...' : 'Unlock Table'}
+                {verifyBusy ? 'Checking...' : 'Join Table'}
               </button>
             </form>
             {verifyError && (
-              <p className="text-xs font-semibold text-red-700">{verifyError}</p>
+              <p className="text-xs font-semibold text-[#FF3B30]">{verifyError}</p>
             )}
           </div>
         ) : data.tableSession.latestRequest?.status === 'pending' ? (
