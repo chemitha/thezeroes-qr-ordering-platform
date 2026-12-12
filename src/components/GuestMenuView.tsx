@@ -1585,7 +1585,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             ) : (
               <>
                 {/* Customer Running Grand Total Card */}
-                <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ios-shadow-card">
+                <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 sm:gap-4 ios-shadow-card">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-white/65">
                       {locationText} Grand Total
@@ -1598,15 +1598,15 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                       sent to kitchen
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 ml-auto">
-                    <div className="text-[22px] sm:text-[26px] font-bold tracking-tight tabular-nums">
+                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-3 border-t border-white/15 sm:border-0 sm:pt-0">
+                    <div className="text-[24px] sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
                       {formatLkr(tableGrandTotal)}
                     </div>
                     <button
                       type="button"
                       disabled={actionBusy !== null || billRequested}
                       onClick={() => handleTableRequest('request_bill')}
-                      className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 ios-press ${
+                      className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 shrink-0 ios-press ${
                         billRequested
                           ? 'bg-[#34C759] text-black'
                           : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
