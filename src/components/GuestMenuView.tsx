@@ -915,7 +915,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
           {/* Sticky Desktop Tab Switcher */}
           <div className="hidden sm:flex items-center justify-center sticky top-3 z-30 mb-5 pointer-events-none">
-            <div className="inline-flex items-center p-1 ios-glass-pill border border-black/8 rounded-full pointer-events-auto">
+            <div className="inline-flex items-center p-1 bg-[#EFEFF4]/85 backdrop-blur-xl border border-black/8 shadow-sm rounded-full pointer-events-auto">
               {(
                 [
                   { id: 'menu', label: t.browseMenu },
