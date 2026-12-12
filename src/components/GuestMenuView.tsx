@@ -2425,11 +2425,13 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               <div>
                 <h2 className="text-[18px] font-bold text-black leading-tight">
                   {push.permission === 'denied'
-                    ? 'Notifications Are Blocked'
+                    ? 'Notifications Blocked'
                     : 'Turn On Order Alerts'}
                 </h2>
                 <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
-                  Required before sending your order to the kitchen
+                  {push.permission === 'denied'
+                    ? 'Required to send your order'
+                    : 'Get live prep & ready alerts'}
                 </p>
               </div>
             </div>
@@ -2445,8 +2447,8 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
           {push.permission === 'denied' ? (
             <>
-              <div className="p-3.5 rounded-[14px] bg-[#FF3B30]/8 border border-[#FF3B30]/20 text-[13px] font-medium text-[#8E1C16] leading-snug">
-                You denied notifications. To protect your order and alert you if the kitchen runs out of an item or when your food is ready, please enable notifications for this site in your browser settings to proceed.
+              <div className="p-3.5 rounded-[14px] bg-[#FF3B30]/8 border border-[#FF3B30]/20 text-[13px] font-semibold text-[#8E1C16]">
+                Allow notifications in browser site settings to continue.
               </div>
               <button
                 type="button"
@@ -2458,15 +2460,15 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     await submitOrderConfirmed();
                   }
                 }}
-                className="w-full h-12 rounded-[14px] bg-black text-white text-[15px] font-bold cursor-pointer disabled:opacity-60 ios-press"
+                className="w-full h-12 rounded-full bg-black text-white text-[15px] font-bold cursor-pointer disabled:opacity-60 ios-press"
               >
-                I Enabled Alerts · Send Order
+                Check Again &amp; Send
               </button>
             </>
           ) : (
             <>
-              <p className="text-[14px] text-[#3C3C43] leading-relaxed">
-                We’ll notify you in real time when the kitchen starts preparing your order, when it’s ready for {locationText}, or if an item needs to be swapped.
+              <p className="text-[14px] text-[#3C3C43] leading-snug">
+                Know the moment {locationText}’s order starts cooking, is ready, or needs a swap.
               </p>
               <button
                 type="button"
@@ -2478,10 +2480,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     await submitOrderConfirmed();
                   }
                 }}
-                className="w-full h-12 rounded-[14px] bg-[#007AFF] hover:bg-[#0066D6] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ios-press"
+                className="w-full h-12 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[15px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ios-press"
               >
                 <Bell className="w-4 h-4" />
-                {push.busy ? 'Enabling Alerts...' : 'Allow Alerts & Send Order'}
+                {push.busy ? 'Enabling...' : 'Allow & Send Order'}
               </button>
             </>
           )}
