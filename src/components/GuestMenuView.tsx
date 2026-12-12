@@ -162,8 +162,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
   const [serviceSheetOpen, setServiceSheetOpen] = useState(false);
-  const [codeSheetOpen, setCodeSheetOpen] = useState(false);
-  const [codeCopied, setCodeCopied] = useState(false);
+  const [tableCodeSheetOpen, setTableCodeSheetOpen] = useState(false);
   const [notificationGateOpen, setNotificationGateOpen] = useState(false);
   const [gateConfirmed, setGateConfirmed] = useState(false);
   const [rejectedOrderAlert, setRejectedOrderAlert] = useState<Order | null>(null);
@@ -913,40 +912,40 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           </div>
         )}
 
-        {/* Waiter-Verified Compact One-Time Code Bar (Tap for Uber-style PIN sheet) */}
+        {/* Waiter-Verified Table Session & One-Time Code Card */}
         {data.tableSession.verified ? (
-          <button
-            type="button"
-            onClick={() => {
-              setCodeCopied(false);
-              setCodeSheetOpen(true);
-            }}
-            className="w-full mb-3.5 px-3 py-2 rounded-[16px] bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200/90 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ios-press"
-          >
+          <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200/90 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              {data.tableSession.code && (
-                <div className="flex items-center gap-1 shrink-0">
-                  {data.tableSession.code.split('').map((digit, idx) => (
-                    <span
-                      key={idx}
-                      className="w-7 h-8 rounded-[8px] bg-[#0E8345] text-white text-[15px] font-extrabold flex items-center justify-center tabular-nums shadow-2xs"
-                    >
-                      {digit}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-5 h-5 rounded-full bg-[#0E8345]/15 text-[#0E8345] flex items-center justify-center shrink-0">
-                  <Check className="w-3.5 h-3.5 stroke-[2.75]" />
-                </span>
-                <span className="text-[13px] sm:text-[14px] font-bold text-emerald-950 truncate">
+              <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Check className="w-4 h-4 stroke-[2.75]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[13px] sm:text-sm font-bold text-emerald-950 truncate">
                   {locationText} · Ready to Order
-                </span>
+                </div>
+                <div className="text-[11px] text-emerald-800/85 truncate">
+                  Tap code to share with {isRoom ? 'room' : 'table'}mates
+                </div>
               </div>
             </div>
-            <ChevronRight className="w-4 h-4 text-emerald-700/70 shrink-0" />
-          </button>
+            {data.tableSession.code && (
+              <button
+                type="button"
+                onClick={() => setTableCodeSheetOpen(true)}
+                aria-label="Open table code details"
+                className="flex items-center gap-1 shrink-0 cursor-pointer ios-press"
+              >
+                {data.tableSession.code.split('').map((digit, idx) => (
+                  <span
+                    key={idx}
+                    className="w-7 h-8 rounded-lg bg-emerald-600 text-white text-[15px] font-extrabold flex items-center justify-center tabular-nums shadow-2xs"
+                  >
+                    {digit}
+                  </span>
+                ))}
+              </button>
+            )}
+          </div>
         ) : data.tableSession.lockedOut ? (
           <div className="mb-4 px-4 py-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3">
             <div className="w-9 h-9 rounded-lg bg-red-600 text-white flex items-center justify-center shrink-0">
@@ -2342,71 +2341,6 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         onSelectCategory={(catId) => setSelectedCategoryId(catId)}
       />
 
-      {/* Huge-Number Uber-Style Table PIN Explainer Sheet */}
-      <IosSheet
-        open={codeSheetOpen && Boolean(data.tableSession.code)}
-        onClose={() => setCodeSheetOpen(false)}
-        ariaLabel="Your Table Code"
-        maxWidthClass="sm:max-w-md"
-        overlayGrabber
-      >
-        {data.tableSession.code && (
-          <div>
-            <div className="bg-[#007AFF] text-white px-5 pt-9 pb-7 text-center relative">
-              <button
-                type="button"
-                onClick={() => setCodeSheetOpen(false)}
-                aria-label="Close"
-                className="absolute top-3.5 right-4 w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white cursor-pointer ios-press"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <div className="text-[15px] font-semibold text-white/90">
-                Your {isRoom ? 'Room' : 'Table'} PIN · {locationText}
-              </div>
-              <div className="mt-3 text-[54px] sm:text-[62px] font-extrabold tracking-[0.2em] leading-none tabular-nums pl-[0.2em]">
-                {data.tableSession.code}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (data.tableSession.code && navigator.clipboard) {
-                    void navigator.clipboard.writeText(data.tableSession.code);
-                  }
-                  setCodeCopied(true);
-                  window.setTimeout(() => setCodeCopied(false), 2000);
-                }}
-                className="mt-4 h-8 px-3.5 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
-              >
-                {codeCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {codeCopied ? 'Copied' : 'Copy PIN'}
-              </button>
-            </div>
-
-            <div className="px-5 py-5 space-y-4 bg-white">
-              <div>
-                <h3 className="text-[16px] font-bold text-black">What’s a table PIN?</h3>
-                <p className="text-[14px] text-[#3C3C43]/85 mt-0.5 leading-snug">
-                  A one-time 4-digit code for {locationText}. A new code is generated for every dining session and expires when the bill is paid.
-                </p>
-              </div>
-              <div>
-                <h3 className="text-[16px] font-bold text-black">Why do I need a PIN?</h3>
-                <p className="text-[14px] text-[#3C3C43]/85 mt-0.5 leading-snug">
-                  It protects your table so only verified guests sitting with you can send orders to the kitchen.
-                </p>
-              </div>
-              <div>
-                <h3 className="text-[16px] font-bold text-black">How do I share it?</h3>
-                <p className="text-[14px] text-[#3C3C43]/85 mt-0.5 leading-snug">
-                  Show these 4 digits to friends at your {isRoom ? 'room' : 'table'} so they can enter them and order straight to the same bill.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-      </IosSheet>
-
       {/* Quick Service Sheet: 1-Tap Call Waiter & Request Bill */}
       <IosSheet
         open={serviceSheetOpen}
@@ -2511,6 +2445,90 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             View Wi-Fi Password &amp; Table Feedback
           </button>
         </div>
+      </IosSheet>
+
+      {/* Uber-Style Table Code Huge Numbers + Purpose Sheet */}
+      <IosSheet
+        open={tableCodeSheetOpen && Boolean(data.tableSession.code)}
+        onClose={() => setTableCodeSheetOpen(false)}
+        ariaLabel="Table one-time code"
+        overlayGrabber
+        maxWidthClass="sm:max-w-md"
+      >
+        {data.tableSession.code && (
+          <div className="overflow-hidden">
+            <div className="bg-emerald-600 text-white px-5 pt-7 pb-6 text-center relative">
+              <button
+                type="button"
+                onClick={() => setTableCodeSheetOpen(false)}
+                aria-label="Close"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white absolute top-4 right-4 cursor-pointer ios-press"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div className="text-[13px] font-semibold text-white/90">
+                Your {locationText} Code
+              </div>
+              <div className="mt-2.5 flex justify-center">
+                <div className="grid grid-cols-3 gap-1 opacity-85" aria-hidden="true">
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white" />
+                </div>
+              </div>
+              <div className="mt-2 text-[52px] sm:text-[58px] font-extrabold tracking-[0.22em] pl-[0.22em] leading-none tabular-nums">
+                {data.tableSession.code}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (data.tableSession.code && navigator.clipboard) {
+                    void navigator.clipboard.writeText(data.tableSession.code);
+                    setToastChip('Table code copied');
+                    window.setTimeout(() => setToastChip(null), 2200);
+                  }
+                }}
+                className="mt-4 h-8 px-3.5 rounded-full bg-white/18 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Copy Code
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 bg-white">
+              <div>
+                <h3 className="text-[16px] font-bold text-black">
+                  What’s a {isRoom ? 'Room' : 'Table'} Code?
+                </h3>
+                <p className="text-[13px] text-[#3C3C43]/80 mt-1 leading-relaxed">
+                  A one-time 4-digit PIN for your active {locationText} session. It expires automatically once the bill is paid.
+                </p>
+              </div>
+              <div>
+                <h3 className="text-[16px] font-bold text-black">
+                  Why do I need a code?
+                </h3>
+                <p className="text-[13px] text-[#3C3C43]/80 mt-1 leading-relaxed">
+                  It prevents anyone outside the {isRoom ? 'hotel' : 'restaurant'} from sending fake orders to your {isRoom ? 'room' : 'table'}.
+                </p>
+              </div>
+              <div>
+                <h3 className="text-[16px] font-bold text-black">
+                  How do I use it?
+                </h3>
+                <p className="text-[13px] text-[#3C3C43]/80 mt-1 leading-relaxed">
+                  Share this code with friends at {locationText} so everyone can order onto the same bill.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </IosSheet>
 
       {/* Order Notification Gate Sheet (Required to receive kitchen status & rejection alerts) */}
