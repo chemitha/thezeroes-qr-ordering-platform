@@ -1765,13 +1765,26 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 className="absolute inset-0 rounded-full bg-black/8"
               />
             )}
-            <Bell className="w-4 h-4 relative z-10" />
-            <span className="text-[10px] font-semibold relative z-10">Service</span>
-            {(waiterRequested || billRequested) && (
-              <span className="absolute top-2 right-4 z-10 w-2 h-2 rounded-full bg-[#FF9500]" />
-            )}
+            <Wifi className="w-4 h-4 relative z-10" />
+            <span className="text-[10px] font-semibold relative z-10">Hub</span>
           </button>
         </nav>
+
+        <button
+          type="button"
+          onClick={() => setServiceSheetOpen(true)}
+          aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
+          className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors shrink-0 ${
+            waiterRequested || billRequested
+              ? 'bg-[#FF9500] text-white ios-shadow-card'
+              : 'ios-glass-pill text-black'
+          }`}
+        >
+          <Bell className="w-5 h-5" />
+          {(waiterRequested || billRequested) && (
+            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#34C759] border-2 border-white" />
+          )}
+        </button>
 
         <motion.button
           ref={mobileCartBtnRef}
