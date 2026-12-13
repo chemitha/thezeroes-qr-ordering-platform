@@ -4386,6 +4386,51 @@ ${compactItems}`;
     },
   );
 
+  app.post(
+    '/api/super/restaurants/:id/resend-unlock',
+    requireAuth(['super_admin']),
+    async (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === req.params.id);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Property not found.' });
+        return;
+      }
+      if (restaurant.onboardingCompleted !== false) {
+        res.status(400).json({ error: 'This property is already unlocked.' });
+        return;
+      }
+      const owner = db.users.find(
+        (u) =>
+          u.role === 'restaurant_owner' &&
+          (u.restaurantId === restaurant.id || u.managedRestaurantIds?.includes(restaurant.id)),
+      );
+      const targetEmail = (owner?.email || restaurant.contactEmail || '').trim().toLowerCase();
+      if (!targetEmail || !targetEmail.includes('@')) {
+        res.status(400).json({ error: 'No valid owner email found for this property.' });
+        return;
+      }
+      const unlockUrl = `${getBaseOrigin(req)}/login?unlockEmail=${encodeURIComponent(targetEmail)}`;
+      const emailResult = await sendPlatformEmail({
+        to: targetEmail,
+        subject: `Unlock & Activate ${restaurant.name} on TheZeroes`,
+        html: `
+          <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;color:#0f172a;">
+            <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#2563eb;margin:0 0 8px;">TheZeroes Onboarding</p>
+            <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;">Unlock ${restaurant.name}</h2>
+            <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#334155;">
+              Hi ${owner?.name ?? 'Owner'}, your property is waiting to be unlocked. Sign in with <strong>${targetEmail}</strong> to confirm your Property Profile &amp; Hours and open the store.
+            </p>
+            <a href="${unlockUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;border-radius:10px;">
+              Unlock &amp; Sign In
+            </a>
+          </div>
+        `,
+      });
+      res.json({ ok: emailResult.ok, error: emailResult.error, email: targetEmail });
+    },
+  );
+
   app.delete(
     '/api/super/restaurants/:id',
     requireAuth(['super_admin']),
