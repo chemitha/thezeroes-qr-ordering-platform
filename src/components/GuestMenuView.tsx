@@ -184,6 +184,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
   useEffect(() => {
     const onPopState = () => {
+      const state = window.history.state as { __guestTab?: string; __iosSheet?: boolean } | null;
+      if (state?.__guestTab) {
+        return;
+      }
       if (tabHistoryPushedRef.current) {
         tabHistoryPushedRef.current = false;
         setActiveTab('menu');
