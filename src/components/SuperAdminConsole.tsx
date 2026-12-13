@@ -106,7 +106,7 @@ export function SuperAdminConsole({
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
   const [trialDays, setTrialDays] = useState('14');
-  const [serviceMode, setServiceMode] = useState<ServiceMode>('tables_rooms');
+  const [serviceMode, setServiceMode] = useState<ServiceMode | ''>('');
 
   const loadOverview = useCallback(async () => {
     try {
@@ -128,6 +128,10 @@ export function SuperAdminConsole({
 
   const handleCreateTenant = async (e: FormEvent) => {
     e.preventDefault();
+    if (!serviceMode) {
+      setErrorMsg('Please choose a Property Service Mode before creating.');
+      return;
+    }
     setErrorMsg(null);
     try {
       const res = await apiRequest<{ restaurant: Restaurant }>('/api/super/restaurants', {
@@ -151,7 +155,7 @@ export function SuperAdminConsole({
       setOwnerName('');
       setOwnerEmail('');
       setOwnerPassword('');
-      setServiceMode('tables_rooms');
+      setServiceMode('');
       setBanner(
         `Property "${res.restaurant.name}" provisioned (${formatServiceModeLabel(res.restaurant.provisionedServiceMode)}).`,
       );
@@ -588,8 +592,54 @@ export function SuperAdminConsole({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                Initial Owner Password (hashed via scrypt)
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-[#3C3C43] mb-1">
+                <span>Initial Owner Password</span>
+                <span
+                  title="Hashed via scrypt"
+                  aria-label="Hashed via scrypt"
+                  className="inline-flex items-center text-[#007AFF]"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    className="w-4 h-4"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M7 10V7.5a5 5 0 0 1 10 0V10"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                    <rect
+                      x="4.5"
+                      y="10"
+                      width="15"
+                      height="11"
+                      rx="2.5"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    />
+                    <path
+                      d="M10.2 13.3l-.6 4.4M13.6 13.3l-.6 4.4M9 14.7h5.2M8.7 16.5h5.2"
+                      stroke="currentColor"
+                      strokeWidth="1.35"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="19" cy="19.5" r="4.2" fill="currentColor" />
+                    <text
+                      x="19"
+                      y="21.3"
+                      textAnchor="middle"
+                      fontSize="5.6"
+                      fontWeight="800"
+                      fill="#ffffff"
+                      fontFamily="ui-sans-serif, system-ui, sans-serif"
+                    >
+                      s
+                    </text>
+                  </svg>
+                </span>
               </label>
               <PasswordInput
                 required
@@ -657,7 +707,8 @@ export function SuperAdminConsole({
               />
               <button
                 type="submit"
-                className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer shrink-0 ios-press"
+                disabled={!serviceMode}
+                className="h-10 px-5 rounded-full bg-black hover:bg-black/85 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer shrink-0 ios-press"
               >
                 Create Property
               </button>
