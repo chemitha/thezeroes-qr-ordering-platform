@@ -242,6 +242,7 @@ export function AdminSalesAnalytics({
             type="button"
             onClick={() => {
               setDraftCustom(customRange);
+              setCustomOpen(timeframe === 'custom');
               setDateSheetOpen(true);
             }}
             aria-label="Select analytics date range"
@@ -690,7 +691,10 @@ export function AdminSalesAnalytics({
       {/* YouTube Studio Date Range & Custom Calendar Sheet */}
       <IosSheet
         open={dateSheetOpen}
-        onClose={() => setDateSheetOpen(false)}
+        onClose={() => {
+          setCustomOpen(timeframe === 'custom');
+          setDateSheetOpen(false);
+        }}
         ariaLabel="Select Analytics Date Range"
         maxWidthClass="sm:max-w-md"
       >
@@ -702,7 +706,10 @@ export function AdminSalesAnalytics({
             </div>
             <button
               type="button"
-              onClick={() => setDateSheetOpen(false)}
+              onClick={() => {
+                setCustomOpen(timeframe === 'custom');
+                setDateSheetOpen(false);
+              }}
               aria-label="Close date range picker"
               className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
             >
