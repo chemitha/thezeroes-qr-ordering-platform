@@ -4221,7 +4221,7 @@ ${compactItems}`;
       saveDb(db);
 
       const unlockUrl = `${getBaseOrigin(req)}/login?unlockEmail=${encodeURIComponent(cleanOwnerEmail)}`;
-      void sendPlatformEmail({
+      const emailResult = await sendPlatformEmail({
         to: cleanOwnerEmail,
         subject: `Unlock & Activate ${restaurant.name} on TheZeroes`,
         html: `
@@ -4247,6 +4247,8 @@ ${compactItems}`;
       res.status(201).json({
         restaurant,
         owner: finalOwner ? toPublicUser(finalOwner) : null,
+        emailSent: emailResult.ok,
+        emailError: emailResult.error,
       });
     },
   );

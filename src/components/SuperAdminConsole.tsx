@@ -288,7 +288,11 @@ export function SuperAdminConsole({
     }
     setErrorMsg(null);
     try {
-      const res = await apiRequest<{ restaurant: Restaurant }>('/api/super/restaurants', {
+      const res = await apiRequest<{
+        restaurant: Restaurant;
+        emailSent?: boolean;
+        emailError?: string;
+      }>('/api/super/restaurants', {
         method: 'POST',
         token: session.token,
         body: {
@@ -313,7 +317,9 @@ export function SuperAdminConsole({
       setOwnerPassword('');
       setServiceMode('');
       setBanner(
-        `Property "${res.restaurant.name}" provisioned (${formatServiceModeLabel(res.restaurant.provisionedServiceMode)}).`,
+        res.emailSent
+          ? `Property "${res.restaurant.name}" provisioned. Activation email sent to ${ownerEmail}.`
+          : `Property "${res.restaurant.name}" provisioned (Email not sent${res.emailError ? `: ${res.emailError}` : ''}).`,
       );
       await loadOverview();
     } catch (err) {
