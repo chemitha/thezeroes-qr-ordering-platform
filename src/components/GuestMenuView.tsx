@@ -157,6 +157,40 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [categorySheetOpen, setCategorySheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'service'>('menu');
+  const tabHistoryPushedRef = useRef(false);
+
+  const selectTab = useCallback(
+    (nextTab: 'menu' | 'orders' | 'service') => {
+      if (nextTab === activeTab) return;
+      if (typeof window !== 'undefined') {
+        if (nextTab === 'menu') {
+          if (tabHistoryPushedRef.current) {
+            tabHistoryPushedRef.current = false;
+            window.history.back();
+            return;
+          }
+        } else if (!tabHistoryPushedRef.current) {
+          window.history.pushState({ ...(window.history.state ?? {}), __guestTab: nextTab }, '');
+          tabHistoryPushedRef.current = true;
+        } else {
+          window.history.replaceState({ ...(window.history.state ?? {}), __guestTab: nextTab }, '');
+        }
+      }
+      setActiveTab(nextTab);
+    },
+    [activeTab],
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (tabHistoryPushedRef.current) {
+        tabHistoryPushedRef.current = false;
+        setActiveTab('menu');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [toastChip, setToastChip] = useState<string | null>(null);
   const [navScrollProgress, setNavScrollProgress] = useState(0);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
@@ -1161,7 +1195,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => selectTab(tab.id)}
                   className={`h-8 px-4 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     activeTab === tab.id
                       ? 'bg-white text-black shadow-xs'
@@ -1814,7 +1848,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
         >
           <button
             type="button"
-            onClick={() => setActiveTab('menu')}
+            onClick={() => selectTab('menu')}
             className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
               activeTab === 'menu' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
             }`}
@@ -1832,7 +1866,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
           <button
             type="button"
-            onClick={() => setActiveTab('orders')}
+            onClick={() => selectTab('orders')}
             className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
               activeTab === 'orders' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
             }`}
@@ -1855,7 +1889,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
           <button
             type="button"
-            onClick={() => setActiveTab('service')}
+            onClick={() => selectTab('service')}
             className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
               activeTab === 'service' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
             }`}
