@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -104,6 +104,31 @@ export function KitchenDashboard({
     }
     return { table: 'blue', room: 'purple' };
   });
+
+  const colorPickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!colorPickerOpen) return;
+    const close = () => setColorPickerOpen(false);
+    const onPointerDown = (e: PointerEvent) => {
+      if (colorPickerRef.current && !colorPickerRef.current.contains(e.target as Node)) {
+        close();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', close);
+    window.addEventListener('scroll', close, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [colorPickerOpen]);
 
   const tableColorPreset: KdsColorPreset =
     KDS_COLOR_PRESETS.find((c) => c.id === channelColors.table) ?? KDS_COLOR_PRESETS[0];
@@ -521,7 +546,7 @@ export function KitchenDashboard({
                 </button>
               ))}
             </div>
-            <div className="relative flex items-center gap-2 flex-wrap">
+            <div ref={colorPickerRef} className="relative flex items-center gap-2 flex-wrap">
               <span className={`text-xs font-medium inline-flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
                 <span
                   className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
@@ -558,7 +583,7 @@ export function KitchenDashboard({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold">Channel Colors (Colorblind Friendly)</span>
+                    <span className="text-xs font-bold">Channel Colors</span>
                     <button
                       type="button"
                       onClick={() => setColorPickerOpen(false)}
