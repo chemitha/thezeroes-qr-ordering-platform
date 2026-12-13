@@ -2630,6 +2630,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   Share this code with friends at {locationText} so everyone can order onto the same bill.
                 </p>
               </div>
+              <div className="px-3.5 py-2.5 rounded-xl bg-[#FF9F0A]/10 border border-[#FF9F0A]/25 text-[12px] font-medium text-[#8F5400] leading-snug">
+                Only share with {isRoom ? 'room' : 'table'}mates at {locationText} — anyone with this code or link can place orders on your bill.
+              </div>
             </div>
           </div>
         )}
