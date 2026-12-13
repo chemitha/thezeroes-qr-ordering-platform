@@ -158,6 +158,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'service'>('menu');
   const [toastChip, setToastChip] = useState<string | null>(null);
+  const [navScrollProgress, setNavScrollProgress] = useState(0);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -246,6 +247,16 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
       }
     })();
   }, [data, guestDeviceId, tableCode]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = typeof window !== 'undefined' ? window.scrollY : 0;
+      setNavScrollProgress(Math.min(1, Math.max(0, y / 48)));
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const t = GUEST_COPY[lang];
 
@@ -781,8 +792,22 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-black/30 pointer-events-none" />
 
-          {/* Floating Dark Glass Controls Over Hero Photo (Pinned Navbar) */}
-          <div className="fixed top-0 left-0 right-0 z-30 safe-top pointer-events-none">
+          {/* Floating Dark Glass Controls Over Hero Photo (Pinned Navbar with Scroll Fade) */}
+          <div
+            style={{
+              backgroundColor: `rgba(255, 255, 255, ${(navScrollProgress * 0.86).toFixed(3)})`,
+              backdropFilter:
+                navScrollProgress > 0.04
+                  ? `blur(${(navScrollProgress * 18).toFixed(1)}px) saturate(180%)`
+                  : 'none',
+              WebkitBackdropFilter:
+                navScrollProgress > 0.04
+                  ? `blur(${(navScrollProgress * 18).toFixed(1)}px) saturate(180%)`
+                  : 'none',
+              borderBottom: `0.5px solid rgba(0, 0, 0, ${(navScrollProgress * 0.08).toFixed(3)})`,
+            }}
+            className="fixed top-0 left-0 right-0 z-30 safe-top pb-3 pointer-events-none"
+          >
             <div className="max-w-3xl mx-auto px-4 pt-3 flex items-center justify-between gap-3 pointer-events-auto">
               <button
                 type="button"
