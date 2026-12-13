@@ -781,9 +781,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-black/30 pointer-events-none" />
 
-          {/* Floating Dark Glass Controls Over Hero Photo */}
-          <div className="absolute top-0 left-0 right-0 safe-top">
-            <div className="max-w-3xl mx-auto px-4 pt-3 flex items-center justify-between gap-3">
+          {/* Floating Dark Glass Controls Over Hero Photo (Pinned Navbar) */}
+          <div className="fixed top-0 left-0 right-0 z-30 safe-top pointer-events-none">
+            <div className="max-w-3xl mx-auto px-4 pt-3 flex items-center justify-between gap-3 pointer-events-auto">
               <button
                 type="button"
                 onClick={onExit}
@@ -852,7 +852,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                       lang === 'si' ? 'bg-white text-black' : 'text-white/85 hover:text-white'
                     }`}
                   >
-                    සිංහල
+                    සිං
                   </button>
                 </div>
               </div>
@@ -1120,9 +1120,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           </div>
         )}
 
-          {/* Sticky Desktop Tab Switcher */}
-          <div className="hidden sm:flex items-center justify-center sticky top-3 z-30 mb-5 pointer-events-none">
-            <div className="inline-flex items-center p-1 bg-[#EFEFF4]/85 backdrop-blur-xl border border-black/8 shadow-sm rounded-full pointer-events-auto">
+          {/* Desktop Tab Switcher */}
+          <div className="hidden sm:flex items-center justify-center mb-5">
+            <div className="inline-flex items-center p-1 bg-[#EFEFF4] border border-black/6 rounded-full">
               {(
                 [
                   { id: 'menu', label: t.browseMenu },
