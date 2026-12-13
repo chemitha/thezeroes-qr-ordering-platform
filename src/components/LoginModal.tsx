@@ -64,8 +64,16 @@ export function LoginModal({
   onNavigate,
   demoMode = true,
 }: LoginModalProps) {
-  const [email, setEmail] = useState(demoMode ? 'owner@ceylonroast.lk' : '');
-  const [password, setPassword] = useState(demoMode ? 'demo-owner' : '');
+  const unlockEmailParam =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('unlockEmail')?.trim() || ''
+      : '';
+  const [email, setEmail] = useState(
+    unlockEmailParam || (demoMode ? 'owner@ceylonroast.lk' : ''),
+  );
+  const [password, setPassword] = useState(
+    unlockEmailParam ? '' : demoMode ? 'demo-owner' : '',
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedCount, setFailedCount] = useState(0);
@@ -238,6 +246,12 @@ export function LoginModal({
             <p className="text-[14px] text-[#3C3C43]/75 mb-6">
               Access your isolated restaurant dashboard, kitchen tablet, waiter screen, or platform super admin console.
             </p>
+
+            {unlockEmailParam && (
+              <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
+                Sign in with the temporary password provided by your Super Admin to set your own password and unlock your property.
+              </div>
+            )}
 
             {error && (
               <div

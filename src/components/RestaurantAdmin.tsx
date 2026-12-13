@@ -240,6 +240,7 @@ export function RestaurantAdmin({
   const [staffScope, setStaffScope] = useState<StaffServiceScope>('both');
   const [confirmRemoveStaff, setConfirmRemoveStaff] = useState<StaffUser | null>(null);
   const [removingStaff, setRemovingStaff] = useState(false);
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [gameStandings, setGameStandings] = useState<
     Array<{
       tableNumber: string;
@@ -3719,6 +3720,133 @@ export function RestaurantAdmin({
               </button>
             </div>
           </div>
+        )}
+      </IosSheet>
+
+      <IosSheet
+        open={Boolean(data?.restaurant.onboardingCompleted === false && !session.user.mustChangePassword)}
+        onClose={() => {}}
+        ariaLabel="Confirm Property Profile & Hours"
+        maxWidthClass="sm:max-w-lg"
+      >
+        {data && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setOnboardingBusy(true);
+              try {
+                const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                  method: 'PATCH',
+                  token: session.token,
+                  body: {
+                    ...settingsForm,
+                    isOpen: true,
+                    onboardingCompleted: true,
+                  },
+                });
+                setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+                setStatusNotice({ message: `${res.restaurant.name} is now unlocked and open!` });
+              } catch (err) {
+                handleApiError(err, 'Could not complete property setup.');
+              } finally {
+                setOnboardingBusy(false);
+              }
+            }}
+            className="p-6 space-y-4"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-black">
+                Confirm Property Profile &amp; Hours
+              </h2>
+              <p className="text-xs text-[#3C3C43]/75 mt-1">
+                Review or update your property details to unlock Guest QR Ordering, Kitchen, and Waiter screens.
+              </p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Hotel / Restaurant Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settingsForm.name}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, name: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Sinhala Name
+                </label>
+                <input
+                  type="text"
+                  value={settingsForm.nameSi}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, nameSi: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Tagline</label>
+                <input
+                  type="text"
+                  value={settingsForm.tagline}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, tagline: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Contact Phone
+                </label>
+                <input
+                  type="text"
+                  value={settingsForm.contactPhone}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, contactPhone: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Opening Hours
+                </label>
+                <input
+                  type="text"
+                  value={settingsForm.openingHours}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, openingHours: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Address</label>
+                <input
+                  type="text"
+                  value={settingsForm.address}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, address: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Google Review Link (Optional)
+                </label>
+                <input
+                  type="url"
+                  value={settingsForm.googleReviewUrl}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, googleReviewUrl: e.target.value }))}
+                  placeholder="https://g.page/r/.../review"
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={onboardingBusy}
+              className="w-full h-11 rounded-full bg-[#34C759] hover:bg-[#28B34C] text-white text-sm font-semibold cursor-pointer ios-press disabled:opacity-50"
+            >
+              {onboardingBusy ? 'Unlocking Store...' : 'Confirm & Open Store'}
+            </button>
+          </form>
         )}
       </IosSheet>
 

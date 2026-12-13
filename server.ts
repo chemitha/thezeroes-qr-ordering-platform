@@ -467,6 +467,10 @@ export function createApiApp(): express.Express {
       res.status(403).json({ error: 'This restaurant is currently unavailable.' });
       return;
     }
+    if (restaurant.onboardingCompleted === false) {
+      res.status(403).json({ error: 'This property is completing initial setup with its Owner and is not open yet.' });
+      return;
+    }
     const table = db.tables.find(
       (t) =>
         t.restaurantId === restaurant.id &&
@@ -2184,6 +2188,12 @@ ${compactItems}`;
       const activeMode = getRestaurantActiveMode(restaurant);
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       const role = req.authUser?.role;
+      if (restaurant.onboardingCompleted === false && role !== 'restaurant_owner') {
+        res.status(403).json({
+          error: 'This property is still completing initial setup. The Owner must unlock and confirm the store first.',
+        });
+        return;
+      }
       const staffScope = currentStaff?.serviceScope ?? req.authUser?.serviceScope;
 
       const allOrders = db.orders
@@ -3556,6 +3566,9 @@ ${compactItems}`;
       if (typeof patch.isOpen === 'boolean') {
         restaurant.isOpen = patch.isOpen;
       }
+      if (patch.onboardingCompleted === true) {
+        restaurant.onboardingCompleted = true;
+      }
       if (typeof patch.gamesEnabled === 'boolean') {
         restaurant.gamesEnabled = patch.gamesEnabled;
       }
@@ -3839,6 +3852,31 @@ ${compactItems}`;
     },
   );
 
+  app.post(
+    '/api/auth/change-initial-password',
+    requireAuth(['super_admin', 'restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const { newPassword } = req.body as { newPassword?: string };
+      const rawPassword = String(newPassword ?? '');
+      if (rawPassword.length < 6) {
+        res.status(400).json({ error: 'Password must be at least 6 characters.' });
+        return;
+      }
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      user.passwordHash = hashPassword(rawPassword);
+      user.mustChangePassword = false;
+      user.emailVerified = true;
+      user.emailVerifiedAt = user.emailVerifiedAt ?? new Date().toISOString();
+      saveDb(db);
+      res.json({ user: toPublicUser(user) });
+    },
+  );
+
   app.get(
     '/api/auth/export-my-data',
     requireAuth(['super_admin', 'restaurant_owner', 'kitchen', 'waiter']),
@@ -3985,7 +4023,7 @@ ${compactItems}`;
   app.post(
     '/api/super/restaurants',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const {
         name,
         nameSi,
@@ -4069,8 +4107,9 @@ ${compactItems}`;
         openingHours: '08:00 AM – 10:00 PM',
         logoColor: '#2563EB',
         logoInitials: initials,
-        isOpen: true,
+        isOpen: false,
         isActive: true,
+        onboardingCompleted: false,
         trialStartsAt: now.toISOString(),
         trialEndsAt: trialEnd.toISOString(),
         planName: `Free Trial (${days} Days)`,
@@ -4094,6 +4133,7 @@ ${compactItems}`;
         email: cleanOwnerEmail,
         role: 'restaurant_owner' as const,
         active: true,
+        mustChangePassword: true,
         passwordHash: hashPassword(ownerPassword),
         createdAt: now.toISOString(),
       };
@@ -4102,6 +4142,30 @@ ${compactItems}`;
       db.categories.push(defaultCat);
       db.users.push(ownerUser);
       db.orderSeqByRestaurant[restaurantId] = 100;
+      saveDb(db);
+
+      const unlockUrl = `${getBaseOrigin(req)}/login?unlockEmail=${encodeURIComponent(cleanOwnerEmail)}`;
+      void sendPlatformEmail({
+        to: cleanOwnerEmail,
+        subject: `Unlock & Activate ${restaurant.name} on TheZeroes`,
+        html: `
+          <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;color:#0f172a;">
+            <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#2563eb;margin:0 0 8px;">TheZeroes Onboarding</p>
+            <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;">Unlock ${restaurant.name}</h2>
+            <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#334155;">
+              Hi ${ownerUser.name}, your property has been provisioned on TheZeroes. Guests, Kitchen, and Waiter screens remain locked until you complete setup:
+            </p>
+            <ol style="margin:0 0 16px;padding-left:20px;font-size:13px;line-height:1.7;color:#334155;">
+              <li>Sign in with <strong>${cleanOwnerEmail}</strong> and the temporary password shared by your Super Admin.</li>
+              <li>Set your own private password.</li>
+              <li>Confirm your <strong>Property Profile &amp; Hours</strong> to open the store.</li>
+            </ol>
+            <a href="${unlockUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;border-radius:10px;">
+              Unlock &amp; Sign In
+            </a>
+          </div>
+        `,
+      });
       saveDb(db);
 
       res.status(201).json({

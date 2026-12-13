@@ -95,6 +95,42 @@ export default function App() {
   const [resetPasswordVal, setResetPasswordVal] = useState('');
   const [resetSubmitting, setResetSubmitting] = useState(false);
   const [resetMessage, setResetMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [initialPwVal, setInitialPwVal] = useState('');
+  const [initialPwConfirm, setInitialPwConfirm] = useState('');
+  const [initialPwBusy, setInitialPwBusy] = useState(false);
+  const [initialPwError, setInitialPwError] = useState<string | null>(null);
+
+  const handleInitialPasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!session?.token) return;
+    if (initialPwVal.length < 6) {
+      setInitialPwError('Password must be at least 6 characters.');
+      return;
+    }
+    if (initialPwVal !== initialPwConfirm) {
+      setInitialPwError('Passwords do not match.');
+      return;
+    }
+    setInitialPwBusy(true);
+    setInitialPwError(null);
+    try {
+      const res = await apiRequest<{ user: AuthSession['user'] }>(
+        '/api/auth/change-initial-password',
+        {
+          method: 'POST',
+          token: session.token,
+          body: { newPassword: initialPwVal },
+        },
+      );
+      setSession((prev) => (prev ? { ...prev, user: res.user } : prev));
+      setInitialPwVal('');
+      setInitialPwConfirm('');
+    } catch (err) {
+      setInitialPwError(err instanceof Error ? err.message : 'Failed to update password.');
+    } finally {
+      setInitialPwBusy(false);
+    }
+  };
   const [platformStatus, setPlatformStatus] = useState<{
     demoMode: boolean;
     business: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
@@ -523,6 +559,50 @@ export default function App() {
                 </button>
               )}
             </div>
+          </form>
+        </div>
+      )}
+
+      {session?.user.mustChangePassword && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleInitialPasswordSubmit}
+            className="max-w-md w-full rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-2xl space-y-4"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
+                Set Your Private Password
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
+                Replace the temporary password from your Super Admin before unlocking your property.
+              </p>
+            </div>
+            <PasswordInput
+              required
+              minLength={6}
+              value={initialPwVal}
+              onChange={(e) => setInitialPwVal(e.target.value)}
+              placeholder="New password (6+ characters)"
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-slate-900 dark:text-zinc-100"
+            />
+            <PasswordInput
+              required
+              minLength={6}
+              value={initialPwConfirm}
+              onChange={(e) => setInitialPwConfirm(e.target.value)}
+              placeholder="Confirm new password"
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-slate-900 dark:text-zinc-100"
+            />
+            {initialPwError && (
+              <p className="text-xs text-red-600 dark:text-red-400">{initialPwError}</p>
+            )}
+            <button
+              type="submit"
+              disabled={initialPwBusy}
+              className="w-full h-11 rounded-full bg-black dark:bg-white text-white dark:text-black text-sm font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {initialPwBusy ? 'Saving Password...' : 'Save Password & Continue'}
+            </button>
           </form>
         </div>
       )}

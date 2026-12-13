@@ -27,6 +27,7 @@ export interface Restaurant {
   logoUrl?: string;
   isOpen: boolean;
   isActive: boolean;
+  onboardingCompleted?: boolean;
   trialStartsAt: string;
   trialEndsAt: string;
   isFullAccess?: boolean;
@@ -158,6 +159,7 @@ export interface StaffUser {
   theme?: ThemePreference;
   emailVerified?: boolean;
   emailVerifiedAt?: string;
+  mustChangePassword?: boolean;
   active: boolean;
   createdAt: string;
 }
