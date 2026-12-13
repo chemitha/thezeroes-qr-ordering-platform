@@ -422,6 +422,7 @@ export default function App() {
           onRefreshSession={(email, password) =>
             refreshSession(email, password, 'restaurant_owner')
           }
+          onSwitchSession={(nextSess) => setSession(nextSess)}
           theme={theme}
           onToggleTheme={handleToggleTheme}
         />

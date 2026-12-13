@@ -86,6 +86,7 @@ import { PasswordInput } from './ui/PasswordInput';
 
 interface WorkspaceData {
   restaurant: Restaurant;
+  managedRestaurants?: Array<{ id: string; name: string; slug: string }>;
   orders: Order[];
   tableRequests?: TableRequest[];
   tables: CafeTable[];
@@ -113,6 +114,7 @@ interface RestaurantAdminProps {
   onNavigate: (path: string) => void;
   onLogout: () => void;
   onRefreshSession: (email: string, password: string) => Promise<AuthSession>;
+  onSwitchSession?: (nextSession: AuthSession) => void;
   theme: ThemePreference;
   onToggleTheme: (next: ThemePreference) => void;
 }
@@ -152,6 +154,7 @@ export function RestaurantAdmin({
   onNavigate,
   onLogout,
   onRefreshSession,
+  onSwitchSession,
   theme,
   onToggleTheme,
 }: RestaurantAdminProps) {
@@ -1530,9 +1533,34 @@ export function RestaurantAdmin({
             >
               <Home className="w-4 h-4" />
             </button>
-            <div className="text-sm text-[#3C3C43]/70 truncate">
-              <span>{data.restaurant.name}</span>
-              <span className="mx-1.5">/</span>
+            <div className="text-sm text-[#3C3C43]/70 truncate flex items-center gap-1.5">
+              {data.managedRestaurants && data.managedRestaurants.length > 1 && onSwitchSession ? (
+                <CustomDropdown
+                  variant="pill"
+                  ariaLabel="Switch managed property"
+                  value={data.restaurant.id}
+                  onChange={async (nextId) => {
+                    if (nextId === data.restaurant.id) return;
+                    try {
+                      const nextSess = await apiRequest<AuthSession>('/api/auth/switch-property', {
+                        method: 'POST',
+                        token: session.token,
+                        body: { restaurantId: nextId },
+                      });
+                      onSwitchSession(nextSess);
+                    } catch (err) {
+                      handleApiError(err, 'Could not switch property.');
+                    }
+                  }}
+                  options={data.managedRestaurants.map((mr) => ({
+                    value: mr.id,
+                    label: mr.name,
+                  }))}
+                />
+              ) : (
+                <span>{data.restaurant.name}</span>
+              )}
+              <span className="mx-0.5">/</span>
               <span className="font-semibold text-black">{sectionTitleMap[section]}</span>
             </div>
           </div>

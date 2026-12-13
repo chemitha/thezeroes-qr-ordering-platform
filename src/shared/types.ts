@@ -151,6 +151,7 @@ export type ThemePreference = 'light' | 'dark';
 export interface StaffUser {
   id: string;
   restaurantId: string | null;
+  managedRestaurantIds?: string[];
   name: string;
   email: string;
   role: UserRole;

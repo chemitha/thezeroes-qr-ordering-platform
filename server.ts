@@ -2269,8 +2269,22 @@ ${compactItems}`;
               .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
           : [];
 
+      const managedIds = Array.from(
+        new Set([
+          ...(currentStaff?.restaurantId ? [currentStaff.restaurantId] : []),
+          ...(currentStaff?.managedRestaurantIds ?? []),
+        ]),
+      );
+      const managedRestaurants =
+        role === 'restaurant_owner'
+          ? db.restaurants
+              .filter((r) => managedIds.includes(r.id) && isRestaurantAccessible(r))
+              .map((r) => ({ id: r.id, name: r.name, slug: r.slug }))
+          : [];
+
       res.json({
         restaurant,
+        managedRestaurants,
         currentUser: currentStaff ? toPublicUser(currentStaff) : null,
         orders,
         tableRequests,
@@ -3819,7 +3833,9 @@ ${compactItems}`;
         const activeRooms = tenantLocations.filter(
           (t) => normalizeLocationType(t.locationType, t.number) === 'room',
         ).length;
-        const staffCount = db.users.filter((u) => u.restaurantId === r.id).length;
+        const staffCount = db.users.filter(
+          (u) => u.restaurantId === r.id || u.managedRestaurantIds?.includes(r.id),
+        ).length;
         return {
           ...r,
           stats: {
@@ -3874,6 +3890,48 @@ ${compactItems}`;
       user.emailVerifiedAt = user.emailVerifiedAt ?? new Date().toISOString();
       saveDb(db);
       res.json({ user: toPublicUser(user) });
+    },
+  );
+
+  app.post(
+    '/api/auth/switch-property',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const { restaurantId } = req.body as { restaurantId?: string };
+      const targetId = String(restaurantId ?? '').trim();
+      if (!targetId) {
+        res.status(400).json({ error: 'Target restaurantId is required.' });
+        return;
+      }
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      const allowedIds = new Set([
+        ...(user.restaurantId ? [user.restaurantId] : []),
+        ...(user.managedRestaurantIds ?? []),
+      ]);
+      if (!allowedIds.has(targetId)) {
+        res.status(403).json({ error: 'You do not manage this property.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === targetId);
+      if (!restaurant || !isRestaurantAccessible(restaurant)) {
+        res.status(403).json({ error: 'This property is currently unavailable.' });
+        return;
+      }
+      const token = signToken({
+        userId: user.id,
+        restaurantId: targetId,
+        role: user.role,
+      });
+      res.json({
+        token,
+        user: { ...toPublicUser(user), restaurantId: targetId },
+        restaurant,
+      });
     },
   );
 
@@ -4062,20 +4120,25 @@ ${compactItems}`;
         res.status(400).json({ error: 'Valid restaurant name and slug are required.' });
         return;
       }
-      if (!cleanOwnerEmail.includes('@') || !ownerPassword || ownerPassword.length < 6) {
+      const db = loadDb();
+      if (!cleanOwnerEmail.includes('@')) {
+        res.status(400).json({ error: 'Valid owner email is required.' });
+        return;
+      }
+      const existingOwner = db.users.find((u) => u.email.toLowerCase() === cleanOwnerEmail);
+      if (existingOwner && existingOwner.role !== 'restaurant_owner') {
+        res.status(409).json({ error: 'This email belongs to a staff or Super Admin account.' });
+        return;
+      }
+      if (!existingOwner && (!ownerPassword || ownerPassword.length < 6)) {
         res.status(400).json({
           error: 'Valid owner email and password (6+ chars) are required.',
         });
         return;
       }
 
-      const db = loadDb();
       if (db.restaurants.some((r) => r.slug === cleanSlug)) {
         res.status(409).json({ error: `Slug "${cleanSlug}" is already registered.` });
-        return;
-      }
-      if (db.users.some((u) => u.email.toLowerCase() === cleanOwnerEmail)) {
-        res.status(409).json({ error: 'Owner email is already in use.' });
         return;
       }
 
@@ -4126,21 +4189,34 @@ ${compactItems}`;
         sortOrder: 1,
       };
 
-      const ownerUser = {
-        id: `usr-${crypto.randomBytes(5).toString('hex')}`,
-        restaurantId,
-        name: String(ownerName ?? 'Café Owner').trim(),
-        email: cleanOwnerEmail,
-        role: 'restaurant_owner' as const,
-        active: true,
-        mustChangePassword: true,
-        passwordHash: hashPassword(ownerPassword),
-        createdAt: now.toISOString(),
-      };
-
       db.restaurants.push(restaurant);
       db.categories.push(defaultCat);
-      db.users.push(ownerUser);
+      let finalOwner = existingOwner;
+      let ownerDisplayName = String(ownerName ?? 'Café Owner').trim();
+      if (existingOwner) {
+        const merged = new Set([
+          ...(existingOwner.restaurantId ? [existingOwner.restaurantId] : []),
+          ...(existingOwner.managedRestaurantIds ?? []),
+          restaurantId,
+        ]);
+        existingOwner.managedRestaurantIds = Array.from(merged);
+        ownerDisplayName = existingOwner.name;
+      } else {
+        const ownerUser = {
+          id: `usr-${crypto.randomBytes(5).toString('hex')}`,
+          restaurantId,
+          managedRestaurantIds: [restaurantId],
+          name: ownerDisplayName,
+          email: cleanOwnerEmail,
+          role: 'restaurant_owner' as const,
+          active: true,
+          mustChangePassword: true,
+          passwordHash: hashPassword(ownerPassword!),
+          createdAt: now.toISOString(),
+        };
+        db.users.push(ownerUser);
+        finalOwner = ownerUser;
+      }
       db.orderSeqByRestaurant[restaurantId] = 100;
       saveDb(db);
 
@@ -4153,11 +4229,11 @@ ${compactItems}`;
             <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#2563eb;margin:0 0 8px;">TheZeroes Onboarding</p>
             <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;">Unlock ${restaurant.name}</h2>
             <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#334155;">
-              Hi ${ownerUser.name}, your property has been provisioned on TheZeroes. Guests, Kitchen, and Waiter screens remain locked until you complete setup:
+              Hi ${ownerDisplayName}, your property has been provisioned on TheZeroes. Guests, Kitchen, and Waiter screens remain locked until you complete setup:
             </p>
             <ol style="margin:0 0 16px;padding-left:20px;font-size:13px;line-height:1.7;color:#334155;">
-              <li>Sign in with <strong>${cleanOwnerEmail}</strong> and the temporary password shared by your Super Admin.</li>
-              <li>Set your own private password.</li>
+              <li>Sign in with <strong>${cleanOwnerEmail}</strong>${existingOwner ? ' (using your existing owner password)' : ' and the temporary password shared by your Super Admin'}.</li>
+              ${existingOwner ? '' : '<li>Set your own private password.</li>'}
               <li>Confirm your <strong>Property Profile &amp; Hours</strong> to open the store.</li>
             </ol>
             <a href="${unlockUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;border-radius:10px;">
@@ -4170,7 +4246,7 @@ ${compactItems}`;
 
       res.status(201).json({
         restaurant,
-        owner: toPublicUser(ownerUser),
+        owner: finalOwner ? toPublicUser(finalOwner) : null,
       });
     },
   );
@@ -4324,9 +4400,7 @@ ${compactItems}`;
         return;
       }
       const rid = restaurant.id;
-      const removedUserIds = new Set(
-        db.users.filter((u) => u.restaurantId === rid).map((u) => u.id),
-      );
+      const removedUserIds = new Set<string>();
       db.restaurants = db.restaurants.filter((r) => r.id !== rid);
       db.categories = db.categories.filter((c) => c.restaurantId !== rid);
       db.menuItems = db.menuItems.filter((m) => m.restaurantId !== rid);
@@ -4338,7 +4412,22 @@ ${compactItems}`;
       db.feedbacks = (db.feedbacks ?? []).filter((fb) => fb.restaurantId !== rid);
       db.gameScores = (db.gameScores ?? []).filter((gs) => gs.restaurantId !== rid);
       db.pushSubscriptions = (db.pushSubscriptions ?? []).filter((ps) => ps.restaurantId !== rid);
-      db.users = db.users.filter((u) => u.restaurantId !== rid);
+      const nextUsers: typeof db.users = [];
+      for (const u of db.users) {
+        if (u.restaurantId === rid || u.managedRestaurantIds?.includes(rid)) {
+          const remaining = (u.managedRestaurantIds ?? []).filter((id) => id !== rid);
+          if (remaining.length > 0) {
+            u.managedRestaurantIds = remaining;
+            if (u.restaurantId === rid) u.restaurantId = remaining[0];
+            nextUsers.push(u);
+          } else {
+            removedUserIds.add(u.id);
+          }
+        } else {
+          nextUsers.push(u);
+        }
+      }
+      db.users = nextUsers;
       db.authTokens = (db.authTokens ?? []).filter((tok) => !removedUserIds.has(tok.userId));
       delete db.orderSeqByRestaurant[rid];
       saveDb(db);
