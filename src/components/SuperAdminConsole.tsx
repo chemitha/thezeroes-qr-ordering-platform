@@ -126,6 +126,30 @@ export function SuperAdminConsole({
     loadOverview();
   }, [loadOverview]);
 
+  const hasPendingCoAdmins = Boolean(
+    data?.coSuperAdmins?.some((adm) => adm.emailVerified === false),
+  );
+
+  useEffect(() => {
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadOverview();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const interval = hasPendingCoAdmins
+      ? window.setInterval(() => {
+          void loadOverview();
+        }, 8000)
+      : null;
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      if (interval !== null) window.clearInterval(interval);
+    };
+  }, [loadOverview, hasPendingCoAdmins]);
+
   const handleCreateTenant = async (e: FormEvent) => {
     e.preventDefault();
     if (!serviceMode) {
