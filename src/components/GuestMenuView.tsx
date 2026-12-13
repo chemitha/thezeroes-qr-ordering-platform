@@ -2661,7 +2661,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   How do I use it?
                 </h3>
                 <p className="text-[13px] text-[#3C3C43]/80 mt-1 leading-relaxed">
-                  Share this code <strong className="font-bold text-black underline underline-offset-2">only with friends at {locationText}</strong> — anyone with it can order <strong className="font-bold text-black underline underline-offset-2">onto the same bill</strong>.
+                  Share this code <strong className="font-bold text-[#3C3C43] underline underline-offset-2">only with friends at {locationText}</strong> — anyone with it can order <strong className="font-bold text-[#3C3C43] underline underline-offset-2">onto the same bill</strong>.
                 </p>
               </div>
             </div>
