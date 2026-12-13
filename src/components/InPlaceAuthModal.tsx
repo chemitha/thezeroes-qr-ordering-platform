@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { Lock, X } from 'lucide-react';
 import type { UserRole } from '../shared/types';
+import { ApiError } from '../utils/api';
+import { PasswordInput } from './ui/PasswordInput';
 
 interface InPlaceAuthModalProps {
   open: boolean;
@@ -37,6 +39,25 @@ export function InPlaceAuthModal({
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedCount, setFailedCount] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+
+  const isLockedOut = Boolean(lockedUntil && lockedUntil > Date.now());
+
+  useEffect(() => {
+    if (!lockedUntil) return;
+    const id = window.setInterval(() => {
+      if (Date.now() >= lockedUntil) {
+        setLockedUntil(null);
+        setFailedCount(0);
+        setError(null);
+      } else {
+        setTick((t) => t + 1);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [lockedUntil]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,12 +85,20 @@ export function InPlaceAuthModal({
   if (!open) return null;
 
   const submitCredentials = async (targetEmail: string, targetPassword: string) => {
+    if (isLockedOut) return;
     setError(null);
     setSubmitting(true);
     try {
       await onAuthenticate(targetEmail.trim(), targetPassword);
+      setFailedCount(0);
+      setLockedUntil(null);
       onClose();
     } catch (err) {
+      const nextFailed = failedCount + 1;
+      setFailedCount(nextFailed);
+      if ((err instanceof ApiError && err.status === 429) || nextFailed >= 10) {
+        setLockedUntil(Date.now() + 15 * 60 * 1000);
+      }
       setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setSubmitting(false);
@@ -161,14 +190,14 @@ export function InPlaceAuthModal({
             >
               Password
             </label>
-            <input
+            <PasswordInput
               id="inplace-auth-password"
-              type="password"
               required
+              disabled={isLockedOut}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              placeholder={isLockedOut ? 'Locked after too many failed attempts' : 'Enter password'}
+              className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
@@ -183,10 +212,14 @@ export function InPlaceAuthModal({
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="h-9 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              disabled={submitting || isLockedOut}
+              className="h-9 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {submitting ? 'Verifying...' : 'Sign In & Keep Edits'}
+              {isLockedOut
+                ? `Locked (${Math.max(1, Math.ceil(((lockedUntil ?? Date.now()) - Date.now()) / 60000))}m)`
+                : submitting
+                  ? 'Verifying...'
+                  : 'Sign In & Keep Edits'}
             </button>
           </div>
         </form>

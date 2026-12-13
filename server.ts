@@ -1614,7 +1614,11 @@ ${compactItems}`;
     res.status(201).json({ request: created, deduplicated: false });
   });
 
-  // Authentication: Login & Current User
+  // Authentication: Login & Current User (with 10-attempt lockout)
+  const LOGIN_MAX_ATTEMPTS = 10;
+  const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+  const loginAttemptTracker = new Map<string, { count: number; lockedUntil: number }>();
+
   app.post('/api/auth/login', (req, res) => {
     const { email, password } = req.body as { email?: string; password?: string };
     const cleanEmail = String(email ?? '').trim().toLowerCase();
@@ -1625,12 +1629,44 @@ ${compactItems}`;
       return;
     }
 
+    const attemptKey = `${req.ip ?? 'local'}:${cleanEmail}`;
+    const now = Date.now();
+    const currentAttempt = loginAttemptTracker.get(attemptKey);
+    if (currentAttempt && currentAttempt.lockedUntil > now) {
+      const minsLeft = Math.ceil((currentAttempt.lockedUntil - now) / 60000);
+      res.status(429).json({
+        error: `Too many wrong password attempts. Locked for ${minsLeft} minute(s).`,
+        lockedUntil: currentAttempt.lockedUntil,
+      });
+      return;
+    }
+
     const db = loadDb();
     const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
     if (!user || !user.active || !verifyPassword(rawPassword, user.passwordHash)) {
-      res.status(401).json({ error: 'Invalid email or password.' });
+      const nextCount =
+        currentAttempt && currentAttempt.lockedUntil <= now ? currentAttempt.count + 1 : 1;
+      if (nextCount >= LOGIN_MAX_ATTEMPTS) {
+        const lockedUntil = now + LOGIN_LOCKOUT_MS;
+        loginAttemptTracker.set(attemptKey, { count: nextCount, lockedUntil });
+        res.status(429).json({
+          error: 'Too many wrong password attempts (10/10). Locked for 15 minutes.',
+          lockedUntil,
+        });
+        return;
+      }
+      loginAttemptTracker.set(attemptKey, { count: nextCount, lockedUntil: 0 });
+      const remaining = LOGIN_MAX_ATTEMPTS - nextCount;
+      res.status(401).json({
+        error:
+          remaining <= 3
+            ? `Invalid email or password. ${remaining} attempt(s) left before lockout.`
+            : 'Invalid email or password.',
+      });
       return;
     }
+
+    loginAttemptTracker.delete(attemptKey);
 
     const restaurant = user.restaurantId
       ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null

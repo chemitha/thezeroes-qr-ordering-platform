@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Lock } from 'lucide-react';
+import { ApiError } from '../utils/api';
+import { PasswordInput } from './ui/PasswordInput';
 
 interface LoginModalProps {
   onLogin: (email: string, password: string) => Promise<void>;
@@ -56,14 +58,41 @@ export function LoginModal({ onLogin, onBack }: LoginModalProps) {
   const [password, setPassword] = useState('demo-owner');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedCount, setFailedCount] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+
+  const isLockedOut = Boolean(lockedUntil && lockedUntil > Date.now());
+
+  useEffect(() => {
+    if (!lockedUntil) return;
+    const id = window.setInterval(() => {
+      if (Date.now() >= lockedUntil) {
+        setLockedUntil(null);
+        setFailedCount(0);
+        setError(null);
+      } else {
+        setTick((t) => t + 1);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [lockedUntil]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isLockedOut) return;
     setError(null);
     setSubmitting(true);
     try {
       await onLogin(email, password);
+      setFailedCount(0);
+      setLockedUntil(null);
     } catch (err) {
+      const nextFailed = failedCount + 1;
+      setFailedCount(nextFailed);
+      if ((err instanceof ApiError && err.status === 429) || nextFailed >= 10) {
+        setLockedUntil(Date.now() + 15 * 60 * 1000);
+      }
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
       setSubmitting(false);
@@ -148,23 +177,27 @@ export function LoginModal({ onLogin, onBack }: LoginModalProps) {
                 >
                   Password
                 </label>
-                <input
+                <PasswordInput
                   id="login-password"
-                  type="password"
                   required
+                  disabled={isLockedOut}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  placeholder="Enter password"
+                  className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  placeholder={isLockedOut ? 'Locked after too many failed attempts' : 'Enter password'}
                 />
               </div>
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full h-11 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                disabled={submitting || isLockedOut}
+                className="w-full h-11 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {submitting ? 'Verifying Credentials...' : 'Sign In'}
+                {isLockedOut
+                  ? `Locked (${Math.max(1, Math.ceil(((lockedUntil ?? Date.now()) - Date.now()) / 60000))}m left)`
+                  : submitting
+                    ? 'Verifying Credentials...'
+                    : 'Sign In'}
               </button>
             </form>
           </div>

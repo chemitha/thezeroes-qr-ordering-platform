@@ -79,6 +79,7 @@ import { ThemeSwitch } from './ui/ThemeSwitch';
 import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropModal';
 import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
+import { PasswordInput } from './ui/PasswordInput';
 
 interface WorkspaceData {
   restaurant: Restaurant;
@@ -2639,14 +2640,13 @@ export function RestaurantAdmin({
                       className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                     />
                     <div className="grid sm:grid-cols-2 gap-2">
-                      <input
-                        type="password"
+                      <PasswordInput
                         required
                         minLength={6}
                         value={staffPassword}
                         onChange={(e) => setStaffPassword(e.target.value)}
                         placeholder="Password (6+)"
-                        className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                       <CustomDropdown
                         ariaLabel="New staff role"

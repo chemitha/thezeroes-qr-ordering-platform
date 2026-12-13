@@ -34,6 +34,7 @@ import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
+import { PasswordInput } from './ui/PasswordInput';
 
 interface SuperRestaurantRow extends Restaurant {
   stats: {
@@ -590,8 +591,7 @@ export function SuperAdminConsole({
               <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Initial Owner Password (hashed via scrypt)
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={6}
                 value={ownerPassword}
@@ -865,8 +865,7 @@ export function SuperAdminConsole({
                 placeholder="coadmin@thezeroes.lk"
                 className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={6}
                 value={coPassword}
