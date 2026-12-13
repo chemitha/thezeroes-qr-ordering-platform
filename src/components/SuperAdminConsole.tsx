@@ -133,11 +133,15 @@ export function SuperAdminConsole({
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [address, setAddress] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
   const [trialDays, setTrialDays] = useState('14');
   const [serviceMode, setServiceMode] = useState<ServiceMode | ''>('');
+  const [deleteTarget, setDeleteTarget] = useState<SuperRestaurantRow | null>(null);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -291,6 +295,7 @@ export function SuperAdminConsole({
           name,
           slug: slug || undefined,
           address,
+          contactPhone: contactPhone.trim() || undefined,
           ownerName,
           ownerEmail,
           ownerPassword,
@@ -302,6 +307,7 @@ export function SuperAdminConsole({
       setName('');
       setSlug('');
       setAddress('');
+      setContactPhone('');
       setOwnerName('');
       setOwnerEmail('');
       setOwnerPassword('');
@@ -332,6 +338,27 @@ export function SuperAdminConsole({
       await loadOverview();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update service mode.');
+    }
+  };
+
+  const handleDeleteProperty = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget || deleteConfirmInput.trim() !== deleteTarget.slug) return;
+    setDeleteBusy(true);
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/super/restaurants/${encodeURIComponent(deleteTarget.id)}`, {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setBanner(`Permanently deleted "${deleteTarget.name}" (/${deleteTarget.slug}).`);
+      setDeleteTarget(null);
+      setDeleteConfirmInput('');
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete property.');
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -977,18 +1004,25 @@ export function SuperAdminConsole({
                 })}
               </div>
             </div>
-            <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-between gap-4 pt-2">
+            <div className="sm:col-span-2 lg:col-span-3 grid sm:grid-cols-12 gap-3 pt-2 items-center">
               <input
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="Street address (e.g. 14 Pedlar Street, Galle Fort)"
-                className="flex-1 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                className="sm:col-span-6 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+              <input
+                type="text"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="Contact phone (optional)"
+                className="sm:col-span-4 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
               <button
                 type="submit"
                 disabled={!serviceMode}
-                className="h-10 px-5 rounded-full bg-black hover:bg-black/85 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer shrink-0 ios-press"
+                className="sm:col-span-2 h-10 px-5 rounded-full bg-black hover:bg-black/85 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer shrink-0 ios-press"
               >
                 Create Property
               </button>
@@ -1098,27 +1132,39 @@ export function SuperAdminConsole({
                               </button>
                             )}
                             {!isCoSuper && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setConfirmAction({
-                                    title: r.isActive ? `Deactivate ${r.name}?` : `Activate ${r.name}?`,
-                                    description: r.isActive
-                                      ? 'Guests and staff at this property will be blocked from accessing menus and dashboards until reactivated.'
-                                      : 'This property will immediately regain full access to guest ordering and staff dashboards.',
-                                    confirmLabel: r.isActive ? 'Deactivate Property' : 'Activate Property',
-                                    tone: r.isActive ? 'danger' : 'success',
-                                    onConfirm: () => handleToggleActive(r),
-                                  })
-                                }
-                                className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
-                                  r.isActive
-                                    ? 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20'
-                                    : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
-                                }`}
-                              >
-                                {r.isActive ? 'Deactivate' : 'Activate'}
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      title: r.isActive ? `Deactivate ${r.name}?` : `Activate ${r.name}?`,
+                                      description: r.isActive
+                                        ? 'Guests and staff at this property will be blocked from accessing menus and dashboards until reactivated.'
+                                        : 'This property will immediately regain full access to guest ordering and staff dashboards.',
+                                      confirmLabel: r.isActive ? 'Deactivate Property' : 'Activate Property',
+                                      tone: r.isActive ? 'danger' : 'success',
+                                      onConfirm: () => handleToggleActive(r),
+                                    })
+                                  }
+                                  className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
+                                    r.isActive
+                                      ? 'bg-[#FF9500]/15 text-[#FF9500] hover:bg-[#FF9500]/25'
+                                      : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
+                                  }`}
+                                >
+                                  {r.isActive ? 'Deactivate' : 'Activate'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteTarget(r);
+                                    setDeleteConfirmInput('');
+                                  }}
+                                  className="h-8 px-3 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20 text-xs font-semibold cursor-pointer ios-press"
+                                >
+                                  Delete
+                                </button>
+                              </>
                             )}
                           </td>
                         </tr>
@@ -1811,6 +1857,71 @@ export function SuperAdminConsole({
               </button>
             </div>
           </div>
+        )}
+      </IosSheet>
+
+      {/* GitHub-style Permanent Delete Property Drawer */}
+      <IosSheet
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteBusy) {
+            setDeleteTarget(null);
+            setDeleteConfirmInput('');
+          }
+        }}
+        ariaLabel="Delete property permanently"
+        maxWidthClass="sm:max-w-md"
+      >
+        {deleteTarget && (
+          <form onSubmit={handleDeleteProperty} className="p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-black">
+                  Delete {deleteTarget.name}?
+                </h2>
+                <p className="text-xs text-[#3C3C43]/75 mt-1 leading-relaxed">
+                  This permanently deletes the property, all menus, tables/rooms, orders, and staff accounts. This cannot be undone.
+                </p>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1.5">
+                Type <span className="font-mono text-[#FF3B30]">{deleteTarget.slug}</span> to confirm:
+              </label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={deleteConfirmInput}
+                onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                placeholder={deleteTarget.slug}
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/10 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#FF3B30]"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmInput('');
+                }}
+                className="h-9 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={deleteBusy || deleteConfirmInput.trim() !== deleteTarget.slug}
+                className="h-9 px-5 rounded-full bg-[#FF3B30] hover:bg-[#D92D20] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer ios-press"
+              >
+                {deleteBusy ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
+          </form>
         )}
       </IosSheet>
 

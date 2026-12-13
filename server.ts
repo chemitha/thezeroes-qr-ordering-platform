@@ -4102,7 +4102,7 @@ ${compactItems}`;
               ? 'Table QR dining & express kitchen service'
               : 'Boutique hotel dining & in-room QR service',
         address: String(address ?? 'Colombo, Sri Lanka').trim(),
-        contactPhone: String(contactPhone ?? '+94 11 000 0000').trim(),
+        contactPhone: String(contactPhone ?? '').trim().slice(0, 40),
         contactEmail: String(contactEmail ?? cleanOwnerEmail).trim(),
         openingHours: '08:00 AM – 10:00 PM',
         logoColor: '#2563EB',
@@ -4305,6 +4305,44 @@ ${compactItems}`;
       db.gameScores = (db.gameScores ?? []).filter((s) => s.restaurantId !== restaurantId);
       saveDb(db);
       res.json({ cleared: before - db.gameScores.length });
+    },
+  );
+
+  app.delete(
+    '/api/super/restaurants/:id',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (requester?.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only Primary Super Admin can permanently delete properties.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === req.params.id);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Property not found.' });
+        return;
+      }
+      const rid = restaurant.id;
+      const removedUserIds = new Set(
+        db.users.filter((u) => u.restaurantId === rid).map((u) => u.id),
+      );
+      db.restaurants = db.restaurants.filter((r) => r.id !== rid);
+      db.categories = db.categories.filter((c) => c.restaurantId !== rid);
+      db.menuItems = db.menuItems.filter((m) => m.restaurantId !== rid);
+      db.tables = db.tables.filter((t) => t.restaurantId !== rid);
+      db.orders = db.orders.filter((o) => o.restaurantId !== rid);
+      db.tableRequests = db.tableRequests.filter((tr) => tr.restaurantId !== rid);
+      db.tableSessions = (db.tableSessions ?? []).filter((ts) => ts.restaurantId !== rid);
+      db.tableAccessRequests = (db.tableAccessRequests ?? []).filter((ar) => ar.restaurantId !== rid);
+      db.feedbacks = (db.feedbacks ?? []).filter((fb) => fb.restaurantId !== rid);
+      db.gameScores = (db.gameScores ?? []).filter((gs) => gs.restaurantId !== rid);
+      db.pushSubscriptions = (db.pushSubscriptions ?? []).filter((ps) => ps.restaurantId !== rid);
+      db.users = db.users.filter((u) => u.restaurantId !== rid);
+      db.authTokens = (db.authTokens ?? []).filter((tok) => !removedUserIds.has(tok.userId));
+      delete db.orderSeqByRestaurant[rid];
+      saveDb(db);
+      res.json({ ok: true, deletedId: rid });
     },
   );
 
