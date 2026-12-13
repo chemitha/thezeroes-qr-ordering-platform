@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Lock } from 'lucide-react';
-import { ApiError } from '../utils/api';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, CheckCircle2, Lock, Mail } from 'lucide-react';
+import { ApiError, apiRequest } from '../utils/api';
+import type { AuthSession } from '../shared/types';
 import { PasswordInput } from './ui/PasswordInput';
 
 interface LoginModalProps {
   onLogin: (email: string, password: string) => Promise<void>;
+  onGoogleSuccess?: (session: AuthSession) => void;
   onBack: () => void;
 }
 
@@ -53,7 +55,7 @@ const DEMO_ACCOUNTS = [
   },
 ];
 
-export function LoginModal({ onLogin, onBack }: LoginModalProps) {
+export function LoginModal({ onLogin, onGoogleSuccess, onBack }: LoginModalProps) {
   const [email, setEmail] = useState('owner@ceylonroast.lk');
   const [password, setPassword] = useState('demo-owner');
   const [submitting, setSubmitting] = useState(false);
@@ -61,6 +63,93 @@ export function LoginModal({ onLogin, onBack }: LoginModalProps) {
   const [failedCount, setFailedCount] = useState(0);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const [, setTick] = useState(0);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotSending, setForgotSending] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState<string | null>(null);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '';
+
+  useEffect(() => {
+    if (!googleClientId || !onGoogleSuccess || forgotMode) return;
+    let cancelled = false;
+    const initGsi = () => {
+      const g = (window as unknown as {
+        google?: {
+          accounts?: {
+            id?: {
+              initialize: (cfg: {
+                client_id: string;
+                callback: (resp: { credential?: string }) => void;
+              }) => void;
+              renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+            };
+          };
+        };
+      }).google;
+      if (cancelled || !g?.accounts?.id || !googleBtnRef.current) return;
+      g.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (resp) => {
+          if (!resp.credential) return;
+          setError(null);
+          setSubmitting(true);
+          try {
+            const session = await apiRequest<AuthSession>('/api/auth/google', {
+              method: 'POST',
+              body: { credential: resp.credential },
+            });
+            onGoogleSuccess(session);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+          } finally {
+            setSubmitting(false);
+          }
+        },
+      });
+      googleBtnRef.current.innerHTML = '';
+      g.accounts.id.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: '100%',
+        text: 'continue_with',
+      });
+    };
+
+    const existingScript = document.getElementById('google-gsi-script') as HTMLScriptElement | null;
+    if (existingScript) {
+      initGsi();
+    } else {
+      const script = document.createElement('script');
+      script.id = 'google-gsi-script';
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = initGsi;
+      document.head.appendChild(script);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [googleClientId, onGoogleSuccess, forgotMode]);
+
+  const handleForgotSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setForgotNotice(null);
+    setForgotSending(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; message: string }>('/api/auth/forgot-password', {
+        method: 'POST',
+        body: { email: forgotEmail.trim() || email.trim() },
+      });
+      setForgotNotice(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send password reset email.');
+    } finally {
+      setForgotSending(false);
+    }
+  };
 
   const isLockedOut = Boolean(lockedUntil && lockedUntil > Date.now());
 
@@ -171,12 +260,26 @@ export function LoginModal({ onLogin, onBack }: LoginModalProps) {
               </div>
 
               <div>
-                <label
-                  htmlFor="login-password"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Password
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="login-password"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setForgotNotice(null);
+                      setForgotEmail(email);
+                      setForgotMode(true);
+                    }}
+                    className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
                 <PasswordInput
                   id="login-password"
                   required
@@ -200,6 +303,66 @@ export function LoginModal({ onLogin, onBack }: LoginModalProps) {
                     : 'Sign In'}
               </button>
             </form>
+
+            {forgotMode && (
+              <form
+                onSubmit={handleForgotSubmit}
+                className="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-blue-600" />
+                    Reset your password
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(false);
+                      setForgotNotice(null);
+                    }}
+                    className="text-xs text-slate-500 hover:text-slate-700 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="Enter your staff or admin email"
+                  className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+                {forgotNotice && (
+                  <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    {forgotNotice}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={forgotSending}
+                  className="w-full h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {forgotSending ? 'Sending Reset Link...' : 'Send Reset Link'}
+                </button>
+              </form>
+            )}
+
+            <div className="mt-5 pt-4 border-t border-slate-200">
+              {googleClientId ? (
+                <div ref={googleBtnRef} className="w-full flex justify-center" />
+              ) : (
+                <div className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-center">
+                  <p className="text-xs font-medium text-slate-700">
+                    Google Sign-In ready
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Add <span className="font-mono">VITE_GOOGLE_CLIENT_ID</span> to <span className="font-mono">.env</span> to enable one-tap Google login for verified staff emails.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="md:col-span-5 bg-slate-950 text-white p-8 flex flex-col justify-between">

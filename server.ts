@@ -1614,6 +1614,123 @@ ${compactItems}`;
     res.status(201).json({ request: created, deduplicated: false });
   });
 
+  // Email & Token Helpers (Resend + Auth Verification / Password Reset)
+  const getBaseOrigin = (req: express.Request): string => {
+    const proto =
+      (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.protocol ||
+      'http';
+    const host =
+      (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.get('host') ||
+      'localhost:3000';
+    return `${proto}://${host}`;
+  };
+
+  const sendPlatformEmail = async ({
+    to,
+    subject,
+    html,
+  }: {
+    to: string;
+    subject: string;
+    html: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const apiKey = process.env.RESEND_API_KEY?.trim();
+    if (!apiKey) {
+      return { ok: false, error: 'RESEND_API_KEY is not configured.' };
+    }
+    const from = process.env.RESEND_FROM_EMAIL?.trim() || 'TheZeroes <onboarding@resend.dev>';
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from, to: [to], subject, html }),
+      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        console.warn('[Resend] Email send failed:', response.status, text);
+        return { ok: false, error: text || `Resend returned ${response.status}` };
+      }
+      return { ok: true };
+    } catch (err) {
+      console.warn('[Resend] Email error:', err);
+      return { ok: false, error: err instanceof Error ? err.message : 'Email request failed' };
+    }
+  };
+
+  const issueEmailToken = (
+    db: ReturnType<typeof loadDb>,
+    userId: string,
+    kind: 'verify_email' | 'reset_password',
+    ttlMs: number,
+  ): string => {
+    const token = crypto.randomBytes(24).toString('hex');
+    const existing = Array.isArray(db.authTokens) ? db.authTokens : [];
+    db.authTokens = existing.filter((t) => !(t.userId === userId && t.kind === kind));
+    db.authTokens.push({
+      id: `tok-${crypto.randomBytes(5).toString('hex')}`,
+      userId,
+      kind,
+      token,
+      expiresAt: new Date(Date.now() + ttlMs).toISOString(),
+      createdAt: new Date().toISOString(),
+    });
+    return token;
+  };
+
+  const buildVerifyEmailHtml = ({
+    recipientName,
+    roleLabel,
+    propertyName,
+    verifyUrl,
+  }: {
+    recipientName: string;
+    roleLabel: string;
+    propertyName?: string | null;
+    verifyUrl: string;
+  }): string => `
+    <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;color:#0f172a;">
+      <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#2563eb;margin:0 0 8px;">TheZeroes Platform</p>
+      <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;">Confirm your email address</h2>
+      <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#334155;">
+        Hi ${recipientName}, you have been invited as <strong>${roleLabel}</strong>${propertyName ? ` at <strong>${propertyName}</strong>` : ''}.
+        Click the button below to confirm your email and activate your sign-in access.
+      </p>
+      <a href="${verifyUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;border-radius:10px;">
+        Confirm Email Address
+      </a>
+      <p style="margin:18px 0 0;font-size:12px;color:#64748b;word-break:break-all;">
+        Or copy this link: ${verifyUrl}
+      </p>
+    </div>
+  `;
+
+  const buildResetPasswordHtml = ({
+    recipientName,
+    resetUrl,
+  }: {
+    recipientName: string;
+    resetUrl: string;
+  }): string => `
+    <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;color:#0f172a;">
+      <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#2563eb;margin:0 0 8px;">TheZeroes Security</p>
+      <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;">Reset your password</h2>
+      <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#334155;">
+        Hi ${recipientName}, we received a request to reset your password. This link expires in 30 minutes.
+      </p>
+      <a href="${resetUrl}" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;border-radius:10px;">
+        Set New Password
+      </a>
+      <p style="margin:18px 0 0;font-size:12px;color:#64748b;word-break:break-all;">
+        If you didn't request this, you can safely ignore this email.<br/>${resetUrl}
+      </p>
+    </div>
+  `;
+
   // Authentication: Login & Current User (with 10-attempt lockout)
   const LOGIN_MAX_ATTEMPTS = 10;
   const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
@@ -1668,6 +1785,13 @@ ${compactItems}`;
 
     loginAttemptTracker.delete(attemptKey);
 
+    if (user.emailVerified === false) {
+      res.status(403).json({
+        error: 'Please confirm your email address via the verification link sent to your inbox before signing in.',
+      });
+      return;
+    }
+
     const restaurant = user.restaurantId
       ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
       : null;
@@ -1690,6 +1814,210 @@ ${compactItems}`;
       user: toPublicUser(user),
       restaurant,
     });
+  });
+
+  app.post('/api/auth/verify-email', async (req, res) => {
+    const { token } = req.body as { token?: string };
+    const cleanToken = String(token ?? '').trim();
+    if (!cleanToken) {
+      res.status(400).json({ error: 'Verification token is required.' });
+      return;
+    }
+    const db = loadDb();
+    const record = (db.authTokens ?? []).find(
+      (t) => t.token === cleanToken && t.kind === 'verify_email',
+    );
+    if (!record) {
+      res.status(400).json({ error: 'Invalid or already used verification link.' });
+      return;
+    }
+    if (Date.parse(record.expiresAt) < Date.now()) {
+      db.authTokens = (db.authTokens ?? []).filter((t) => t.id !== record.id);
+      saveDb(db);
+      res.status(400).json({ error: 'This verification link has expired. Ask your admin to resend it.' });
+      return;
+    }
+    const user = db.users.find((u) => u.id === record.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    user.emailVerified = true;
+    user.emailVerifiedAt = new Date().toISOString();
+    db.authTokens = (db.authTokens ?? []).filter(
+      (t) => !(t.userId === user.id && t.kind === 'verify_email'),
+    );
+    saveDb(db);
+
+    const publicUser = toPublicUser(user);
+    if (user.restaurantId) {
+      broadcastToRestaurant(user.restaurantId, {
+        type: 'staff:verified',
+        payload: { user: publicUser },
+      });
+      const owners = db.users.filter(
+        (u) =>
+          u.restaurantId === user.restaurantId &&
+          u.role === 'restaurant_owner' &&
+          u.id !== user.id &&
+          u.emailVerified !== false,
+      );
+      const rest = db.restaurants.find((r) => r.id === user.restaurantId);
+      for (const owner of owners) {
+        void sendPlatformEmail({
+          to: owner.email,
+          subject: `${user.name} confirmed their ${rest?.name ?? 'TheZeroes'} account`,
+          html: `<p style="font-family:Inter,sans-serif;font-size:14px;color:#0f172a;"><strong>${user.name}</strong> (${user.email}) has verified their email address and can now sign in.</p>`,
+        });
+      }
+    } else if (user.role === 'super_admin') {
+      const primarySuper = db.users.find((u) => u.role === 'super_admin' && !u.isCoSuperAdmin && u.id !== user.id);
+      if (primarySuper) {
+        void sendPlatformEmail({
+          to: primarySuper.email,
+          subject: `${user.name} confirmed their Co-Super Admin account`,
+          html: `<p style="font-family:Inter,sans-serif;font-size:14px;color:#0f172a;"><strong>${user.name}</strong> (${user.email}) confirmed their email address and can now access Super Admin.</p>`,
+        });
+      }
+    }
+
+    res.json({ ok: true, user: publicUser });
+  });
+
+  app.post('/api/auth/forgot-password', async (req, res) => {
+    const { email } = req.body as { email?: string };
+    const cleanEmail = String(email ?? '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    const db = loadDb();
+    const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (user && user.active) {
+      const token = issueEmailToken(db, user.id, 'reset_password', 30 * 60 * 1000);
+      saveDb(db);
+      const resetUrl = `${getBaseOrigin(req)}/?resetPassword=${encodeURIComponent(token)}`;
+      await sendPlatformEmail({
+        to: user.email,
+        subject: 'Reset your TheZeroes password',
+        html: buildResetPasswordHtml({ recipientName: user.name, resetUrl }),
+      });
+    }
+    res.json({
+      ok: true,
+      message: 'If an account matches that email, a password reset link has been sent.',
+    });
+  });
+
+  app.post('/api/auth/reset-password', (req, res) => {
+    const { token, newPassword } = req.body as { token?: string; newPassword?: string };
+    const cleanToken = String(token ?? '').trim();
+    const rawPassword = String(newPassword ?? '');
+    if (!cleanToken || rawPassword.length < 6) {
+      res.status(400).json({ error: 'Valid reset token and a 6+ character password are required.' });
+      return;
+    }
+    const db = loadDb();
+    const record = (db.authTokens ?? []).find(
+      (t) => t.token === cleanToken && t.kind === 'reset_password',
+    );
+    if (!record) {
+      res.status(400).json({ error: 'Invalid or already used password reset link.' });
+      return;
+    }
+    if (Date.parse(record.expiresAt) < Date.now()) {
+      db.authTokens = (db.authTokens ?? []).filter((t) => t.id !== record.id);
+      saveDb(db);
+      res.status(400).json({ error: 'This password reset link has expired. Request a new one.' });
+      return;
+    }
+    const user = db.users.find((u) => u.id === record.userId);
+    if (!user) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    user.passwordHash = hashPassword(rawPassword);
+    user.emailVerified = true;
+    user.emailVerifiedAt = user.emailVerifiedAt ?? new Date().toISOString();
+    db.authTokens = (db.authTokens ?? []).filter(
+      (t) => !(t.userId === user.id && t.kind === 'reset_password'),
+    );
+    saveDb(db);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/auth/google', async (req, res) => {
+    const { credential } = req.body as { credential?: string };
+    const idToken = String(credential ?? '').trim();
+    if (!idToken) {
+      res.status(400).json({ error: 'Google credential token is required.' });
+      return;
+    }
+    try {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      );
+      if (!verifyRes.ok) {
+        res.status(401).json({ error: 'Google token verification failed.' });
+        return;
+      }
+      const payload = (await verifyRes.json()) as {
+        email?: string;
+        email_verified?: string | boolean;
+        aud?: string;
+      };
+      const expectedClientId = (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+      if (expectedClientId && payload.aud !== expectedClientId) {
+        res.status(401).json({ error: 'Google token audience mismatch.' });
+        return;
+      }
+      const cleanEmail = String(payload.email ?? '').trim().toLowerCase();
+      const verified = payload.email_verified === 'true' || payload.email_verified === true;
+      if (!cleanEmail || !verified) {
+        res.status(401).json({ error: 'Google account email is not verified.' });
+        return;
+      }
+      const db = loadDb();
+      const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+      if (!user) {
+        res.status(404).json({
+          error: 'No staff or admin account is registered with this Google email. Ask your Owner or Super Admin to invite you first.',
+        });
+        return;
+      }
+      if (!user.active) {
+        res.status(403).json({ error: 'This account is currently deactivated.' });
+        return;
+      }
+      if (user.emailVerified === false) {
+        user.emailVerified = true;
+        user.emailVerifiedAt = new Date().toISOString();
+        saveDb(db);
+        if (user.restaurantId) {
+          broadcastToRestaurant(user.restaurantId, {
+            type: 'staff:verified',
+            payload: { user: toPublicUser(user) },
+          });
+        }
+      }
+      const restaurant = user.restaurantId
+        ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
+        : null;
+      if (restaurant && !isRestaurantAccessible(restaurant)) {
+        res.status(403).json({
+          error: 'This restaurant subscription is paused or expired. Contact TheZeroes support.',
+        });
+        return;
+      }
+      const token = signToken({
+        userId: user.id,
+        restaurantId: user.restaurantId,
+        role: user.role,
+      });
+      res.json({ token, user: toPublicUser(user), restaurant });
+    } catch {
+      res.status(502).json({ error: 'Could not verify Google sign-in right now.' });
+    }
   });
 
   app.get('/api/auth/me', requireAuth(), (req: AuthedRequest, res) => {
@@ -3146,7 +3474,7 @@ ${compactItems}`;
   app.post(
     '/api/tenant/staff',
     requireAuth(['restaurant_owner']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
       const { name, email, password, role, serviceScope } = req.body as {
@@ -3194,12 +3522,107 @@ ${compactItems}`;
         role,
         serviceScope: assignedScope,
         active: true,
+        emailVerified: false,
         passwordHash: hashPassword(password),
         createdAt: new Date().toISOString(),
       };
       db.users.push(staffUser);
+      const verifyToken = issueEmailToken(db, staffUser.id, 'verify_email', 72 * 60 * 60 * 1000);
       saveDb(db);
-      res.status(201).json({ user: toPublicUser(staffUser) });
+
+      const roleLabel =
+        role === 'restaurant_owner' ? 'Co-Owner' : role === 'kitchen' ? 'Kitchen / KDS' : 'Waiter / Runner';
+      const verifyUrl = `${getBaseOrigin(req)}/?verifyEmail=${encodeURIComponent(verifyToken)}`;
+      const emailResult = await sendPlatformEmail({
+        to: staffUser.email,
+        subject: `Confirm your ${restaurant.name} ${roleLabel} account`,
+        html: buildVerifyEmailHtml({
+          recipientName: staffUser.name,
+          roleLabel,
+          propertyName: restaurant.name,
+          verifyUrl,
+        }),
+      });
+
+      res.status(201).json({
+        user: toPublicUser(staffUser),
+        emailSent: emailResult.ok,
+        emailError: emailResult.error,
+      });
+    },
+  );
+
+  app.post(
+    '/api/tenant/staff/:id/resend-verify',
+    requireAuth(['restaurant_owner']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const targetUser = db.users.find(
+        (u) => u.id === req.params.id && u.restaurantId === restaurantId,
+      );
+      if (!targetUser) {
+        res.status(404).json({ error: 'Staff member not found.' });
+        return;
+      }
+      if (targetUser.emailVerified !== false) {
+        res.status(400).json({ error: 'This account is already verified.' });
+        return;
+      }
+      const verifyToken = issueEmailToken(db, targetUser.id, 'verify_email', 72 * 60 * 60 * 1000);
+      saveDb(db);
+      const roleLabel =
+        targetUser.role === 'restaurant_owner'
+          ? 'Co-Owner'
+          : targetUser.role === 'kitchen'
+            ? 'Kitchen / KDS'
+            : 'Waiter / Runner';
+      const verifyUrl = `${getBaseOrigin(req)}/?verifyEmail=${encodeURIComponent(verifyToken)}`;
+      const emailResult = await sendPlatformEmail({
+        to: targetUser.email,
+        subject: `Confirm your ${restaurant?.name ?? 'TheZeroes'} ${roleLabel} account`,
+        html: buildVerifyEmailHtml({
+          recipientName: targetUser.name,
+          roleLabel,
+          propertyName: restaurant?.name,
+          verifyUrl,
+        }),
+      });
+      res.json({ ok: emailResult.ok, error: emailResult.error });
+    },
+  );
+
+  app.delete(
+    '/api/tenant/staff/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const targetUser = db.users.find(
+        (u) => u.id === req.params.id && u.restaurantId === restaurantId,
+      );
+      if (!targetUser) {
+        res.status(404).json({ error: 'Staff member not found.' });
+        return;
+      }
+      if (targetUser.id === req.authUser?.userId) {
+        res.status(400).json({ error: 'You cannot remove your own account.' });
+        return;
+      }
+      if (
+        targetUser.role === 'restaurant_owner' &&
+        db.users.filter((u) => u.restaurantId === restaurantId && u.role === 'restaurant_owner' && u.active).length <= 1
+      ) {
+        res.status(400).json({ error: 'Cannot remove the only active Owner account.' });
+        return;
+      }
+      db.users = db.users.filter((u) => u.id !== targetUser.id);
+      db.authTokens = (db.authTokens ?? []).filter((t) => t.userId !== targetUser.id);
+      saveDb(db);
+      res.json({ ok: true, removedId: targetUser.id });
     },
   );
 
@@ -3586,7 +4009,7 @@ ${compactItems}`;
   app.post(
     '/api/super/admins',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const db = loadDb();
       const requester = db.users.find((u) => u.id === req.authUser?.userId);
       if (requester?.isCoSuperAdmin) {
@@ -3619,11 +4042,86 @@ ${compactItems}`;
         isCoSuperAdmin: true,
         serviceScope: 'both' as const,
         active: true,
+        emailVerified: false,
         createdAt: new Date().toISOString(),
       };
       db.users.push(newCoAdmin);
+      const verifyToken = issueEmailToken(db, newCoAdmin.id, 'verify_email', 72 * 60 * 60 * 1000);
       saveDb(db);
-      res.status(201).json({ admin: toPublicUser(newCoAdmin) });
+
+      const verifyUrl = `${getBaseOrigin(req)}/?verifyEmail=${encodeURIComponent(verifyToken)}`;
+      const emailResult = await sendPlatformEmail({
+        to: newCoAdmin.email,
+        subject: 'Confirm your TheZeroes Co-Super Admin account',
+        html: buildVerifyEmailHtml({
+          recipientName: newCoAdmin.name,
+          roleLabel: 'Co-Super Admin',
+          verifyUrl,
+        }),
+      });
+
+      res.status(201).json({
+        admin: toPublicUser(newCoAdmin),
+        emailSent: emailResult.ok,
+        emailError: emailResult.error,
+      });
+    },
+  );
+
+  app.post(
+    '/api/super/admins/:id/resend-verify',
+    requireAuth(['super_admin']),
+    async (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (requester?.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only Primary Super Admin can manage Co-Super Admins.' });
+        return;
+      }
+      const target = db.users.find((u) => u.id === req.params.id && u.role === 'super_admin');
+      if (!target || !target.isCoSuperAdmin) {
+        res.status(404).json({ error: 'Co-Super Admin not found.' });
+        return;
+      }
+      if (target.emailVerified !== false) {
+        res.status(400).json({ error: 'This account is already verified.' });
+        return;
+      }
+      const verifyToken = issueEmailToken(db, target.id, 'verify_email', 72 * 60 * 60 * 1000);
+      saveDb(db);
+      const verifyUrl = `${getBaseOrigin(req)}/?verifyEmail=${encodeURIComponent(verifyToken)}`;
+      const emailResult = await sendPlatformEmail({
+        to: target.email,
+        subject: 'Confirm your TheZeroes Co-Super Admin account',
+        html: buildVerifyEmailHtml({
+          recipientName: target.name,
+          roleLabel: 'Co-Super Admin',
+          verifyUrl,
+        }),
+      });
+      res.json({ ok: emailResult.ok, error: emailResult.error });
+    },
+  );
+
+  app.delete(
+    '/api/super/admins/:id',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (requester?.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only Primary Super Admin can manage Co-Super Admins.' });
+        return;
+      }
+      const target = db.users.find((u) => u.id === req.params.id && u.role === 'super_admin');
+      if (!target || !target.isCoSuperAdmin) {
+        res.status(404).json({ error: 'Co-Super Admin not found.' });
+        return;
+      }
+      db.users = db.users.filter((u) => u.id !== target.id);
+      db.authTokens = (db.authTokens ?? []).filter((t) => t.userId !== target.id);
+      saveDb(db);
+      res.json({ ok: true, removedId: target.id });
     },
   );
 

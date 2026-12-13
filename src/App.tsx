@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { GuestMenuView } from './components/GuestMenuView';
 import { KitchenDashboard } from './components/KitchenDashboard';
@@ -22,6 +22,7 @@ import {
   setContainerTheme,
 } from './utils/theme';
 import { ThemeSwitch } from './components/ui/ThemeSwitch';
+import { PasswordInput } from './components/ui/PasswordInput';
 
 function resolveInitialPath(): string {
   return window.location.pathname || '/';
@@ -87,6 +88,62 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, []);
 
+  const [verifyNotice, setVerifyNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [resetToken, setResetToken] = useState<string | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [resetMessage, setResetMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const verifyTok = params.get('verifyEmail');
+    const resetTok = params.get('resetPassword');
+    if (verifyTok) {
+      window.history.replaceState({}, '', window.location.pathname || '/');
+      apiRequest<{ ok: boolean; user?: { name?: string; email?: string } }>('/api/auth/verify-email', {
+        method: 'POST',
+        body: { token: verifyTok },
+      })
+        .then((res) => {
+          setVerifyNotice({
+            ok: true,
+            text: `Email confirmed${res.user?.email ? ` for ${res.user.email}` : ''}. You can now sign in.`,
+          });
+        })
+        .catch((err) => {
+          setVerifyNotice({
+            ok: false,
+            text: err instanceof Error ? err.message : 'Email verification failed or expired.',
+          });
+        });
+    } else if (resetTok) {
+      window.history.replaceState({}, '', window.location.pathname || '/');
+      setResetToken(resetTok);
+    }
+  }, []);
+
+  const handleResetPasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetToken) return;
+    setResetSubmitting(true);
+    setResetMessage(null);
+    try {
+      await apiRequest('/api/auth/reset-password', {
+        method: 'POST',
+        body: { token: resetToken, newPassword: resetPasswordVal },
+      });
+      setResetMessage({ ok: true, text: 'Password updated. You can now sign in with your new password.' });
+      setResetPasswordVal('');
+    } catch (err) {
+      setResetMessage({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Failed to reset password.',
+      });
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') !== '1' || window.location.pathname !== '/') {
@@ -114,13 +171,8 @@ export default function App() {
     };
   }, [navigate]);
 
-  const performLogin = useCallback(
-    async (email: string, password: string, redirectPath?: string) => {
-      const authRes = await apiRequest<AuthSession>('/api/auth/login', {
-        method: 'POST',
-        body: { email, password },
-      });
-      setSession(authRes);
+  const redirectByRole = useCallback(
+    (authRes: AuthSession, redirectPath?: string) => {
       if (redirectPath) {
         navigate(redirectPath);
         return;
@@ -136,6 +188,18 @@ export default function App() {
       }
     },
     [navigate],
+  );
+
+  const performLogin = useCallback(
+    async (email: string, password: string, redirectPath?: string) => {
+      const authRes = await apiRequest<AuthSession>('/api/auth/login', {
+        method: 'POST',
+        body: { email, password },
+      });
+      setSession(authRes);
+      redirectByRole(authRes, redirectPath);
+    },
+    [redirectByRole],
   );
 
   const refreshSession = useCallback(
@@ -187,6 +251,10 @@ export default function App() {
       return (
         <LoginModal
           onLogin={(email, password) => performLogin(email, password)}
+          onGoogleSuccess={(authRes) => {
+            setSession(authRes);
+            redirectByRole(authRes);
+          }}
           onBack={() => navigate('/')}
         />
       );
@@ -287,16 +355,112 @@ export default function App() {
   };
 
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={pathname}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -8 }}
-        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      >
-        {renderPage()}
-      </motion.div>
-    </AnimatePresence>
+    <>
+      {verifyNotice && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
+              {verifyNotice.ok ? 'Email Confirmed' : 'Verification Notice'}
+            </h2>
+            <p className={`text-sm ${verifyNotice.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+              {verifyNotice.text}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setVerifyNotice(null)}
+                className="h-9 px-4 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVerifyNotice(null);
+                  navigate('/login');
+                }}
+                className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Go to Sign In
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {resetToken && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleResetPasswordSubmit}
+            className="max-w-md w-full rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4"
+          >
+            <h2 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
+              Set New Password
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              Choose a new 6+ character password for your TheZeroes account.
+            </p>
+            <PasswordInput
+              required
+              minLength={6}
+              value={resetPasswordVal}
+              onChange={(e) => setResetPasswordVal(e.target.value)}
+              placeholder="New password (6+ characters)"
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-slate-900 dark:text-zinc-100"
+            />
+            {resetMessage && (
+              <p className={`text-xs rounded-lg px-3 py-2 ${resetMessage.ok ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300'}`}>
+                {resetMessage.text}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetToken(null);
+                  setResetMessage(null);
+                }}
+                className="h-9 px-4 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Close
+              </button>
+              {resetMessage?.ok ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetToken(null);
+                    setResetMessage(null);
+                    navigate('/login');
+                  }}
+                  className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Go to Sign In
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={resetSubmitting}
+                  className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {resetSubmitting ? 'Updating...' : 'Update Password'}
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={pathname}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {renderPage()}
+        </motion.div>
+      </AnimatePresence>
+    </>
   );
 }

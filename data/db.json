@@ -2640,6 +2640,17 @@
       "active": true,
       "passwordHash": "5f1d605f0ce0917d5b1a701eec8a5336:98efeace1f999ed645cc5201cb7562d549bc498d2e82bc512c0b6176e1249dff62bfcd49f56ca464f46e898e54188f80a77d48df9565dbec07332c3dabac3726",
       "createdAt": "2026-12-11T05:24:12.721Z"
+    },
+    {
+      "id": "usr-a4661cc7a3",
+      "restaurantId": "rest-ceylon-roast",
+      "name": "staff01",
+      "email": "staff@hotel.lk",
+      "role": "kitchen",
+      "serviceScope": "tables",
+      "active": true,
+      "passwordHash": "c70bdaf085d067d5bea43dca4e18e10c:d59374161b94b53d1fdc7bc3ff1d825be3bc855562442102b11a89967f079ee1f47ad3e1a62102a74b891feec28dd0e4a4974c934cfbf610084eec87c7f9ff93",
+      "createdAt": "2026-12-13T16:40:05.415Z"
     }
   ],
   "errorLogs": [],
@@ -3040,7 +3051,7 @@
       "tableId": "tbl-cr-4",
       "guestDeviceId": "7685fdce-0ed7-47e3-9d74-561f3f117d7c",
       "createdAt": "2026-12-13T10:58:55.725Z",
-      "updatedAt": "2026-12-13T15:42:12.025Z"
+      "updatedAt": "2026-12-13T16:51:42.554Z"
     },
     {
       "id": "push-82867f0d0497",
@@ -3066,7 +3077,7 @@
       "role": "restaurant_owner",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:12.615Z",
-      "updatedAt": "2026-12-13T15:42:41.955Z"
+      "updatedAt": "2026-12-13T16:39:17.238Z"
     },
     {
       "id": "push-edfccc75f825",

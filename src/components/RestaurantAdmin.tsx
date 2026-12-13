@@ -484,6 +484,19 @@ export function RestaurantAdmin({
           ),
         };
       });
+    } else if (event.type === 'staff:verified') {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          staff: prev.staff.map((s) =>
+            s.id === event.payload.user.id ? event.payload.user : s,
+          ),
+        };
+      });
+      setStatusNotice({
+        message: `${event.payload.user.name} (${event.payload.user.email}) confirmed their email address.`,
+      });
     }
   }, []);
 
@@ -1003,7 +1016,7 @@ export function RestaurantAdmin({
   const handleAddStaff = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const res = await apiRequest<{ user: StaffUser }>('/api/tenant/staff', {
+      const res = await apiRequest<{ user: StaffUser; emailSent?: boolean; emailError?: string }>('/api/tenant/staff', {
         method: 'POST',
         token: session.token,
         body: {
@@ -1021,9 +1034,44 @@ export function RestaurantAdmin({
       setStaffEmail('');
       setStaffPassword('');
       setStaffScope('both');
-      setStatusNotice({ message: `Staff account created for ${res.user.email}.` });
+      setStatusNotice({
+        message: res.emailSent
+          ? `Invitation sent to ${res.user.email}. Account is pending email confirmation.`
+          : `Account created for ${res.user.email} (Pending confirmation${res.emailError ? `: ${res.emailError}` : ''}).`,
+      });
     } catch (err) {
       handleApiError(err, 'Could not add staff.');
+    }
+  };
+
+  const handleResendStaffVerify = async (member: StaffUser) => {
+    try {
+      const res = await apiRequest<{ ok: boolean; error?: string }>(
+        `/api/tenant/staff/${encodeURIComponent(member.id)}/resend-verify`,
+        { method: 'POST', token: session.token },
+      );
+      setStatusNotice({
+        message: res.ok
+          ? `Verification link resent to ${member.email}.`
+          : `Could not send email to ${member.email}: ${res.error ?? 'Check Resend configuration.'}`,
+      });
+    } catch (err) {
+      handleApiError(err, 'Could not resend verification email.');
+    }
+  };
+
+  const handleRemoveStaff = async (member: StaffUser) => {
+    try {
+      await apiRequest(`/api/tenant/staff/${encodeURIComponent(member.id)}`, {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev ? { ...prev, staff: prev.staff.filter((s) => s.id !== member.id) } : prev,
+      );
+      setStatusNotice({ message: `Removed ${member.name} (${member.email}).` });
+    } catch (err) {
+      handleApiError(err, 'Could not remove staff account.');
     }
   };
 
@@ -2597,8 +2645,17 @@ export function RestaurantAdmin({
                           className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0">
-                            <div className="font-semibold text-black truncate">
-                              {member.name}
+                            <div className="font-semibold text-black flex items-center gap-2 flex-wrap">
+                              <span className="truncate">{member.name}</span>
+                              {member.emailVerified === false ? (
+                                <span className="px-2 py-0.5 rounded-full bg-[#FF9500]/15 text-[#FF9500] text-[10px] font-bold shrink-0">
+                                  Pending Verification
+                                </span>
+                              ) : member.emailVerified === true ? (
+                                <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold shrink-0">
+                                  Confirmed
+                                </span>
+                              ) : null}
                             </div>
                             <div className="font-mono text-[#3C3C43]/70 truncate">
                               {member.email} ·{' '}
@@ -2608,36 +2665,56 @@ export function RestaurantAdmin({
                             </div>
                           </div>
 
-                          {member.role === 'restaurant_owner' ? (
-                            <span className="px-2.5 py-1 rounded-full bg-[#F2F2F7] text-[11px] font-semibold text-[#3C3C43] shrink-0 self-start sm:self-auto">
-                              All Active Channels
-                            </span>
-                          ) : (
-                            <CustomDropdown
-                              variant="pill"
-                              ariaLabel={`Channel assignment for ${member.name}`}
-                              disabled={!canSwitchMode}
-                              value={
-                                provisionedMode === 'tables'
-                                  ? 'tables'
-                                  : provisionedMode === 'rooms'
-                                    ? 'rooms'
-                                    : memberScope
-                              }
-                              onChange={(val) =>
-                                void handleUpdateStaffScope(
-                                  member.id,
-                                  val as StaffServiceScope,
-                                )
-                              }
-                              className="shrink-0"
-                              options={[
-                                { value: 'tables', label: 'Dining Tables Only' },
-                                { value: 'rooms', label: 'Hotel Rooms Only' },
-                                { value: 'both', label: 'Both Tables & Rooms' },
-                              ]}
-                            />
-                          )}
+                          <div className="flex items-center gap-2 flex-wrap shrink-0 self-start sm:self-auto">
+                            {member.emailVerified === false && (
+                              <button
+                                type="button"
+                                onClick={() => void handleResendStaffVerify(member)}
+                                className="h-7 px-2.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] hover:bg-[#007AFF]/20 text-[11px] font-semibold cursor-pointer ios-press"
+                              >
+                                Resend Link
+                              </button>
+                            )}
+                            {member.role === 'restaurant_owner' ? (
+                              <span className="px-2.5 py-1 rounded-full bg-[#F2F2F7] text-[11px] font-semibold text-[#3C3C43]">
+                                All Active Channels
+                              </span>
+                            ) : (
+                              <CustomDropdown
+                                variant="pill"
+                                ariaLabel={`Channel assignment for ${member.name}`}
+                                disabled={!canSwitchMode}
+                                value={
+                                  provisionedMode === 'tables'
+                                    ? 'tables'
+                                    : provisionedMode === 'rooms'
+                                      ? 'rooms'
+                                      : memberScope
+                                }
+                                onChange={(val) =>
+                                  void handleUpdateStaffScope(
+                                    member.id,
+                                    val as StaffServiceScope,
+                                  )
+                                }
+                                className="shrink-0"
+                                options={[
+                                  { value: 'tables', label: 'Dining Tables Only' },
+                                  { value: 'rooms', label: 'Hotel Rooms Only' },
+                                  { value: 'both', label: 'Both Tables & Rooms' },
+                                ]}
+                              />
+                            )}
+                            {member.id !== session.user.id && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveStaff(member)}
+                                className="h-7 px-2.5 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20 text-[11px] font-semibold cursor-pointer ios-press"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

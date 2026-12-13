@@ -295,7 +295,7 @@ export function SuperAdminConsole({
     setCoBusy(true);
     setErrorMsg(null);
     try {
-      const res = await apiRequest<{ admin: StaffUser }>('/api/super/admins', {
+      const res = await apiRequest<{ admin: StaffUser; emailSent?: boolean; emailError?: string }>('/api/super/admins', {
         method: 'POST',
         token: session.token,
         body: { name: coName, email: coEmail, password: coPassword },
@@ -303,12 +303,47 @@ export function SuperAdminConsole({
       setCoName('');
       setCoEmail('');
       setCoPassword('');
-      setBanner(`Co-Super Admin created for ${res.admin.email}.`);
+      setBanner(
+        res.emailSent
+          ? `Invitation sent to ${res.admin.email}. Pending email confirmation.`
+          : `Co-Super Admin created for ${res.admin.email} (Pending confirmation${res.emailError ? `: ${res.emailError}` : ''}).`,
+      );
       await loadOverview();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to add Co-Super Admin.');
     } finally {
       setCoBusy(false);
+    }
+  };
+
+  const handleResendCoAdminVerify = async (admin: StaffUser) => {
+    setErrorMsg(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; error?: string }>(
+        `/api/super/admins/${encodeURIComponent(admin.id)}/resend-verify`,
+        { method: 'POST', token: session.token },
+      );
+      setBanner(
+        res.ok
+          ? `Verification link resent to ${admin.email}.`
+          : `Could not send email to ${admin.email}: ${res.error ?? 'Check Resend configuration.'}`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not resend verification email.');
+    }
+  };
+
+  const handleRemoveCoAdmin = async (admin: StaffUser) => {
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/super/admins/${encodeURIComponent(admin.id)}`, {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setBanner(`Removed Co-Super Admin ${admin.name} (${admin.email}).`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not remove Co-Super Admin.');
     }
   };
 
@@ -857,7 +892,7 @@ export function SuperAdminConsole({
                 {(data?.coSuperAdmins ?? []).map((adm) => (
                   <div key={adm.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0">
-                      <div className="font-bold text-black flex items-center gap-2">
+                      <div className="font-bold text-black flex items-center gap-2 flex-wrap">
                         <span className="truncate">{adm.name}</span>
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -868,21 +903,48 @@ export function SuperAdminConsole({
                         >
                           {adm.isCoSuperAdmin ? 'Co-Super Admin' : 'Primary'}
                         </span>
+                        {adm.emailVerified === false ? (
+                          <span className="px-2 py-0.5 rounded-full bg-[#FF9500]/15 text-[#FF9500] text-[10px] font-bold">
+                            Pending Verification
+                          </span>
+                        ) : adm.emailVerified === true ? (
+                          <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                            Confirmed
+                          </span>
+                        ) : null}
                       </div>
                       <div className="font-mono text-[#3C3C43]/70 truncate">{adm.email}</div>
                     </div>
                     {adm.isCoSuperAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleCoAdminActive(adm)}
-                        className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press shrink-0 ${
-                          adm.active
-                            ? 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20'
-                            : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
-                        }`}
-                      >
-                        {adm.active ? 'Suspend' : 'Restore'}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {adm.emailVerified === false && (
+                          <button
+                            type="button"
+                            onClick={() => void handleResendCoAdminVerify(adm)}
+                            className="h-8 px-2.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] hover:bg-[#007AFF]/20 text-xs font-semibold cursor-pointer ios-press"
+                          >
+                            Resend
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleCoAdminActive(adm)}
+                          className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
+                            adm.active
+                              ? 'bg-[#FF9500]/15 text-[#FF9500] hover:bg-[#FF9500]/25'
+                              : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
+                          }`}
+                        >
+                          {adm.active ? 'Suspend' : 'Restore'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveCoAdmin(adm)}
+                          className="h-8 px-2.5 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20 text-xs font-semibold cursor-pointer ios-press"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}

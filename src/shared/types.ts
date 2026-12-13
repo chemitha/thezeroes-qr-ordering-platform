@@ -156,6 +156,8 @@ export interface StaffUser {
   isCoSuperAdmin?: boolean;
   serviceScope?: StaffServiceScope;
   theme?: ThemePreference;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string;
   active: boolean;
   createdAt: string;
 }
@@ -287,7 +289,8 @@ export type WsEvent =
   | { type: 'feedback:created'; payload: { feedback: GuestFeedback } }
   | { type: 'feedback:updated'; payload: { feedback: GuestFeedback } }
   | { type: 'feedback:deleted'; payload: { feedbackId: string; restaurantId: string } }
-  | { type: 'game:score'; payload: { entry: GameScoreEntry } };
+  | { type: 'game:score'; payload: { entry: GameScoreEntry } }
+  | { type: 'staff:verified'; payload: { user: StaffUser } };
 
 export type PushRole = 'guest' | 'waiter' | 'kitchen' | 'restaurant_owner';
 

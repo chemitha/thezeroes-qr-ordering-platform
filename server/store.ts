@@ -31,6 +31,15 @@ export interface StoredStaffUser extends StaffUser {
   passwordHash: string;
 }
 
+export interface AuthEmailToken {
+  id: string;
+  userId: string;
+  kind: 'verify_email' | 'reset_password';
+  token: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
 export interface DatabaseState {
   restaurants: Restaurant[];
   categories: Category[];
@@ -43,6 +52,7 @@ export interface DatabaseState {
   feedbacks: GuestFeedback[];
   gameScores?: GameScoreEntry[];
   users: StoredStaffUser[];
+  authTokens?: AuthEmailToken[];
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
