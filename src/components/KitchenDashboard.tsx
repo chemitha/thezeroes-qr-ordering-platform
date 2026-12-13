@@ -6,6 +6,7 @@ import {
   ChefHat,
   Maximize2,
   Minimize2,
+  Pencil,
   Volume2,
   VolumeX,
   X,
@@ -41,6 +42,17 @@ interface WorkspaceResponse {
   currentUser?: StaffUser | null;
   orders: Order[];
 }
+
+const KDS_COLOR_PRESETS = [
+  { id: 'blue', label: 'Blue', hex: '#0A84FF' },
+  { id: 'purple', label: 'Purple', hex: '#9333EA' },
+  { id: 'teal', label: 'Teal', hex: '#0D9488' },
+  { id: 'orange', label: 'Orange', hex: '#EA580C' },
+  { id: 'pink', label: 'Magenta', hex: '#DB2777' },
+  { id: 'indigo', label: 'Indigo', hex: '#4F46E5' },
+] as const;
+
+type KdsColorPreset = (typeof KDS_COLOR_PRESETS)[number];
 
 interface KitchenDashboardProps {
   session: AuthSession;
@@ -78,6 +90,36 @@ export function KitchenDashboard({
   const [incomingPulse, setIncomingPulse] = useState(0);
   const [incomingRipple, setIncomingRipple] = useState(false);
   const [newOrderId, setNewOrderId] = useState<string | null>(null);
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const [channelColors, setChannelColors] = useState<{ table: string; room: string }>(() => {
+    try {
+      const raw = window.localStorage.getItem(`tz_kds_colors:${session.user.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { table?: string; room?: string };
+        if (parsed.table && parsed.room) return { table: parsed.table, room: parsed.room };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { table: 'blue', room: 'purple' };
+  });
+
+  const tableColorPreset: KdsColorPreset =
+    KDS_COLOR_PRESETS.find((c) => c.id === channelColors.table) ?? KDS_COLOR_PRESETS[0];
+  const roomColorPreset: KdsColorPreset =
+    KDS_COLOR_PRESETS.find((c) => c.id === channelColors.room) ?? KDS_COLOR_PRESETS[1];
+
+  const updateChannelColor = (target: 'table' | 'room', colorId: string) => {
+    setChannelColors((prev) => {
+      const next = { ...prev, [target]: colorId };
+      try {
+        window.localStorage.setItem(`tz_kds_colors:${session.user.id}`, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 10_000);
@@ -371,10 +413,14 @@ export function KitchenDashboard({
               setSoundEnabled(next);
               if (next) playKitchenChime();
             }}
-            className={`h-10 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              soundEnabled
-                ? 'bg-slate-800 border-slate-700 text-white'
-                : 'bg-slate-950 border-slate-800 text-slate-400'
+            className={`h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ios-press transition-colors ${
+              isLight
+                ? soundEnabled
+                  ? 'bg-[#F2F2F7] border-black/10 text-slate-900 hover:bg-[#E5E5EA]'
+                  : 'bg-white border-black/12 text-slate-500 hover:bg-[#F2F2F7]'
+                : soundEnabled
+                  ? 'bg-white/10 border-white/15 text-white hover:bg-white/15'
+                  : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
             }`}
           >
             {soundEnabled ? (
@@ -391,7 +437,11 @@ export function KitchenDashboard({
             type="button"
             onClick={toggleFullscreen}
             aria-label="Toggle tablet fullscreen"
-            className="h-10 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className={`h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ios-press transition-colors ${
+              isLight
+                ? 'bg-[#F2F2F7] hover:bg-[#E5E5EA] border-black/10 text-slate-900'
+                : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
+            }`}
           >
             {isFullscreen ? (
               <Minimize2 className="w-4 h-4" />
@@ -406,7 +456,11 @@ export function KitchenDashboard({
           <button
             type="button"
             onClick={() => onNavigate('/waiter')}
-            className="h-10 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 cursor-pointer whitespace-nowrap"
+            className={`h-9 px-3.5 rounded-full text-xs font-semibold cursor-pointer whitespace-nowrap ios-press transition-colors ${
+              isLight
+                ? '!bg-black hover:!bg-black/85 !text-white'
+                : '!bg-white hover:!bg-[#E5E5EA] !text-black'
+            }`}
           >
             Waiter View
           </button>
@@ -414,7 +468,11 @@ export function KitchenDashboard({
           <button
             type="button"
             onClick={onLogout}
-            className="h-10 px-3 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-medium text-slate-300 cursor-pointer whitespace-nowrap"
+            className={`h-9 px-3 rounded-full border text-xs font-semibold cursor-pointer whitespace-nowrap ios-press transition-colors ${
+              isLight
+                ? '!border-black/15 !bg-white hover:!bg-[#F2F2F7] !text-slate-900'
+                : '!border-white/15 !bg-white/8 hover:!bg-white/15 !text-white'
+            }`}
           >
             Sign Out
           </button>
@@ -465,9 +523,103 @@ export function KitchenDashboard({
                 </button>
               ))}
             </div>
-            <span className={`text-xs font-medium ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
-              Blue = Dining Table · Purple = Hotel Room Tray
-            </span>
+            <div className="relative flex items-center gap-2 flex-wrap">
+              <span className={`text-xs font-medium inline-flex items-center gap-1.5 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                <span
+                  className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+                  style={{ backgroundColor: tableColorPreset.hex }}
+                />
+                {tableColorPreset.label} = Dining Table
+                <span className="mx-0.5 opacity-50">·</span>
+                <span
+                  className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+                  style={{ backgroundColor: roomColorPreset.hex }}
+                />
+                {roomColorPreset.label} = Hotel Room Tray
+              </span>
+              <button
+                type="button"
+                onClick={() => setColorPickerOpen((v) => !v)}
+                aria-label="Customize table and room colors"
+                className={`h-7 px-2.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ios-press ${
+                  isLight
+                    ? 'bg-[#F2F2F7] hover:bg-[#E5E5EA] border-black/10 text-slate-900'
+                    : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
+                }`}
+              >
+                <Pencil className="w-3 h-3" />
+                Edit Colors
+              </button>
+
+              {colorPickerOpen && (
+                <div
+                  className={`absolute right-0 top-9 z-30 w-72 rounded-2xl border p-3.5 shadow-xl space-y-3 ${
+                    isLight
+                      ? '!bg-white border-black/10 text-slate-950'
+                      : '!bg-[#1C1C1E] border-white/15 text-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold">Channel Colors (Colorblind Friendly)</span>
+                    <button
+                      type="button"
+                      onClick={() => setColorPickerOpen(false)}
+                      className="text-xs opacity-60 hover:opacity-100 cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold opacity-75">Dining Tables</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {KDS_COLOR_PRESETS.map((c) => (
+                        <button
+                          key={`t-${c.id}`}
+                          type="button"
+                          onClick={() => updateChannelColor('table', c.id)}
+                          className={`h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border cursor-pointer ${
+                            channelColors.table === c.id
+                              ? isLight
+                                ? 'border-black bg-black/5'
+                                : 'border-white bg-white/15'
+                              : isLight
+                                ? 'border-black/10'
+                                : 'border-white/10'
+                          }`}
+                        >
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: c.hex }} />
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold opacity-75">Hotel Room Trays</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {KDS_COLOR_PRESETS.map((c) => (
+                        <button
+                          key={`r-${c.id}`}
+                          type="button"
+                          onClick={() => updateChannelColor('room', c.id)}
+                          className={`h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 border cursor-pointer ${
+                            channelColors.room === c.id
+                              ? isLight
+                                ? 'border-black bg-black/5'
+                                : 'border-white bg-white/15'
+                              : isLight
+                                ? 'border-black/10'
+                                : 'border-white/10'
+                          }`}
+                        >
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: c.hex }} />
+                          {c.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </>
         ) : effectiveScope === 'none' ? (
           <div className={`text-xs font-semibold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
@@ -644,9 +796,17 @@ export function KitchenDashboard({
                             qtyBadge: 'bg-[#30D158] text-black',
                           };
 
+                  const customAccentHex =
+                    col.key === 'received'
+                      ? isRoom
+                        ? roomColorPreset.hex
+                        : tableColorPreset.hex
+                      : undefined;
+
                   return (
                     <article
                       key={order.id}
+                      style={customAccentHex ? { borderColor: customAccentHex } : undefined}
                       className={`border-2 ${stageTheme.border} rounded-[18px] overflow-hidden flex flex-col justify-between transition-all duration-300 ${
                         isLight
                           ? 'bg-white shadow-[0_6px_20px_rgba(0,0,0,0.08)]'
@@ -659,6 +819,7 @@ export function KitchenDashboard({
                     >
                       {/* High-Contrast Ticket Header */}
                       <div
+                        style={customAccentHex ? { backgroundColor: customAccentHex } : undefined}
                         className={`px-4 py-3 flex items-center justify-between gap-3 ${stageTheme.headerBg}`}
                       >
                         <div className="min-w-0">
@@ -714,6 +875,7 @@ export function KitchenDashboard({
                             <li key={item.id} className={isLight ? 'text-slate-950' : 'text-white'}>
                               <div className="flex items-start gap-2.5">
                                 <span
+                                  style={customAccentHex ? { backgroundColor: customAccentHex } : undefined}
                                   className={`inline-flex items-center justify-center min-w-[34px] h-7 px-2 rounded-lg text-[15px] font-black tabular-nums shrink-0 mt-0.5 ${stageTheme.qtyBadge}`}
                                 >
                                   {item.quantity}×
@@ -839,8 +1001,8 @@ export function KitchenDashboard({
                               onClick={() => updateOrderStatus(order.id, 'served')}
                               className={`w-full h-12 px-4 rounded-full text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press ${
                                 isLight
-                                  ? 'bg-slate-950 hover:bg-slate-800 text-white'
-                                  : 'bg-white hover:bg-[#E5E5EA] text-black'
+                                  ? '!bg-black hover:!bg-black/85 !text-white'
+                                  : '!bg-white hover:!bg-[#E5E5EA] !text-black'
                               }`}
                             >
                               {isRoom ? 'Mark Delivered to Room' : 'Mark Served'}

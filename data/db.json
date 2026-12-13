@@ -613,7 +613,7 @@
       "tableId": "rm-cr-201",
       "tableNumber": "R201",
       "locationType": "room",
-      "status": "received",
+      "status": "ready",
       "items": [
         {
           "id": "oi-17516f0c",
@@ -631,7 +631,7 @@
       "subtotal": 680,
       "idempotencyKey": "50449853-f7e1-4527-a001-88038d971914",
       "createdAt": "2026-12-13T06:32:30.206Z",
-      "updatedAt": "2026-12-13T06:32:30.206Z"
+      "updatedAt": "2026-12-13T12:48:39.879Z"
     },
     {
       "id": "ord-1c1fba978c75",
@@ -3054,7 +3054,7 @@
       "tableId": "tbl-cr-4",
       "guestDeviceId": "7685fdce-0ed7-47e3-9d74-561f3f117d7c",
       "createdAt": "2026-12-13T10:58:55.725Z",
-      "updatedAt": "2026-12-13T12:36:25.189Z"
+      "updatedAt": "2026-12-13T13:08:57.838Z"
     },
     {
       "id": "push-82867f0d0497",
@@ -3067,7 +3067,7 @@
       "role": "kitchen",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:01.533Z",
-      "updatedAt": "2026-12-13T12:37:31.357Z"
+      "updatedAt": "2026-12-13T12:57:02.686Z"
     },
     {
       "id": "push-6dc7df0b5fc8",
@@ -3080,7 +3080,7 @@
       "role": "restaurant_owner",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:12.615Z",
-      "updatedAt": "2026-12-13T12:24:49.981Z"
+      "updatedAt": "2026-12-13T12:56:59.781Z"
     },
     {
       "id": "push-edfccc75f825",

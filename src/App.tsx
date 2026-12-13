@@ -14,7 +14,13 @@ import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { WaiterScreen } from './components/WaiterScreen';
 import type { AuthSession, ThemePreference } from './shared/types';
 import { apiRequest } from './utils/api';
-import { applyThemeClass, getCookieTheme, setCookieTheme } from './utils/theme';
+import {
+  applyThemeClass,
+  getContainerTheme,
+  getSurfaceScopeKey,
+  getThemeSurface,
+  setContainerTheme,
+} from './utils/theme';
 import { ThemeSwitch } from './components/ui/ThemeSwitch';
 
 function resolveInitialPath(): string {
@@ -24,25 +30,37 @@ function resolveInitialPath(): string {
 export default function App() {
   const [pathname, setPathname] = useState<string>(resolveInitialPath);
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [theme, setTheme] = useState<ThemePreference>(() => getCookieTheme() ?? 'light');
+  const surface = getThemeSurface(pathname);
+  const scopeKey = getSurfaceScopeKey(surface, pathname, session?.user.id);
+  const [theme, setTheme] = useState<ThemePreference>(() =>
+    getContainerTheme(
+      getThemeSurface(resolveInitialPath()),
+      getSurfaceScopeKey(getThemeSurface(resolveInitialPath()), resolveInitialPath(), null),
+      undefined,
+    ),
+  );
 
   useEffect(() => {
-    applyThemeClass(theme);
-  }, [theme]);
-
-  useEffect(() => {
-    if (session?.user.theme === 'dark' || session?.user.theme === 'light') {
-      setTheme(session.user.theme);
-      setCookieTheme(session.user.theme);
-    }
-  }, [session?.user.id, session?.user.theme]);
+    const resolved = getContainerTheme(surface, scopeKey, session?.user.theme);
+    setTheme(resolved);
+    applyThemeClass(resolved);
+  }, [surface, scopeKey, session?.user.theme]);
 
   const handleToggleTheme = useCallback(
     (next: ThemePreference) => {
       setTheme(next);
       applyThemeClass(next);
-      setCookieTheme(next);
-      if (session?.token) {
+      setContainerTheme(surface, scopeKey, next);
+      if (
+        session?.token &&
+        (surface === 'kitchen' ||
+          surface === 'waiter' ||
+          surface === 'admin' ||
+          surface === 'superadmin')
+      ) {
+        setSession((prev) =>
+          prev ? { ...prev, user: { ...prev.user, theme: next } } : prev,
+        );
         void apiRequest('/api/auth/theme', {
           method: 'PATCH',
           token: session.token,
@@ -50,7 +68,7 @@ export default function App() {
         }).catch(() => {});
       }
     },
-    [session?.token],
+    [session?.token, surface, scopeKey],
   );
 
   useEffect(() => {
@@ -160,6 +178,7 @@ export default function App() {
           onExit={() => navigate('/')}
           theme={theme}
           onToggleTheme={handleToggleTheme}
+          onSyncTheme={setTheme}
         />
       );
     }

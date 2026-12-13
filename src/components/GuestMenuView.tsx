@@ -64,6 +64,7 @@ import { IosSwitch } from './ui/IosSwitch';
 import { MobileBottomBar } from './ui/MobileBottomBar';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { applyThemeClass, syncGuestSessionTheme } from '../utils/theme';
 
 function ServiceBellIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -133,6 +134,7 @@ interface GuestMenuViewProps {
   onExit: () => void;
   theme: ThemePreference;
   onToggleTheme: (next: ThemePreference) => void;
+  onSyncTheme?: (next: ThemePreference) => void;
 }
 
 function generateIdempotencyKey(): string {
@@ -166,10 +168,23 @@ export function GuestMenuView({
   onExit,
   theme,
   onToggleTheme,
+  onSyncTheme,
 }: GuestMenuViewProps) {
   const [guestDeviceId] = useState<string>(getOrCreateGuestDeviceId);
   const [lang, setLang] = useState<Language>('en');
   const [data, setData] = useState<PublicMenuResponse | null>(null);
+
+  useEffect(() => {
+    if (!data) return;
+    const resetTo = syncGuestSessionTheme(
+      `${slug}:${tableCode}`,
+      data.tableSession.sessionId ?? null,
+    );
+    if (resetTo) {
+      applyThemeClass(resetTo);
+      onSyncTheme?.(resetTo);
+    }
+  }, [data?.tableSession.sessionId, slug, tableCode, onSyncTheme, data]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
