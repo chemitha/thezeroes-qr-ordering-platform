@@ -178,6 +178,7 @@ export function AdminSalesAnalytics({
     end: todayKey,
   });
   const [dateSheetOpen, setDateSheetOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
   const resolvedMode = normalizeServiceMode(activeServiceMode);
 
   const scopedOrders = useMemo(
@@ -711,12 +712,13 @@ export function AdminSalesAnalytics({
 
           <div className="bg-[#F2F2F7]/70 rounded-2xl border border-black/6 divide-y divide-black/6 overflow-hidden">
             {TIMEFRAME_OPTIONS.map((opt) => {
-              const active = timeframe === opt.id;
+              const active = !customOpen && timeframe === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => {
+                    setCustomOpen(false);
                     setTimeframe(opt.id);
                     setDateSheetOpen(false);
                   }}
@@ -730,58 +732,77 @@ export function AdminSalesAnalytics({
                 </button>
               );
             })}
-          </div>
 
-          <div className="bg-[#F2F2F7]/70 rounded-2xl border border-black/6 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-black">Custom Range</span>
-              {timeframe === 'custom' && (
-                <span className="text-[11px] font-semibold text-[#007AFF]">Active</span>
+            <div>
+              <button
+                type="button"
+                onClick={() => setCustomOpen(true)}
+                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-white/70 transition-colors cursor-pointer"
+              >
+                <div>
+                  <div className="text-sm font-semibold text-black">Custom</div>
+                  <div className="text-[11px] text-[#3C3C43]/65">
+                    {timeframe === 'custom'
+                      ? `${formatShortDate(customRange.start)} – ${formatShortDate(customRange.end)}`
+                      : 'Pick start & end dates'}
+                  </div>
+                </div>
+                {(customOpen || timeframe === 'custom') && (
+                  <Check className="w-4 h-4 text-[#007AFF] shrink-0" />
+                )}
+              </button>
+
+              {(customOpen || timeframe === 'custom') && (
+                <div className="px-4 pb-4 pt-2 space-y-3 border-t border-black/6">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                        Start Date
+                      </label>
+                      <input
+                        type="date"
+                        max={draftCustom.end || todayKey}
+                        value={draftCustom.start}
+                        onChange={(e) => {
+                          setCustomOpen(true);
+                          setDraftCustom((prev) => ({ ...prev, start: e.target.value }));
+                        }}
+                        className="w-full h-10 px-3 rounded-xl bg-white border border-black/10 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                        End Date
+                      </label>
+                      <input
+                        type="date"
+                        min={draftCustom.start}
+                        max={todayKey}
+                        value={draftCustom.end}
+                        onChange={(e) => {
+                          setCustomOpen(true);
+                          setDraftCustom((prev) => ({ ...prev, end: e.target.value }));
+                        }}
+                        className="w-full h-10 px-3 rounded-xl bg-white border border-black/10 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!draftCustom.start || !draftCustom.end || draftCustom.start > draftCustom.end}
+                    onClick={() => {
+                      setCustomRange(draftCustom);
+                      setTimeframe('custom');
+                      setCustomOpen(false);
+                      setDateSheetOpen(false);
+                    }}
+                    className="w-full h-10 rounded-full bg-black hover:bg-black/85 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer ios-press"
+                  >
+                    Apply Custom Range
+                  </button>
+                </div>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
-                  Start Date
-                </label>
-                <input
-                  type="date"
-                  max={draftCustom.end || todayKey}
-                  value={draftCustom.start}
-                  onChange={(e) =>
-                    setDraftCustom((prev) => ({ ...prev, start: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 rounded-xl bg-white border border-black/10 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
-                  End Date
-                </label>
-                <input
-                  type="date"
-                  min={draftCustom.start}
-                  max={todayKey}
-                  value={draftCustom.end}
-                  onChange={(e) =>
-                    setDraftCustom((prev) => ({ ...prev, end: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 rounded-xl bg-white border border-black/10 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                />
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={!draftCustom.start || !draftCustom.end || draftCustom.start > draftCustom.end}
-              onClick={() => {
-                setCustomRange(draftCustom);
-                setTimeframe('custom');
-                setDateSheetOpen(false);
-              }}
-              className="w-full h-10 rounded-full bg-black hover:bg-black/85 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer ios-press"
-            >
-              Apply Custom Range
-            </button>
           </div>
         </div>
       </IosSheet>
