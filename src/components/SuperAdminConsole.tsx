@@ -21,8 +21,12 @@ import type {
   ErrorLogEntry,
   Restaurant,
   ServiceMode,
+  ThemePreference,
 } from '../shared/types';
 import { apiRequest } from '../utils/api';
+import { KpiCard } from './ui/KpiCard';
+import { SegmentedTabs } from './ui/SegmentedTabs';
+import { ThemeSwitch } from './ui/ThemeSwitch';
 
 interface SuperRestaurantRow extends Restaurant {
   stats: {
@@ -45,12 +49,16 @@ interface SuperAdminConsoleProps {
   session: AuthSession;
   onNavigate: (path: string) => void;
   onLogout: () => void;
+  theme?: ThemePreference;
+  onToggleTheme?: (next: ThemePreference) => void;
 }
 
 export function SuperAdminConsole({
   session,
   onNavigate,
   onLogout,
+  theme = 'light',
+  onToggleTheme,
 }: SuperAdminConsoleProps) {
   const [data, setData] = useState<SuperOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -222,131 +230,111 @@ export function SuperAdminConsole({
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
-      <header className="bg-[#0B0B0F]/95 backdrop-blur-xl text-white border-b-[0.5px] border-white/12 px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome">
-        <div className="flex items-center gap-3">
+      <header className="bg-white/85 backdrop-blur-md border-b border-black/8 px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={() => onNavigate('/')}
             aria-label="Back to portal"
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center text-white cursor-pointer ios-press"
+            className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-[#0A84FF]" />
-            <span className="text-[15px] font-bold tracking-[-0.01em]">
-              TheZeroes · Super Admin Platform
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
             </span>
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold tracking-[-0.01em] text-black truncate">
+                TheZeroes · Super Admin
+              </div>
+              <div className="text-[11px] text-[#3C3C43]/70 hidden sm:block">
+                Platform Tenants, Backups &amp; Diagnostics
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="hidden sm:inline text-xs text-slate-400">
+        <div className="flex items-center gap-2 shrink-0">
+          {onToggleTheme && (
+            <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
+          )}
+          <span className="hidden md:inline px-3 py-1.5 rounded-full bg-[#F2F2F7] text-xs font-semibold text-[#3C3C43]">
             {session.user.name}
           </span>
           <button
             type="button"
             onClick={onLogout}
-            className="h-9 px-3.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-200 cursor-pointer"
+            className="h-9 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer ios-press whitespace-nowrap"
           >
             Sign Out
           </button>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto w-full p-6 space-y-6">
+      <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-6">
         {banner && (
-          <div className="px-4 py-3 rounded-lg bg-blue-50 border border-blue-200 text-sm text-blue-900 flex items-center justify-between">
+          <div className="px-4 py-3 rounded-2xl bg-blue-50 border border-blue-200 text-sm text-blue-900 flex items-center justify-between gap-3">
             <span>{banner}</span>
             <button
               type="button"
               onClick={() => setBanner(null)}
               aria-label="Dismiss notice"
-              className="p-1 cursor-pointer"
+              className="p-1 cursor-pointer text-blue-800"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         )}
         {errorMsg && (
-          <div className="px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800">
+          <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-800">
             {errorMsg}
           </div>
         )}
 
         {/* Platform KPIs */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Registered Properties
-            </div>
-            <div className="font-mono text-2xl font-bold text-slate-950 mt-1 tabular-nums">
-              {data?.restaurants.length ?? 0}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Active Tenants
-            </div>
-            <div className="font-mono text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-              {activeCount}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Platform Orders
-            </div>
-            <div className="font-mono text-2xl font-bold text-blue-600 mt-1 tabular-nums">
-              {totalOrders}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Tracked Volume
-            </div>
-            <div className="font-mono text-2xl font-bold text-slate-950 mt-1 tabular-nums">
-              {formatLkr(totalGmv)}
-            </div>
-          </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <KpiCard
+            label="Registered Properties"
+            value={data?.restaurants.length ?? 0}
+            subtitle="Provisioned tenants"
+          />
+          <KpiCard
+            label="Active Tenants"
+            value={activeCount}
+            subtitle="Open & accessible"
+            tone="green"
+          />
+          <KpiCard
+            label="Platform Orders"
+            value={totalOrders}
+            subtitle="All-time tracked"
+            tone="blue"
+          />
+          <KpiCard
+            label="Tracked Volume"
+            value={formatLkr(totalGmv)}
+            subtitle="Cumulative GMV"
+          />
         </div>
 
         {/* Navigation Tabs + Primary Action */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start">
-            <button
-              type="button"
-              onClick={() => setTab('tenants')}
-              className={`h-9 px-4 rounded-md text-xs font-semibold cursor-pointer ${
-                tab === 'tenants' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Properties &amp; Trials
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('backups')}
-              className={`h-9 px-4 rounded-md text-xs font-semibold cursor-pointer ${
-                tab === 'backups' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Daily Backups ({data?.backups.length ?? 0})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('logs')}
-              className={`h-9 px-4 rounded-md text-xs font-semibold cursor-pointer ${
-                tab === 'logs' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Error Logs ({data?.errorLogs.length ?? 0})
-            </button>
-          </div>
+          <SegmentedTabs
+            activeTab={tab}
+            onSelect={setTab}
+            tabs={[
+              { id: 'tenants', label: 'Properties & Trials' },
+              { id: 'backups', label: `Daily Backups (${data?.backups.length ?? 0})` },
+              { id: 'logs', label: `Error Logs (${data?.errorLogs.length ?? 0})` },
+            ]}
+          />
 
           {tab === 'tenants' ? (
             <button
               type="button"
               onClick={() => setCreateOpen((v) => !v)}
-              className="h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start"
+              className="h-9 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start ios-press"
             >
               <Plus className="w-4 h-4" />
               Add Hotel / Restaurant
@@ -355,7 +343,7 @@ export function SuperAdminConsole({
             <button
               type="button"
               onClick={handleCreateBackup}
-              className="h-10 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start"
+              className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start ios-press"
             >
               <DatabaseBackup className="w-4 h-4" />
               Run Backup Now
@@ -367,24 +355,24 @@ export function SuperAdminConsole({
         {createOpen && tab === 'tenants' && (
           <form
             onSubmit={handleCreateTenant}
-            className="bg-white border border-slate-200 rounded-xl p-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
+            className="bg-white border border-black/8 rounded-[22px] p-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
           >
             <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-950 flex items-center gap-2">
-                <Store className="w-4 h-4 text-blue-600" />
+              <h2 className="text-sm font-bold text-black flex items-center gap-2">
+                <Store className="w-4 h-4 text-[#007AFF]" />
                 Provision Isolated Property Tenant
               </h2>
               <button
                 type="button"
                 aria-label="Close tenant form"
                 onClick={() => setCreateOpen(false)}
-                className="p-1 text-slate-500 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] text-[#3C3C43] hover:text-black flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Hotel / Restaurant Name
               </label>
               <input
@@ -393,11 +381,11 @@ export function SuperAdminConsole({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Galle Fort Espresso"
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 URL Slug
               </label>
               <input
@@ -405,11 +393,11 @@ export function SuperAdminConsole({
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 placeholder="galle-fort-espresso"
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm font-mono"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Free Trial Days
               </label>
               <input
@@ -418,11 +406,11 @@ export function SuperAdminConsole({
                 max={90}
                 value={trialDays}
                 onChange={(e) => setTrialDays(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm tabular-nums"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Owner Full Name
               </label>
               <input
@@ -431,11 +419,11 @@ export function SuperAdminConsole({
                 value={ownerName}
                 onChange={(e) => setOwnerName(e.target.value)}
                 placeholder="Nimali Jayawardena"
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Owner Login Email
               </label>
               <input
@@ -444,11 +432,11 @@ export function SuperAdminConsole({
                 value={ownerEmail}
                 onChange={(e) => setOwnerEmail(e.target.value)}
                 placeholder="owner@gallefort.lk"
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Initial Owner Password (hashed via scrypt)
               </label>
               <input
@@ -458,11 +446,11 @@ export function SuperAdminConsole({
                 value={ownerPassword}
                 onChange={(e) => setOwnerPassword(e.target.value)}
                 placeholder="Min 6 characters"
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
             </div>
             <div className="sm:col-span-2 lg:col-span-3">
-              <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <span className="block text-xs font-semibold text-[#3C3C43] mb-1.5">
                 Property Service Mode (Controls Owner Flexibility)
               </span>
               <div
@@ -495,14 +483,14 @@ export function SuperAdminConsole({
                       key={opt.id}
                       type="button"
                       onClick={() => setServiceMode(opt.id)}
-                      className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
+                      className={`text-left p-3.5 rounded-2xl border transition-colors cursor-pointer ios-press ${
                         selected
-                          ? 'bg-blue-50 border-blue-600 text-slate-950'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                          ? 'bg-[#007AFF]/8 border-[#007AFF] text-black'
+                          : 'bg-[#F2F2F7]/70 border-black/6 text-[#3C3C43] hover:bg-[#E5E5EA]/70'
                       }`}
                     >
-                      <div className="text-xs font-bold">{opt.title}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{opt.desc}</div>
+                      <div className="text-xs font-bold text-black">{opt.title}</div>
+                      <div className="text-[11px] text-[#3C3C43]/75 mt-0.5">{opt.desc}</div>
                     </button>
                   );
                 })}
@@ -514,11 +502,11 @@ export function SuperAdminConsole({
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="Street address (e.g. 14 Pedlar Street, Galle Fort)"
-                className="flex-1 h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                className="flex-1 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
               <button
                 type="submit"
-                className="h-10 px-5 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shrink-0"
+                className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer shrink-0 ios-press"
               >
                 Create Property
               </button>
@@ -528,13 +516,13 @@ export function SuperAdminConsole({
 
         {/* Tenants Table */}
         {tab === 'tenants' && (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="bg-white border border-black/8 rounded-[22px] overflow-hidden">
             {loading ? (
-              <div className="h-48 animate-pulse bg-slate-100" />
+              <div className="h-48 animate-pulse bg-[#F2F2F7]" />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                  <thead className="bg-[#F2F2F7]/70 text-xs text-[#3C3C43]/75 border-b border-black/6">
                     <tr>
                       <th className="py-3 px-4 font-semibold">Property</th>
                       <th className="py-3 px-4 font-semibold whitespace-nowrap">Provisioned Mode</th>
@@ -546,16 +534,16 @@ export function SuperAdminConsole({
                       <th className="py-3 px-4 font-semibold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-black/6">
                     {(data?.restaurants ?? []).map((r) => {
                       const daysLeft = getTrialDaysRemaining(r.trialEndsAt);
                       const provisionedMode = normalizeServiceMode(r.provisionedServiceMode);
                       const activeMode = normalizeServiceMode(r.activeServiceMode);
                       return (
-                        <tr key={r.id} className="hover:bg-slate-50">
+                        <tr key={r.id} className="hover:bg-[#F2F2F7]/50 transition-colors">
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-slate-950">{r.name}</div>
-                            <div className="font-mono text-xs text-slate-500">
+                            <div className="font-bold text-black">{r.name}</div>
+                            <div className="font-mono text-xs text-[#3C3C43]/70">
                               /{r.slug} · {r.contactEmail}
                             </div>
                           </td>
@@ -566,7 +554,7 @@ export function SuperAdminConsole({
                               onChange={(e) =>
                                 handleChangeServiceMode(r, e.target.value as ServiceMode)
                               }
-                              className="h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                              className="h-8 px-3 rounded-full border border-black/8 bg-[#F2F2F7] text-xs font-semibold text-black"
                             >
                               <option value="tables">Tables Only (Locked)</option>
                               <option value="rooms">Rooms Only (Locked)</option>
@@ -574,27 +562,27 @@ export function SuperAdminConsole({
                             </select>
                             {provisionedMode === 'tables_rooms' &&
                               activeMode !== 'tables_rooms' && (
-                                <div className="text-[11px] text-blue-700 mt-1">
+                                <div className="text-[11px] text-[#007AFF] mt-1 font-medium">
                                   Owner active: {formatServiceModeLabel(activeMode)}
                                 </div>
                               )}
                           </td>
-                          <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap">
+                          <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap text-[#3C3C43]">
                             {daysLeft} days left
                           </td>
-                          <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap">
+                          <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap text-[#3C3C43]">
                             {r.stats.totalOrders} ({r.stats.activeOrders} live)
                           </td>
-                          <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap">
+                          <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap text-[#3C3C43]">
                             {r.stats.activeTables}T · {r.stats.activeRooms ?? 0}R
                           </td>
-                          <td className="py-3.5 px-4 text-right font-mono text-xs font-bold tabular-nums whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-right font-mono text-xs font-bold tabular-nums whitespace-nowrap text-black">
                             {formatLkr(r.stats.revenueLkr)}
                           </td>
                           <td className="py-3.5 px-4 text-xs font-semibold">
                             <span
                               className={
-                                r.isActive ? 'text-emerald-700' : 'text-red-600'
+                                r.isActive ? 'text-[#15803D]' : 'text-[#FF3B30]'
                               }
                             >
                               {r.isActive ? 'Active' : 'Deactivated'}
@@ -604,17 +592,17 @@ export function SuperAdminConsole({
                             <button
                               type="button"
                               onClick={() => handleExtendTrial(r)}
-                              className="px-2.5 py-1.5 rounded-md border border-slate-200 hover:bg-slate-100 text-xs font-medium cursor-pointer"
+                              className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer ios-press"
                             >
                               +7d Trial
                             </button>
                             <button
                               type="button"
                               onClick={() => handleToggleActive(r)}
-                              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                              className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
                                 r.isActive
-                                  ? 'bg-red-50 text-red-700 hover:bg-red-100'
-                                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  ? 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20'
+                                  : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
                               }`}
                             >
                               {r.isActive ? 'Deactivate' : 'Activate'}
@@ -632,10 +620,10 @@ export function SuperAdminConsole({
 
         {/* Backups Table */}
         {tab === 'backups' && (
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="bg-white border border-black/8 rounded-[22px] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                <thead className="bg-[#F2F2F7]/70 text-xs text-[#3C3C43]/75 border-b border-black/6">
                   <tr>
                     <th className="py-3 px-4 font-semibold">Snapshot File</th>
                     <th className="py-3 px-4 font-semibold">Created</th>
@@ -645,29 +633,29 @@ export function SuperAdminConsole({
                     <th className="py-3 px-4 font-semibold text-right">Download</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-black/6">
                   {(data?.backups ?? []).map((b) => (
-                    <tr key={b.filename} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono text-xs font-semibold">
+                    <tr key={b.filename} className="hover:bg-[#F2F2F7]/50 transition-colors">
+                      <td className="py-3 px-4 font-mono text-xs font-semibold text-black">
                         {b.filename}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
+                      <td className="py-3 px-4 text-xs text-[#3C3C43]/75 tabular-nums">
                         {new Date(b.createdAt).toLocaleString()}
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs tabular-nums">
+                      <td className="py-3 px-4 font-mono text-xs tabular-nums text-[#3C3C43]">
                         {b.restaurantCount}
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs tabular-nums">
+                      <td className="py-3 px-4 font-mono text-xs tabular-nums text-[#3C3C43]">
                         {b.orderCount}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-[#3C3C43]">
                         {(b.sizeBytes / 1024).toFixed(1)} KB
                       </td>
                       <td className="py-3 px-4 text-right">
                         <button
                           type="button"
                           onClick={() => handleDownloadBackup(b.filename)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                          className="h-8 px-3 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/18 inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF] cursor-pointer ios-press"
                         >
                           <Download className="w-3.5 h-3.5" />
                           JSON
@@ -683,24 +671,24 @@ export function SuperAdminConsole({
 
         {/* Error Logs */}
         {tab === 'logs' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
+          <div className="bg-white border border-black/8 rounded-[22px] p-5">
             {(data?.errorLogs ?? []).length === 0 ? (
-              <p className="text-sm text-slate-500 py-8 text-center">
+              <p className="text-sm text-[#3C3C43]/70 py-8 text-center">
                 No server errors recorded. All API routes operating cleanly.
               </p>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-black/6">
                 {data?.errorLogs.map((log) => (
                   <div key={log.id} className="py-3 text-xs space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono font-bold text-red-700">
+                      <span className="font-mono font-bold text-[#FF3B30]">
                         {log.statusCode} · {log.method} {log.route}
                       </span>
-                      <span className="font-mono text-slate-500 tabular-nums">
+                      <span className="font-mono text-[#3C3C43]/65 tabular-nums">
                         {new Date(log.timestamp).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-slate-700">{log.message}</p>
+                    <p className="text-[#3C3C43]">{log.message}</p>
                   </div>
                 ))}
               </div>

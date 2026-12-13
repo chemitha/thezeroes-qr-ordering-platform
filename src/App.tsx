@@ -269,6 +269,8 @@ export default function App() {
           session={session}
           onNavigate={navigate}
           onLogout={handleLogout}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
       );
     }
