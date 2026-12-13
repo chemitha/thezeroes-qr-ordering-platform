@@ -51,10 +51,14 @@ import type {
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { usePushNotifications } from '../utils/pushNotifications';
+import { useTabBackNavigation } from '../hooks/useTabBackNavigation';
 import { DishVisual } from './DishVisual';
 import { IosSheet } from './IosSheet';
 import { MenuAiChat } from './MenuAiChat';
-import GradualBlur from './ui/GradualBlur';
+import { FloatingTopBar } from './ui/FloatingTopBar';
+import { IosSwitch } from './ui/IosSwitch';
+import { MobileBottomBar } from './ui/MobileBottomBar';
+import { SegmentedTabs } from './ui/SegmentedTabs';
 
 function ServiceBellIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -157,45 +161,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [categorySheetOpen, setCategorySheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'menu' | 'orders' | 'service'>('menu');
-  const tabHistoryPushedRef = useRef(false);
-
-  const selectTab = useCallback(
-    (nextTab: 'menu' | 'orders' | 'service') => {
-      if (nextTab === activeTab) return;
-      if (typeof window !== 'undefined') {
-        if (nextTab === 'menu') {
-          if (tabHistoryPushedRef.current) {
-            tabHistoryPushedRef.current = false;
-            window.history.back();
-            return;
-          }
-        } else if (!tabHistoryPushedRef.current) {
-          window.history.pushState({ ...(window.history.state ?? {}), __guestTab: nextTab }, '');
-          tabHistoryPushedRef.current = true;
-        } else {
-          window.history.replaceState({ ...(window.history.state ?? {}), __guestTab: nextTab }, '');
-        }
-      }
-      setActiveTab(nextTab);
-    },
-    [activeTab],
+  const { activeTab, selectTab, setActiveTab } = useTabBackNavigation<'menu' | 'orders' | 'service'>(
+    'menu',
+    '__guestTab',
   );
-
-  useEffect(() => {
-    const onPopState = () => {
-      const state = window.history.state as { __guestTab?: string; __iosSheet?: boolean } | null;
-      if (state?.__guestTab) {
-        return;
-      }
-      if (tabHistoryPushedRef.current) {
-        tabHistoryPushedRef.current = false;
-        setActiveTab('menu');
-      }
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
   const [toastChip, setToastChip] = useState<string | null>(null);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
@@ -820,22 +789,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-black/30 pointer-events-none" />
 
-          {/* GradualBlur Top Navbar Backdrop (auto-reveals on scroll) */}
-          <GradualBlur
-            position="top"
-            target="page"
-            height="5.5rem"
-            strength={1.5}
-            layers={8}
-            curve="ease-out"
-            tint="rgba(255, 255, 255, 0.72)"
-            autoHide
-            zIndex={25}
-          />
-
-          {/* Floating Dark Glass Controls Over Hero Photo (Pinned Navbar) */}
-          <div className="fixed top-0 left-0 right-0 z-30 safe-top pb-3 pointer-events-none">
-            <div className="max-w-3xl mx-auto px-4 pt-3 flex items-center justify-between gap-3 pointer-events-auto">
+          {/* Pinned Global FloatingTopBar with GradualBlur */}
+          <FloatingTopBar
+            left={
               <button
                 type="button"
                 onClick={onExit}
@@ -844,8 +800,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
-
-              <div className="flex items-center gap-2">
+            }
+            right={
+              <>
                 <motion.button
                   ref={desktopCartBtnRef}
                   type="button"
@@ -875,9 +832,7 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                   className="hidden sm:inline-flex relative h-9 px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold items-center gap-1.5 cursor-pointer transition-colors ios-press"
                 >
                   <ServiceBellIcon className="w-4 h-4" />
-                  <span>
-                    {isRoom ? 'Attendant' : 'Waiter / Bill'}
-                  </span>
+                  <span>{isRoom ? 'Attendant' : 'Waiter / Bill'}</span>
                   {(waiterRequested || billRequested) && (
                     <span className="w-2 h-2 rounded-full bg-[#34C759]" />
                   )}
@@ -907,9 +862,9 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                     සිං
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
+              </>
+            }
+          />
         </div>
 
         {/* Overlapping Circular Restaurant Logo + Centered Uber Eats Header */}
@@ -1174,31 +1129,18 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
 
           {/* Desktop Tab Switcher */}
           <div className="hidden sm:flex items-center justify-center mb-5">
-            <div className="inline-flex items-center p-1 bg-[#EFEFF4] border border-black/6 rounded-full">
-              {(
-                [
-                  { id: 'menu', label: t.browseMenu },
-                  {
-                    id: 'orders',
-                    label: `${liveOrdersLabel} (${activeOrderCount > 0 ? activeOrderCount : data.orders.length})`,
-                  },
-                  { id: 'service', label: 'Table Hub & Wi-Fi' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => selectTab(tab.id)}
-                  className={`h-8 px-4 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                    activeTab === tab.id
-                      ? 'bg-white text-black shadow-xs'
-                      : 'text-[#545454] hover:text-black'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedTabs
+              activeTab={activeTab}
+              onSelect={selectTab}
+              tabs={[
+                { id: 'menu', label: t.browseMenu },
+                {
+                  id: 'orders',
+                  label: `${liveOrdersLabel} (${activeOrderCount > 0 ? activeOrderCount : data.orders.length})`,
+                },
+                { id: 'service', label: 'Table Hub & Wi-Fi' },
+              ]}
+            />
           </div>
 
           <AnimatePresence mode="wait">
@@ -1589,29 +1531,18 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={push.subscribed}
-                    aria-label="Toggle order push notifications"
+                  <IosSwitch
+                    checked={push.subscribed}
                     disabled={push.busy || push.permission === 'denied'}
-                    onClick={() => {
+                    ariaLabel="Toggle order push notifications"
+                    onToggle={() => {
                       if (push.subscribed) {
                         void push.disablePush();
                       } else {
                         void push.enablePush();
                       }
                     }}
-                    className={`relative inline-flex w-[51px] h-[31px] shrink-0 rounded-full p-[2px] transition-colors duration-200 cursor-pointer disabled:opacity-50 ${
-                      push.subscribed ? 'bg-[#34C759]' : 'bg-[#E9E9EA]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block w-[27px] h-[27px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${
-                        push.subscribed ? 'translate-x-[20px]' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
+                  />
                 </div>
               </div>
             )}
@@ -1833,123 +1764,63 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
       </main>
       </div>
 
-      {/* GradualBlur Bottom Mobile Navbar Backdrop */}
-      <GradualBlur
-        position="bottom"
-        target="page"
-        height="6rem"
-        strength={1.5}
-        layers={8}
-        curve="ease-out"
-        tint="rgba(242, 242, 247, 0.78)"
-        autoHide
-        zIndex={25}
-        className="sm:hidden"
+      {/* Reusable Mobile Floating Liquid Glass Bottom Bar + Detached Service Bell & Cart */}
+      <MobileBottomBar
+        ariaLabel="Guest navigation"
+        layoutId="guest-nav-pill"
+        activeId={activeTab}
+        onSelect={selectTab}
+        items={[
+          { id: 'menu', label: t.browseMenu, icon: <UtensilsCrossed className="w-4 h-4" /> },
+          {
+            id: 'orders',
+            label: 'Orders',
+            icon: <Receipt className="w-4 h-4" />,
+            badge: activeOrderCount,
+          },
+          { id: 'service', label: 'Hub', icon: <Wifi className="w-4 h-4" /> },
+        ]}
+        trailingActions={
+          <>
+            <button
+              type="button"
+              onClick={() => setServiceSheetOpen(true)}
+              aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
+              className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors shrink-0 ${
+                waiterRequested || billRequested
+                  ? 'bg-[#FF9500] text-white ios-shadow-card'
+                  : 'ios-glass-pill text-black'
+              }`}
+            >
+              <ServiceBellIcon className="w-[22px] h-[22px]" />
+              {(waiterRequested || billRequested) && (
+                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#34C759] border-2 border-white" />
+              )}
+            </button>
+
+            <motion.button
+              ref={mobileCartBtnRef}
+              type="button"
+              animate={cartBump ? { scale: [1, 1.24, 0.92, 1] } : { scale: 1 }}
+              transition={{ duration: 0.34 }}
+              onClick={() => setCartOpen(true)}
+              aria-label="Open cart"
+              className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
+                cartCount > 0
+                  ? 'bg-[#007AFF] text-white ios-tactile-btn'
+                  : 'ios-glass-pill text-black'
+              }`}
+            >
+              <ShoppingBag className="w-5 h-5" />
+              {cartCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1.5 rounded-full bg-[#FF3B30] text-white text-[11px] font-bold flex items-center justify-center tabular-nums shadow-sm">
+                  {cartCount}
+                </span>
+              )}
+            </motion.button>
+          </>
+        }
       />
-
-      {/* Mobile Floating Liquid Glass Bottom Bar + Detached Service Bell & Cart */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-2.5">
-        <nav
-          aria-label="Guest navigation"
-          className="ios-glass-pill rounded-full p-1.5 flex items-center gap-1 pointer-events-auto"
-        >
-          <button
-            type="button"
-            onClick={() => selectTab('menu')}
-            className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
-              activeTab === 'menu' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
-            }`}
-          >
-            {activeTab === 'menu' && (
-              <motion.span
-                layoutId="guest-nav-pill"
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded-full bg-black/8"
-              />
-            )}
-            <UtensilsCrossed className="w-4 h-4 relative z-10" />
-            <span className="text-[10px] font-semibold relative z-10">{t.browseMenu}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab('orders')}
-            className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
-              activeTab === 'orders' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
-            }`}
-          >
-            {activeTab === 'orders' && (
-              <motion.span
-                layoutId="guest-nav-pill"
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded-full bg-black/8"
-              />
-            )}
-            <Receipt className="w-4 h-4 relative z-10" />
-            <span className="text-[10px] font-semibold relative z-10">Orders</span>
-            {activeOrderCount > 0 && (
-              <span className="absolute top-1.5 right-3 z-10 min-w-[16px] h-4 px-1 rounded-full bg-[#34C759] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                {activeOrderCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab('service')}
-            className={`relative min-w-[68px] h-11 px-3.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ios-press ${
-              activeTab === 'service' ? 'text-[#007AFF]' : 'text-[#3C3C43]/75'
-            }`}
-          >
-            {activeTab === 'service' && (
-              <motion.span
-                layoutId="guest-nav-pill"
-                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded-full bg-black/8"
-              />
-            )}
-            <Wifi className="w-4 h-4 relative z-10" />
-            <span className="text-[10px] font-semibold relative z-10">Hub</span>
-          </button>
-        </nav>
-
-        <button
-          type="button"
-          onClick={() => setServiceSheetOpen(true)}
-          aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
-          className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors shrink-0 ${
-            waiterRequested || billRequested
-              ? 'bg-[#FF9500] text-white ios-shadow-card'
-              : 'ios-glass-pill text-black'
-          }`}
-        >
-          <ServiceBellIcon className="w-[22px] h-[22px]" />
-          {(waiterRequested || billRequested) && (
-            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#34C759] border-2 border-white" />
-          )}
-        </button>
-
-        <motion.button
-          ref={mobileCartBtnRef}
-          type="button"
-          animate={cartBump ? { scale: [1, 1.24, 0.92, 1] } : { scale: 1 }}
-          transition={{ duration: 0.34 }}
-          onClick={() => setCartOpen(true)}
-          aria-label="Open cart"
-          className={`pointer-events-auto relative w-[52px] h-[52px] rounded-full flex items-center justify-center cursor-pointer ios-press transition-colors ${
-            cartCount > 0
-              ? 'bg-[#007AFF] text-white ios-tactile-btn'
-              : 'ios-glass-pill text-black'
-          }`}
-        >
-          <ShoppingBag className="w-5 h-5" />
-          {cartCount > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1.5 rounded-full bg-[#FF3B30] text-white text-[11px] font-bold flex items-center justify-center tabular-nums shadow-sm">
-              {cartCount}
-            </span>
-          )}
-        </motion.button>
-      </div>
 
       {/* Item Customization Modal (iOS Grab-to-Close Sheet) */}
       <IosSheet
