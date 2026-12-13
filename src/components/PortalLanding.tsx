@@ -18,6 +18,7 @@ import {
 } from '../shared/orderLogic';
 import type { AuthSession, ServiceLocationType, ServiceMode } from '../shared/types';
 import { apiRequest } from '../utils/api';
+import { CustomDropdown } from './ui/CustomDropdown';
 
 interface PublicRestaurantSummary {
   slug: string;
@@ -322,21 +323,21 @@ export function PortalLanding({
                       >
                         Select Hotel / Restaurant
                       </label>
-                      <select
+                      <CustomDropdown
                         id="portal-cafe-select"
+                        ariaLabel="Select Hotel or Restaurant"
+                        dark
                         value={selectedSlug}
-                        onChange={(e) => handleSelectCafe(e.target.value)}
-                        className="w-full h-11 px-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      >
-                        {restaurants.map((r) => {
+                        onChange={handleSelectCafe}
+                        className="w-full !h-11 !px-3 !rounded-lg !bg-slate-950 !border-slate-700 !text-white"
+                        options={restaurants.map((r) => {
                           const rMode = normalizeServiceMode(r.activeServiceMode);
-                          return (
-                            <option key={r.slug} value={r.slug}>
-                              {r.name} · {formatServiceModeLabel(rMode)} ({r.isOpen ? 'Open' : 'Closed'})
-                            </option>
-                          );
+                          return {
+                            value: r.slug,
+                            label: `${r.name} · ${formatServiceModeLabel(rMode)} (${r.isOpen ? 'Open' : 'Closed'})`,
+                          };
                         })}
-                      </select>
+                      />
                     </div>
 
                     <div>

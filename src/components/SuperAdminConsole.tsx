@@ -27,6 +27,7 @@ import { apiRequest } from '../utils/api';
 import { KpiCard } from './ui/KpiCard';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { CustomDropdown } from './ui/CustomDropdown';
 
 interface SuperRestaurantRow extends Restaurant {
   stats: {
@@ -548,18 +549,19 @@ export function SuperAdminConsole({
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <select
-                              aria-label={`Service mode for ${r.name}`}
+                            <CustomDropdown
+                              variant="pill"
+                              ariaLabel={`Service mode for ${r.name}`}
                               value={provisionedMode}
-                              onChange={(e) =>
-                                handleChangeServiceMode(r, e.target.value as ServiceMode)
+                              onChange={(val) =>
+                                handleChangeServiceMode(r, val as ServiceMode)
                               }
-                              className="h-8 px-3 rounded-full border border-black/8 bg-[#F2F2F7] text-xs font-semibold text-black"
-                            >
-                              <option value="tables">Tables Only (Locked)</option>
-                              <option value="rooms">Rooms Only (Locked)</option>
-                              <option value="tables_rooms">Tables + Rooms (Owner Choice)</option>
-                            </select>
+                              options={[
+                                { value: 'tables', label: 'Tables Only (Locked)' },
+                                { value: 'rooms', label: 'Rooms Only (Locked)' },
+                                { value: 'tables_rooms', label: 'Tables + Rooms (Owner Choice)' },
+                              ]}
+                            />
                             {provisionedMode === 'tables_rooms' &&
                               activeMode !== 'tables_rooms' && (
                                 <div className="text-[11px] text-[#007AFF] mt-1 font-medium">

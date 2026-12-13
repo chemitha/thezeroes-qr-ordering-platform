@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
+import { CustomDropdown } from './ui/CustomDropdown';
 
 type GuardDuration = '8h' | '1w' | 'forever';
 
@@ -123,30 +124,24 @@ export function useOwnerActionGuard({ scope, isOwner, theme = 'light' }: OwnerAc
           />
           <span className={isDark ? 'text-white/80' : 'text-[#3C3C43]'}>
             Don&apos;t ask again for{' '}
-            <span className="relative inline-flex items-center">
-              <select
-                value={duration}
-                onChange={(e) => setDuration(e.target.value as GuardDuration)}
-                onClick={(e) => e.stopPropagation()}
-                aria-label="Skip duration"
-                className={`appearance-none bg-transparent pr-4 font-semibold border-b border-dashed focus:outline-none cursor-pointer ${
-                  isDark
-                    ? 'text-white border-white/50'
-                    : 'text-black border-black/45'
-                }`}
-              >
-                <option value="8h" className="text-black bg-white">
-                  8 hours
-                </option>
-                <option value="1w" className="text-black bg-white">
-                  1 week
-                </option>
-                <option value="forever" className="text-black bg-white">
-                  forever
-                </option>
-              </select>
-              <ChevronDown className="w-3 h-3 pointer-events-none -ml-3.5 opacity-70" />
-            </span>
+            <CustomDropdown
+              variant="inline"
+              dark={isDark}
+              ariaLabel="Skip duration"
+              value={duration}
+              onChange={(val) => setDuration(val as GuardDuration)}
+              minMenuWidth={130}
+              options={[
+                { value: '8h', label: '8 hours' },
+                { value: '1w', label: '1 week' },
+                { value: 'forever', label: 'forever', dividerBefore: true },
+              ]}
+              className={
+                isDark
+                  ? 'text-white decoration-white/50'
+                  : 'text-black decoration-black/45'
+              }
+            />
           </span>
         </label>
 

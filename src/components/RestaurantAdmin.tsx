@@ -77,6 +77,7 @@ import { SegmentedTabs } from './ui/SegmentedTabs';
 import { StudioSidebar, type StudioSidebarItem } from './ui/StudioSidebar';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropModal';
+import { CustomDropdown } from './ui/CustomDropdown';
 
 interface WorkspaceData {
   restaurant: Restaurant;
@@ -1874,11 +1875,11 @@ export function RestaurantAdmin({
                   className="flex flex-wrap gap-3"
                 >
                   {activeMode === 'tables_rooms' ? (
-                    <select
-                      aria-label="Location type"
+                    <CustomDropdown
+                      ariaLabel="Location type"
                       value={effectiveNewLocationType}
-                      onChange={(e) => {
-                        const nextType = e.target.value as ServiceLocationType;
+                      onChange={(val) => {
+                        const nextType = val as ServiceLocationType;
                         setNewLocationType(nextType);
                         if (nextType === 'room' && newTableSeats === '4') {
                           setNewTableSeats('2');
@@ -1886,11 +1887,12 @@ export function RestaurantAdmin({
                           setNewTableSeats('4');
                         }
                       }}
-                      className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm font-medium text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                    >
-                      <option value="table">Dining Table</option>
-                      <option value="room">Hotel Room</option>
-                    </select>
+                      className="!w-auto min-w-[150px] font-medium"
+                      options={[
+                        { value: 'table', label: 'Dining Table', icon: <UtensilsCrossed className="w-3.5 h-3.5 text-[#007AFF]" /> },
+                        { value: 'room', label: 'Hotel Room', icon: <BedDouble className="w-3.5 h-3.5 text-[#9333EA]" /> },
+                      ]}
+                    />
                   ) : (
                     <div className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm font-semibold text-black inline-flex items-center gap-1.5">
                       {effectiveNewLocationType === 'room' ? (
@@ -2606,8 +2608,9 @@ export function RestaurantAdmin({
                               All Active Channels
                             </span>
                           ) : (
-                            <select
-                              aria-label={`Channel assignment for ${member.name}`}
+                            <CustomDropdown
+                              variant="pill"
+                              ariaLabel={`Channel assignment for ${member.name}`}
                               disabled={!canSwitchMode}
                               value={
                                 provisionedMode === 'tables'
@@ -2616,18 +2619,19 @@ export function RestaurantAdmin({
                                     ? 'rooms'
                                     : memberScope
                               }
-                              onChange={(e) =>
+                              onChange={(val) =>
                                 void handleUpdateStaffScope(
                                   member.id,
-                                  e.target.value as StaffServiceScope,
+                                  val as StaffServiceScope,
                                 )
                               }
-                              className="h-8 px-3 rounded-full border border-black/8 bg-[#F2F2F7] text-xs font-semibold text-black disabled:opacity-60 shrink-0"
-                            >
-                              <option value="tables">Dining Tables Only</option>
-                              <option value="rooms">Hotel Rooms Only</option>
-                              <option value="both">Both Tables &amp; Rooms</option>
-                            </select>
+                              className="shrink-0"
+                              options={[
+                                { value: 'tables', label: 'Dining Tables Only' },
+                                { value: 'rooms', label: 'Hotel Rooms Only' },
+                                { value: 'both', label: 'Both Tables & Rooms' },
+                              ]}
+                            />
                           )}
                         </div>
                       );
@@ -2662,18 +2666,18 @@ export function RestaurantAdmin({
                         placeholder="Password (6+)"
                         className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
-                      <select
-                        aria-label="New staff role"
+                      <CustomDropdown
+                        ariaLabel="New staff role"
                         value={staffRole}
-                        onChange={(e) => setStaffRole(e.target.value as UserRole)}
-                        className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                      >
-                        <option value="kitchen">Kitchen Staff</option>
-                        <option value="waiter">Waiter / Runner</option>
-                        <option value="restaurant_owner">Co-Owner</option>
-                      </select>
-                      <select
-                        aria-label="New staff service channel"
+                        onChange={(val) => setStaffRole(val as UserRole)}
+                        options={[
+                          { value: 'kitchen', label: 'Kitchen Staff' },
+                          { value: 'waiter', label: 'Waiter / Runner' },
+                          { value: 'restaurant_owner', label: 'Co-Owner', dividerBefore: true },
+                        ]}
+                      />
+                      <CustomDropdown
+                        ariaLabel="New staff service channel"
                         disabled={!canSwitchMode || staffRole === 'restaurant_owner'}
                         value={
                           staffRole === 'restaurant_owner'
@@ -2684,13 +2688,14 @@ export function RestaurantAdmin({
                                 ? 'rooms'
                                 : staffScope
                         }
-                        onChange={(e) => setStaffScope(e.target.value as StaffServiceScope)}
-                        className="sm:col-span-2 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                      >
-                        <option value="both">Both Channels (Tables &amp; Rooms)</option>
-                        <option value="tables">Dining Tables Only</option>
-                        <option value="rooms">Hotel Rooms Only</option>
-                      </select>
+                        onChange={(val) => setStaffScope(val as StaffServiceScope)}
+                        className="sm:col-span-2"
+                        options={[
+                          { value: 'both', label: 'Both Channels (Tables & Rooms)' },
+                          { value: 'tables', label: 'Dining Tables Only' },
+                          { value: 'rooms', label: 'Hotel Rooms Only' },
+                        ]}
+                      />
                     </div>
                     <button
                       type="submit"
@@ -3116,19 +3121,17 @@ export function RestaurantAdmin({
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                   Category
                 </label>
-                <select
+                <CustomDropdown
+                  ariaLabel="Dish category"
                   value={editItemForm.categoryId}
-                  onChange={(e) =>
-                    setEditItemForm((f) => ({ ...f, categoryId: e.target.value }))
+                  onChange={(val) =>
+                    setEditItemForm((f) => ({ ...f, categoryId: val }))
                   }
-                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                >
-                  {data.categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  options={data.categories.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                  }))}
+                />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
@@ -3163,19 +3166,18 @@ export function RestaurantAdmin({
                   Dish Photo (Demo or Upload WebP/AVIF)
                 </label>
                 <div className="flex items-center gap-2">
-                  <select
+                  <CustomDropdown
+                    ariaLabel="Edit dish photo preset"
                     value={PHOTO_CHOICES.some((p) => p.value === editItemForm.imageUrl) ? editItemForm.imageUrl : ''}
-                    onChange={(e) =>
-                      setEditItemForm((f) => ({ ...f, imageUrl: e.target.value }))
+                    onChange={(val) =>
+                      setEditItemForm((f) => ({ ...f, imageUrl: val }))
                     }
-                    className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                  >
-                    {PHOTO_CHOICES.map((p) => (
-                      <option key={p.label} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+                    className="flex-1 min-w-0 !px-3"
+                    options={PHOTO_CHOICES.map((p) => ({
+                      value: p.value,
+                      label: p.label,
+                    }))}
+                  />
                   <label className="h-10 px-3 rounded-xl bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ios-press">
                     <Upload className="w-3.5 h-3.5" />
                     <span>Upload</span>
@@ -3322,17 +3324,15 @@ export function RestaurantAdmin({
               <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Category
               </label>
-              <select
+              <CustomDropdown
+                ariaLabel="New dish category"
                 value={newItemCatId}
-                onChange={(e) => setNewItemCatId(e.target.value)}
-                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-              >
-                {data.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setNewItemCatId}
+                options={data.categories.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                }))}
+              />
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
@@ -3365,17 +3365,16 @@ export function RestaurantAdmin({
                 Dish Photo (Demo or Upload)
               </label>
               <div className="flex items-center gap-2">
-                <select
+                <CustomDropdown
+                  ariaLabel="New dish photo preset"
                   value={PHOTO_CHOICES.some((p) => p.value === newItemImage) ? newItemImage : ''}
-                  onChange={(e) => setNewItemImage(e.target.value)}
-                  className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                >
-                  {PHOTO_CHOICES.map((p) => (
-                    <option key={p.label} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setNewItemImage}
+                  className="flex-1 min-w-0 !px-3"
+                  options={PHOTO_CHOICES.map((p) => ({
+                    value: p.value,
+                    label: p.label,
+                  }))}
+                />
                 <label className="h-10 px-3 rounded-xl bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ios-press">
                   <Upload className="w-3.5 h-3.5" />
                   <span>Upload</span>
