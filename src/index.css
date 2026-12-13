@@ -241,6 +241,8 @@ html.dark textarea::placeholder {
 :root {
   color-scheme: light;
   --surface-card: #ffffff;
+  --chart-tick: #64748B;
+  --chart-label: #334155;
   --sb-thumb: rgba(0, 0, 0, 0.2);
   --sb-thumb-hover: rgba(0, 0, 0, 0.34);
   --sb-thumb-active: rgba(0, 0, 0, 0.48);
@@ -249,6 +251,8 @@ html.dark textarea::placeholder {
 html.dark {
   color-scheme: dark;
   --surface-card: #1C1C1E;
+  --chart-tick: #A1A1AA;
+  --chart-label: #E5E7EB;
   --sb-thumb: rgba(255, 255, 255, 0.22);
   --sb-thumb-hover: rgba(255, 255, 255, 0.36);
   --sb-thumb-active: rgba(255, 255, 255, 0.5);

@@ -317,7 +317,7 @@ const STATUS_META: Array<{ status: OrderStatus; label: string; color: string }> 
 
 const CATEGORY_PALETTE = [
   '#2563EB',
-  '#0F172A',
+  '#9333EA',
   '#0D9488',
   '#D97706',
   '#4F46E5',

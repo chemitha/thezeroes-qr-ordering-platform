@@ -308,7 +308,7 @@ export function AdminSalesAnalytics({
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    tick={{ fontSize: 11, fill: 'var(--chart-tick, #64748B)' }}
                     axisLine={false}
                     tickLine={false}
                     padding={{ left: 8, right: 8 }}
@@ -317,7 +317,7 @@ export function AdminSalesAnalytics({
                   />
                   <YAxis
                     tickFormatter={formatAxisLkr}
-                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    tick={{ fontSize: 11, fill: 'var(--chart-tick, #64748B)' }}
                     axisLine={false}
                     tickLine={false}
                     width={46}
@@ -372,14 +372,14 @@ export function AdminSalesAnalytics({
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis
                     dataKey="shortLabel"
-                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    tick={{ fontSize: 11, fill: 'var(--chart-tick, #64748B)' }}
                     axisLine={false}
                     tickLine={false}
                     interval={1}
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    tick={{ fontSize: 11, fill: 'var(--chart-tick, #64748B)' }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -466,28 +466,28 @@ export function AdminSalesAnalytics({
             .map((ch) => (
               <div
                 key={ch.channel}
-                className="border border-slate-200 rounded-lg p-4 bg-slate-50/70"
+                className="border border-black/8 rounded-2xl p-4 bg-[#F2F2F7]"
               >
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-bold text-slate-900">
+                  <span className="text-xs font-bold text-black">
                     {ch.label}
                   </span>
-                  <span className="font-mono text-xs font-semibold text-slate-600 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-[#3C3C43]/75 tabular-nums">
                     {ch.sharePct}% of sales
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 mb-2.5">
-                  <span className="font-mono text-lg font-bold text-slate-950 tabular-nums">
+                  <span className="font-mono text-lg font-bold text-black tabular-nums">
                     {formatLkr(ch.revenue)}
                   </span>
-                  <span className="text-xs text-slate-500 tabular-nums">
+                  <span className="text-xs text-[#3C3C43]/65 tabular-nums">
                     {ch.orders} {ch.orders === 1 ? 'order' : 'orders'}
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-black/10 overflow-hidden">
                   <div
                     className={`h-full rounded-full ${
-                      ch.channel === 'room' ? 'bg-sky-600' : 'bg-blue-600'
+                      ch.channel === 'room' ? 'bg-[#9333EA]' : 'bg-[#007AFF]'
                     }`}
                     style={{ width: `${Math.min(100, Math.max(0, ch.sharePct))}%` }}
                   />
@@ -629,7 +629,7 @@ export function AdminSalesAnalytics({
                       <XAxis
                         type="number"
                         tickFormatter={formatAxisLkr}
-                        tick={{ fontSize: 10, fill: '#64748B' }}
+                        tick={{ fontSize: 10, fill: 'var(--chart-tick, #64748B)' }}
                         axisLine={false}
                         tickLine={false}
                       />
@@ -637,7 +637,7 @@ export function AdminSalesAnalytics({
                         type="category"
                         dataKey="name"
                         width={124}
-                        tick={{ fontSize: 11, fill: '#334155' }}
+                        tick={{ fontSize: 11, fill: 'var(--chart-label, #334155)' }}
                         axisLine={false}
                         tickLine={false}
                       />
