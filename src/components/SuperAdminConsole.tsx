@@ -3,9 +3,13 @@ import {
   ArrowLeft,
   DatabaseBackup,
   Download,
+  Eye,
+  Lock,
+  Pencil,
   Plus,
   ShieldCheck,
   Store,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -21,9 +25,11 @@ import type {
   ErrorLogEntry,
   Restaurant,
   ServiceMode,
+  StaffUser,
   ThemePreference,
 } from '../shared/types';
 import { apiRequest } from '../utils/api';
+import { IosSheet } from './IosSheet';
 import { KpiCard } from './ui/KpiCard';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
@@ -42,6 +48,7 @@ interface SuperRestaurantRow extends Restaurant {
 
 interface SuperOverviewResponse {
   restaurants: SuperRestaurantRow[];
+  coSuperAdmins?: StaffUser[];
   errorLogs: ErrorLogEntry[];
   backups: BackupMeta[];
 }
@@ -61,12 +68,34 @@ export function SuperAdminConsole({
   theme = 'light',
   onToggleTheme,
 }: SuperAdminConsoleProps) {
+  const isCoSuper = Boolean(session.user.isCoSuperAdmin);
   const [data, setData] = useState<SuperOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'tenants' | 'backups' | 'logs'>('tenants');
+  const [tab, setTab] = useState<'tenants' | 'admins' | 'backups' | 'logs'>('tenants');
   const [createOpen, setCreateOpen] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // View details & Edit property sheets
+  const [detailTarget, setDetailTarget] = useState<SuperRestaurantRow | null>(null);
+  const [editTarget, setEditTarget] = useState<SuperRestaurantRow | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    nameSi: '',
+    address: '',
+    contactPhone: '',
+    contactEmail: '',
+    openingHours: '',
+    planName: '',
+    provisionedServiceMode: 'tables_rooms' as ServiceMode,
+  });
+  const [editBusy, setEditBusy] = useState(false);
+
+  // Co-Super Admin creation
+  const [coName, setCoName] = useState('');
+  const [coEmail, setCoEmail] = useState('');
+  const [coPassword, setCoPassword] = useState('');
+  const [coBusy, setCoBusy] = useState(false);
 
   // Create tenant form
   const [name, setName] = useState('');
@@ -181,6 +210,90 @@ export function SuperAdminConsole({
     }
   };
 
+  const openEditProperty = (r: SuperRestaurantRow) => {
+    setEditTarget(r);
+    setEditForm({
+      name: r.name,
+      nameSi: r.nameSi ?? '',
+      address: r.address ?? '',
+      contactPhone: r.contactPhone ?? '',
+      contactEmail: r.contactEmail ?? '',
+      openingHours: r.openingHours ?? '',
+      planName: r.planName ?? 'Trial',
+      provisionedServiceMode: normalizeServiceMode(r.provisionedServiceMode),
+    });
+  };
+
+  const handleSavePropertyEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setEditBusy(true);
+    setErrorMsg(null);
+    try {
+      const payload: Record<string, unknown> = {
+        name: editForm.name,
+        nameSi: editForm.nameSi,
+        address: editForm.address,
+        contactPhone: editForm.contactPhone,
+        contactEmail: editForm.contactEmail,
+        openingHours: editForm.openingHours,
+        planName: editForm.planName,
+      };
+      if (!isCoSuper) {
+        payload.provisionedServiceMode = editForm.provisionedServiceMode;
+      }
+      await apiRequest(`/api/super/restaurants/${encodeURIComponent(editTarget.id)}`, {
+        method: 'PATCH',
+        token: session.token,
+        body: payload,
+      });
+      setBanner(`Updated "${editForm.name}".`);
+      setEditTarget(null);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update property.');
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const handleCreateCoSuperAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    setCoBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiRequest<{ admin: StaffUser }>('/api/super/admins', {
+        method: 'POST',
+        token: session.token,
+        body: { name: coName, email: coEmail, password: coPassword },
+      });
+      setCoName('');
+      setCoEmail('');
+      setCoPassword('');
+      setBanner(`Co-Super Admin created for ${res.admin.email}.`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to add Co-Super Admin.');
+    } finally {
+      setCoBusy(false);
+    }
+  };
+
+  const handleToggleCoAdminActive = async (admin: StaffUser) => {
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/super/admins/${encodeURIComponent(admin.id)}`, {
+        method: 'PATCH',
+        token: session.token,
+        body: { active: !admin.active },
+      });
+      setBanner(`${admin.name} is now ${!admin.active ? 'Active' : 'Suspended'}.`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update Co-Super Admin.');
+    }
+  };
+
   const handleCreateBackup = async () => {
     try {
       const res = await apiRequest<{ backup: BackupMeta; backups: BackupMeta[] }>(
@@ -260,6 +373,11 @@ export function SuperAdminConsole({
           {onToggleTheme && (
             <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
           )}
+          {isCoSuper && (
+            <span className="px-2.5 py-1 rounded-full bg-[#FF9500]/15 text-[#FF9500] text-[11px] font-bold">
+              Co-Super Admin
+            </span>
+          )}
           <span className="hidden md:inline px-3 py-1.5 rounded-full bg-[#F2F2F7] text-xs font-semibold text-[#3C3C43]">
             {session.user.name}
           </span>
@@ -326,6 +444,14 @@ export function SuperAdminConsole({
             onSelect={setTab}
             tabs={[
               { id: 'tenants', label: 'Properties & Trials' },
+              ...(!isCoSuper
+                ? [
+                    {
+                      id: 'admins' as const,
+                      label: `Co-Super Admins (${data?.coSuperAdmins?.length ?? 0})`,
+                    },
+                  ]
+                : []),
               { id: 'backups', label: `Daily Backups (${data?.backups.length ?? 0})` },
               { id: 'logs', label: `Error Logs (${data?.errorLogs.length ?? 0})` },
             ]}
@@ -543,14 +669,23 @@ export function SuperAdminConsole({
                       return (
                         <tr key={r.id} className="hover:bg-[#F2F2F7]/50 transition-colors">
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-black">{r.name}</div>
-                            <div className="font-mono text-xs text-[#3C3C43]/70">
-                              /{r.slug} · {r.contactEmail}
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget(r)}
+                              className="text-left group cursor-pointer"
+                            >
+                              <div className="font-bold text-black group-hover:text-[#007AFF] transition-colors">
+                                {r.name}
+                              </div>
+                              <div className="font-mono text-xs text-[#3C3C43]/70">
+                                /{r.slug} · {r.contactEmail}
+                              </div>
+                            </button>
                           </td>
                           <td className="py-3.5 px-4">
                             <CustomDropdown
                               variant="pill"
+                              disabled={isCoSuper}
                               ariaLabel={`Service mode for ${r.name}`}
                               value={provisionedMode}
                               onChange={(val) =>
@@ -590,7 +725,23 @@ export function SuperAdminConsole({
                               {r.isActive ? 'Active' : 'Deactivated'}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setDetailTarget(r)}
+                              className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1 cursor-pointer ios-press"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              Details
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditProperty(r)}
+                              className="h-8 px-3 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/18 text-xs font-semibold text-[#007AFF] inline-flex items-center gap-1 cursor-pointer ios-press"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              Edit
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleExtendTrial(r)}
@@ -598,17 +749,19 @@ export function SuperAdminConsole({
                             >
                               +7d Trial
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleActive(r)}
-                              className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
-                                r.isActive
-                                  ? 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20'
-                                  : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
-                              }`}
-                            >
-                              {r.isActive ? 'Deactivate' : 'Activate'}
-                            </button>
+                            {!isCoSuper && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActive(r)}
+                                className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
+                                  r.isActive
+                                    ? 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20'
+                                    : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
+                                }`}
+                              >
+                                {r.isActive ? 'Deactivate' : 'Activate'}
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -617,6 +770,101 @@ export function SuperAdminConsole({
                 </table>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Co-Super Admins Management (Primary Super Admin Only) */}
+        {tab === 'admins' && !isCoSuper && (
+          <div className="grid lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-black">
+                  Platform Super Admins ({data?.coSuperAdmins?.length ?? 0})
+                </h2>
+                <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                  Co-Super Admins can onboard, view details, edit info, and extend trials, but cannot deactivate properties or change service mode locks.
+                </p>
+              </div>
+              <div className="divide-y divide-black/6">
+                {(data?.coSuperAdmins ?? []).map((adm) => (
+                  <div key={adm.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold text-black flex items-center gap-2">
+                        <span className="truncate">{adm.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            adm.isCoSuperAdmin
+                              ? 'bg-[#FF9500]/15 text-[#FF9500]'
+                              : 'bg-[#007AFF]/12 text-[#007AFF]'
+                          }`}
+                        >
+                          {adm.isCoSuperAdmin ? 'Co-Super Admin' : 'Primary'}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[#3C3C43]/70 truncate">{adm.email}</div>
+                    </div>
+                    {adm.isCoSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleCoAdminActive(adm)}
+                        className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press shrink-0 ${
+                          adm.active
+                            ? 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20'
+                            : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
+                        }`}
+                      >
+                        {adm.active ? 'Suspend' : 'Restore'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleCreateCoSuperAdmin}
+              className="lg:col-span-5 bg-white border border-black/8 rounded-[22px] p-6 space-y-3 self-start"
+            >
+              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-[#007AFF]" />
+                Add Co-Super Admin
+              </h3>
+              <p className="text-xs text-[#3C3C43]/70">
+                They can add &amp; edit properties and extend trials, without deactivation privileges.
+              </p>
+              <input
+                type="text"
+                required
+                value={coName}
+                onChange={(e) => setCoName(e.target.value)}
+                placeholder="Full name"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+              <input
+                type="email"
+                required
+                value={coEmail}
+                onChange={(e) => setCoEmail(e.target.value)}
+                placeholder="coadmin@thezeroes.lk"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={coPassword}
+                onChange={(e) => setCoPassword(e.target.value)}
+                placeholder="Password (6+ chars)"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+              <button
+                type="submit"
+                disabled={coBusy}
+                className="w-full h-10 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer ios-press"
+              >
+                {coBusy ? 'Creating...' : 'Create Co-Super Admin'}
+              </button>
+            </form>
           </div>
         )}
 
@@ -698,6 +946,266 @@ export function SuperAdminConsole({
           </div>
         )}
       </main>
+
+      {/* Property Details Sheet */}
+      <IosSheet
+        open={Boolean(detailTarget)}
+        onClose={() => setDetailTarget(null)}
+        ariaLabel="Property details"
+        maxWidthClass="sm:max-w-lg"
+      >
+        {detailTarget && (
+          <div className="p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-black">{detailTarget.name}</h2>
+                <p className="text-xs font-mono text-[#3C3C43]/70 mt-0.5">
+                  /{detailTarget.slug} · {detailTarget.planName || 'Trial'}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close property details"
+                onClick={() => setDetailTarget(null)}
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] text-[#3C3C43] hover:text-black flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-2xl bg-[#F2F2F7]">
+                <div className="text-[11px] text-[#3C3C43]/70">Orders</div>
+                <div className="font-mono text-base font-bold text-black tabular-nums">
+                  {detailTarget.stats.totalOrders}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#F2F2F7]">
+                <div className="text-[11px] text-[#3C3C43]/70">Live Queue</div>
+                <div className="font-mono text-base font-bold text-[#007AFF] tabular-nums">
+                  {detailTarget.stats.activeOrders}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#F2F2F7]">
+                <div className="text-[11px] text-[#3C3C43]/70">Tables / Rooms</div>
+                <div className="font-mono text-base font-bold text-black tabular-nums">
+                  {detailTarget.stats.activeTables}T · {detailTarget.stats.activeRooms ?? 0}R
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#F2F2F7]">
+                <div className="text-[11px] text-[#3C3C43]/70">Staff</div>
+                <div className="font-mono text-base font-bold text-black tabular-nums">
+                  {detailTarget.stats.staffCount}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#F2F2F7]/70 divide-y divide-black/6 text-xs">
+              <div className="px-4 py-2.5 flex justify-between gap-4">
+                <span className="text-[#3C3C43]/70">Tracked Volume</span>
+                <span className="font-mono font-bold text-black">
+                  {formatLkr(detailTarget.stats.revenueLkr)}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex justify-between gap-4">
+                <span className="text-[#3C3C43]/70">Contact Email</span>
+                <span className="font-mono text-black">{detailTarget.contactEmail || '—'}</span>
+              </div>
+              <div className="px-4 py-2.5 flex justify-between gap-4">
+                <span className="text-[#3C3C43]/70">Phone</span>
+                <span className="font-mono text-black">{detailTarget.contactPhone || '—'}</span>
+              </div>
+              <div className="px-4 py-2.5 flex justify-between gap-4">
+                <span className="text-[#3C3C43]/70">Address</span>
+                <span className="text-right text-black">{detailTarget.address || '—'}</span>
+              </div>
+              <div className="px-4 py-2.5 flex justify-between gap-4">
+                <span className="text-[#3C3C43]/70">Hours</span>
+                <span className="text-black">{detailTarget.openingHours || '—'}</span>
+              </div>
+              <div className="px-4 py-2.5 flex justify-between gap-4">
+                <span className="text-[#3C3C43]/70">Service Mode</span>
+                <span className="font-semibold text-black">
+                  {formatServiceModeLabel(normalizeServiceMode(detailTarget.provisionedServiceMode))}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex justify-between gap-4">
+                <span className="text-[#3C3C43]/70">Trial Ends</span>
+                <span className="font-mono text-black">
+                  {new Date(detailTarget.trialEndsAt).toLocaleDateString()} (
+                  {getTrialDaysRemaining(detailTarget.trialEndsAt)}d left)
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailTarget;
+                  setDetailTarget(null);
+                  openEditProperty(target);
+                }}
+                className="h-9 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                Edit Property
+              </button>
+            </div>
+          </div>
+        )}
+      </IosSheet>
+
+      {/* Edit Property Sheet */}
+      <IosSheet
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        ariaLabel="Edit property"
+        maxWidthClass="sm:max-w-lg"
+      >
+        {editTarget && (
+          <form onSubmit={handleSavePropertyEdit} className="p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-black">
+                Edit {editTarget.name}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close edit property"
+                onClick={() => setEditTarget(null)}
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] text-[#3C3C43] hover:text-black flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Property Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Sinhala Name
+                </label>
+                <input
+                  type="text"
+                  value={editForm.nameSi}
+                  onChange={(e) => setEditForm((f) => ({ ...f, nameSi: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Contact Email
+                </label>
+                <input
+                  type="email"
+                  value={editForm.contactEmail}
+                  onChange={(e) => setEditForm((f) => ({ ...f, contactEmail: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Contact Phone
+                </label>
+                <input
+                  type="text"
+                  value={editForm.contactPhone}
+                  onChange={(e) => setEditForm((f) => ({ ...f, contactPhone: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Address
+                </label>
+                <input
+                  type="text"
+                  value={editForm.address}
+                  onChange={(e) => setEditForm((f) => ({ ...f, address: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Opening Hours
+                </label>
+                <input
+                  type="text"
+                  value={editForm.openingHours}
+                  onChange={(e) => setEditForm((f) => ({ ...f, openingHours: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Plan Name
+                </label>
+                <input
+                  type="text"
+                  value={editForm.planName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, planName: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1 flex items-center gap-1.5">
+                  {isCoSuper && <Lock className="w-3.5 h-3.5 text-[#FF9500]" />}
+                  Provisioned Service Mode
+                </label>
+                <CustomDropdown
+                  disabled={isCoSuper}
+                  ariaLabel="Provisioned service mode"
+                  value={editForm.provisionedServiceMode}
+                  onChange={(val) =>
+                    setEditForm((f) => ({
+                      ...f,
+                      provisionedServiceMode: val as ServiceMode,
+                    }))
+                  }
+                  options={[
+                    { value: 'tables', label: 'Tables Only (Locked)' },
+                    { value: 'rooms', label: 'Rooms Only (Locked)' },
+                    { value: 'tables_rooms', label: 'Tables + Rooms (Owner Choice)' },
+                  ]}
+                />
+                {isCoSuper && (
+                  <p className="text-[11px] text-[#3C3C43]/65 mt-1">
+                    Only the Primary Super Admin can change service mode locks or deactivate properties.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="h-9 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={editBusy}
+                className="h-9 px-5 rounded-full bg-black hover:bg-black/85 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer ios-press"
+              >
+                {editBusy ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        )}
+      </IosSheet>
     </div>
   );
 }

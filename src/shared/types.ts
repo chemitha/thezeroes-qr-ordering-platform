@@ -152,6 +152,7 @@ export interface StaffUser {
   name: string;
   email: string;
   role: UserRole;
+  isCoSuperAdmin?: boolean;
   serviceScope?: StaffServiceScope;
   theme?: ThemePreference;
   active: boolean;

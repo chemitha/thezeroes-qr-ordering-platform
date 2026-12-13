@@ -3241,8 +3241,13 @@ ${compactItems}`;
         };
       });
 
+      const coSuperAdmins = db.users
+        .filter((u) => u.role === 'super_admin')
+        .map(toPublicUser);
+
       res.json({
         restaurants,
+        coSuperAdmins,
         errorLogs: db.errorLogs.slice(0, 50),
         backups: listBackups(),
       });
@@ -3419,15 +3424,66 @@ ${compactItems}`;
         res.status(404).json({ error: 'Restaurant not found.' });
         return;
       }
-      const { isActive, extendTrialDays, planName, provisionedServiceMode, activeServiceMode } =
-        req.body as {
-          isActive?: boolean;
-          extendTrialDays?: number;
-          planName?: string;
-          provisionedServiceMode?: ServiceMode;
-          activeServiceMode?: ServiceMode;
-        };
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      const isCoSuper = Boolean(requester?.isCoSuperAdmin);
 
+      const {
+        name,
+        nameSi,
+        address,
+        contactPhone,
+        contactEmail,
+        openingHours,
+        isActive,
+        extendTrialDays,
+        planName,
+        provisionedServiceMode,
+        activeServiceMode,
+      } = req.body as {
+        name?: string;
+        nameSi?: string;
+        address?: string;
+        contactPhone?: string;
+        contactEmail?: string;
+        openingHours?: string;
+        isActive?: boolean;
+        extendTrialDays?: number;
+        planName?: string;
+        provisionedServiceMode?: ServiceMode;
+        activeServiceMode?: ServiceMode;
+      };
+
+      if (isCoSuper && typeof isActive === 'boolean') {
+        res.status(403).json({
+          error: 'Co-Super Admins cannot activate or deactivate properties.',
+        });
+        return;
+      }
+      if (isCoSuper && typeof provisionedServiceMode === 'string') {
+        res.status(403).json({
+          error: 'Only the Primary Super Admin can change provisioned service mode locks.',
+        });
+        return;
+      }
+
+      if (typeof name === 'string' && name.trim().length >= 2) {
+        restaurant.name = name.trim().slice(0, 80);
+      }
+      if (typeof nameSi === 'string') {
+        restaurant.nameSi = nameSi.trim().slice(0, 100);
+      }
+      if (typeof address === 'string') {
+        restaurant.address = address.trim().slice(0, 160);
+      }
+      if (typeof contactPhone === 'string') {
+        restaurant.contactPhone = contactPhone.trim().slice(0, 40);
+      }
+      if (typeof contactEmail === 'string' && contactEmail.trim().length > 0) {
+        restaurant.contactEmail = contactEmail.trim().slice(0, 80);
+      }
+      if (typeof openingHours === 'string') {
+        restaurant.openingHours = openingHours.trim().slice(0, 80);
+      }
       if (typeof isActive === 'boolean') {
         restaurant.isActive = isActive;
       }
@@ -3472,6 +3528,74 @@ ${compactItems}`;
       db.gameScores = (db.gameScores ?? []).filter((s) => s.restaurantId !== restaurantId);
       saveDb(db);
       res.json({ cleared: before - db.gameScores.length });
+    },
+  );
+
+  app.post(
+    '/api/super/admins',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (requester?.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only Primary Super Admin can add Co-Super Admins.' });
+        return;
+      }
+      const { name, email, password } = req.body as {
+        name?: string;
+        email?: string;
+        password?: string;
+      };
+      const cleanName = String(name ?? '').trim();
+      const cleanEmail = String(email ?? '').trim().toLowerCase();
+      const rawPassword = String(password ?? '');
+      if (cleanName.length < 2 || !cleanEmail.includes('@') || rawPassword.length < 6) {
+        res.status(400).json({ error: 'Valid name, email, and 6+ character password are required.' });
+        return;
+      }
+      if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+        res.status(409).json({ error: 'An account with this email already exists.' });
+        return;
+      }
+      const newCoAdmin = {
+        id: `usr-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId: null,
+        name: cleanName.slice(0, 80),
+        email: cleanEmail.slice(0, 100),
+        passwordHash: hashPassword(rawPassword),
+        role: 'super_admin' as const,
+        isCoSuperAdmin: true,
+        serviceScope: 'both' as const,
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+      db.users.push(newCoAdmin);
+      saveDb(db);
+      res.status(201).json({ admin: toPublicUser(newCoAdmin) });
+    },
+  );
+
+  app.patch(
+    '/api/super/admins/:id',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (requester?.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only Primary Super Admin can manage Co-Super Admins.' });
+        return;
+      }
+      const target = db.users.find((u) => u.id === req.params.id && u.role === 'super_admin');
+      if (!target || !target.isCoSuperAdmin) {
+        res.status(404).json({ error: 'Co-Super Admin not found.' });
+        return;
+      }
+      const { active } = req.body as { active?: boolean };
+      if (typeof active === 'boolean') {
+        target.active = active;
+      }
+      saveDb(db);
+      res.json({ admin: toPublicUser(target) });
     },
   );
 
