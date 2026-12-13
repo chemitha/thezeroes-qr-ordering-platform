@@ -391,7 +391,7 @@ export function KitchenDashboard({
               ))}
             </div>
             <span className="text-xs text-slate-400">
-              Blue border = Dining Table · Sky border = Hotel Room Tray
+              Blue = Dining Table · Purple = Hotel Room Tray
             </span>
           </>
         ) : effectiveScope === 'none' ? (
@@ -532,10 +532,10 @@ export function KitchenDashboard({
                   const stageTheme =
                     col.key === 'received'
                       ? {
-                          border: isRoom ? 'border-[#38BDF8]' : 'border-[#0A84FF]',
-                          headerBg: isRoom ? 'bg-[#0284C7] text-white' : 'bg-[#0A84FF] text-white',
+                          border: isRoom ? 'border-[#A855F7]' : 'border-[#0A84FF]',
+                          headerBg: isRoom ? 'bg-[#9333EA] text-white' : 'bg-[#0A84FF] text-white',
                           subText: 'text-white/85',
-                          qtyBadge: 'bg-[#0A84FF] text-white',
+                          qtyBadge: isRoom ? 'bg-[#9333EA] text-white' : 'bg-[#0A84FF] text-white',
                         }
                       : col.key === 'preparing'
                         ? {
