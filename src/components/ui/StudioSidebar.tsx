@@ -49,40 +49,65 @@ export function StudioSidebar<T extends string>({
 
   return (
     <aside
+      onClick={collapsed ? onToggleCollapse : undefined}
+      title={collapsed ? 'Click empty space to expand sidebar' : undefined}
       className={`${
-        collapsed ? 'w-[72px]' : 'w-64'
+        collapsed ? 'w-[72px] cursor-col-resize' : 'w-64'
       } sticky top-0 h-screen ios-glass border-r-[0.5px] border-[#C6C6C8] hidden lg:flex flex-col justify-between shrink-0 transition-[width] duration-200 ease-out no-print`}
     >
       <div className="min-w-0">
-        <div className="h-16 px-3.5 border-b-[0.5px] border-[#C6C6C8]/80 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-[#007AFF] text-white text-xs font-bold flex items-center justify-center shrink-0">
-              {initials}
-            </div>
-            {!collapsed && (
-              <div className="min-w-0">
-                <div className="text-[14px] font-bold tracking-[-0.01em] text-black truncate">
-                  {title}
+        <div
+          className={`h-16 px-3.5 border-b-[0.5px] border-[#C6C6C8]/80 flex items-center ${
+            collapsed ? 'justify-center' : 'justify-between gap-2'
+          }`}
+        >
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCollapse();
+              }}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="group relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ios-press shrink-0"
+            >
+              <span className="w-9 h-9 rounded-full bg-[#007AFF] text-white text-xs font-bold flex items-center justify-center transition-opacity duration-150 group-hover:opacity-0">
+                {initials}
+              </span>
+              <span className="absolute inset-0 rounded-[10px] bg-[#767680]/12 flex items-center justify-center text-[#3C3C43] hover:text-black opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                <PanelLeftOpen className="w-4 h-4" />
+              </span>
+            </button>
+          ) : (
+            <>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-[#007AFF] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  {initials}
                 </div>
-                {subtitle && (
-                  <div className="text-[11px] text-[#3C3C43]/65 truncate">{subtitle}</div>
-                )}
+                <div className="min-w-0">
+                  <div className="text-[14px] font-bold tracking-[-0.01em] text-black truncate">
+                    {title}
+                  </div>
+                  {subtitle && (
+                    <div className="text-[11px] text-[#3C3C43]/65 truncate">{subtitle}</div>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="w-8 h-8 rounded-[10px] hover:bg-[#767680]/12 flex items-center justify-center text-[#3C3C43] hover:text-black cursor-pointer shrink-0 ios-press"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="w-4 h-4" />
-            ) : (
-              <PanelLeftClose className="w-4 h-4" />
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCollapse();
+                }}
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                className="w-8 h-8 rounded-[10px] hover:bg-[#767680]/12 flex items-center justify-center text-[#3C3C43] hover:text-black cursor-pointer shrink-0 ios-press"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </>
+          )}
         </div>
 
         <nav aria-label="Primary sidebar navigation" className="p-2.5 space-y-1">
@@ -93,7 +118,10 @@ export function StudioSidebar<T extends string>({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onSelect(item.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect(item.id);
+                }}
                 title={collapsed ? item.label : undefined}
                 className={`relative w-full h-10 px-3 rounded-[10px] text-[14px] font-semibold flex items-center ${
                   collapsed ? 'justify-center' : 'justify-between'
@@ -123,7 +151,10 @@ export function StudioSidebar<T extends string>({
       </div>
 
       {footer && (
-        <div className="p-2.5 border-t-[0.5px] border-[#C6C6C8]/80 space-y-1.5">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="p-2.5 border-t-[0.5px] border-[#C6C6C8]/80 space-y-1.5 cursor-default"
+        >
           {footer}
         </div>
       )}

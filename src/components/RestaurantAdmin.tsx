@@ -3,6 +3,7 @@ import { Reorder } from 'motion/react';
 import {
   BarChart3,
   BedDouble,
+  ChefHat,
   ChevronLeft,
   ClipboardList,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   Home,
   LayoutDashboard,
   Lock,
+  LogOut,
   MessageSquareHeart,
   Pencil,
   Plus,
@@ -23,6 +25,7 @@ import {
   Trophy,
   Undo2,
   Upload,
+  Users,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
@@ -1350,25 +1353,37 @@ export function RestaurantAdmin({
               type="button"
               onClick={() => onNavigate('/kitchen')}
               title="Open Kitchen Display"
-              className="w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black flex items-center justify-center lg:justify-start gap-2 cursor-pointer ios-press"
+              aria-label="Open Kitchen Display"
+              className={`w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black flex items-center ${
+                sidebarCollapsed ? 'justify-center' : 'justify-start gap-2'
+              } cursor-pointer ios-press`}
             >
-              <span className="truncate">{sidebarCollapsed ? 'KDS' : 'Open Kitchen Display'}</span>
+              <ChefHat className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Open Kitchen Display</span>}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/waiter')}
               title="Open Waiter & Runner"
-              className="w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black flex items-center justify-center lg:justify-start gap-2 cursor-pointer ios-press"
+              aria-label="Open Waiter & Runner"
+              className={`w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black flex items-center ${
+                sidebarCollapsed ? 'justify-center' : 'justify-start gap-2'
+              } cursor-pointer ios-press`}
             >
-              <span className="truncate">{sidebarCollapsed ? 'Waiter' : 'Open Waiter & Runner'}</span>
+              <Users className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Open Waiter &amp; Runner</span>}
             </button>
             <button
               type="button"
               onClick={onLogout}
               title="Sign Out"
-              className="w-full h-9 px-3 rounded-[10px] border border-black/10 hover:bg-black/5 text-xs font-medium text-[#3C3C43] flex items-center justify-center lg:justify-start cursor-pointer"
+              aria-label="Sign Out"
+              className={`w-full h-9 px-3 rounded-[10px] border border-black/10 hover:bg-black/5 text-xs font-medium text-[#3C3C43] flex items-center ${
+                sidebarCollapsed ? 'justify-center' : 'justify-start gap-2'
+              } cursor-pointer`}
             >
-              <span className="truncate">{sidebarCollapsed ? 'Exit' : 'Sign Out'}</span>
+              <LogOut className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Sign Out</span>}
             </button>
           </>
         }
