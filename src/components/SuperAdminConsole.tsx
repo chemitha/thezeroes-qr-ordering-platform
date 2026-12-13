@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   DatabaseBackup,
   Download,
-  Eye,
   Lock,
   Pencil,
   Plus,
@@ -667,22 +666,20 @@ export function SuperAdminConsole({
                       const provisionedMode = normalizeServiceMode(r.provisionedServiceMode);
                       const activeMode = normalizeServiceMode(r.activeServiceMode);
                       return (
-                        <tr key={r.id} className="hover:bg-[#F2F2F7]/50 transition-colors">
+                        <tr
+                          key={r.id}
+                          onClick={() => setDetailTarget(r)}
+                          className="hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer group"
+                        >
                           <td className="py-3.5 px-4">
-                            <button
-                              type="button"
-                              onClick={() => setDetailTarget(r)}
-                              className="text-left group cursor-pointer"
-                            >
-                              <div className="font-bold text-black group-hover:text-[#007AFF] transition-colors">
-                                {r.name}
-                              </div>
-                              <div className="font-mono text-xs text-[#3C3C43]/70">
-                                /{r.slug} · {r.contactEmail}
-                              </div>
-                            </button>
+                            <div className="font-bold text-black group-hover:text-[#007AFF] transition-colors">
+                              {r.name}
+                            </div>
+                            <div className="font-mono text-xs text-[#3C3C43]/70">
+                              /{r.slug} · {r.contactEmail}
+                            </div>
                           </td>
-                          <td className="py-3.5 px-4">
+                          <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                             <CustomDropdown
                               variant="pill"
                               disabled={isCoSuper}
@@ -725,23 +722,10 @@ export function SuperAdminConsole({
                               {r.isActive ? 'Active' : 'Deactivated'}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => setDetailTarget(r)}
-                              className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1 cursor-pointer ios-press"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              Details
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openEditProperty(r)}
-                              className="h-8 px-3 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/18 text-xs font-semibold text-[#007AFF] inline-flex items-center gap-1 cursor-pointer ios-press"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              Edit
-                            </button>
+                          <td
+                            className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <button
                               type="button"
                               onClick={() => handleExtendTrial(r)}
