@@ -1520,14 +1520,17 @@ export function SuperAdminConsole({
         )}
       </main>
 
-      {/* Property Details Sheet */}
+      {/* Property Details & Edit Property Sheet (single sheet avoids history race) */}
       <IosSheet
-        open={Boolean(detailTarget)}
-        onClose={() => setDetailTarget(null)}
-        ariaLabel="Property details"
+        open={Boolean(detailTarget || editTarget)}
+        onClose={() => {
+          setDetailTarget(null);
+          setEditTarget(null);
+        }}
+        ariaLabel={editTarget ? 'Edit property' : 'Property details'}
         maxWidthClass="sm:max-w-lg"
       >
-        {detailTarget && (
+        {detailTarget && !editTarget && (
           <div className="p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1641,15 +1644,6 @@ export function SuperAdminConsole({
             </div>
           </div>
         )}
-      </IosSheet>
-
-      {/* Edit Property Sheet */}
-      <IosSheet
-        open={Boolean(editTarget)}
-        onClose={() => setEditTarget(null)}
-        ariaLabel="Edit property"
-        maxWidthClass="sm:max-w-lg"
-      >
         {editTarget && (
           <form onSubmit={handleSavePropertyEdit} className="p-6 space-y-4">
             <div className="flex items-center justify-between">
