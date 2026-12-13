@@ -8,6 +8,8 @@ interface LoginModalProps {
   onLogin: (email: string, password: string) => Promise<void>;
   onGoogleSuccess?: (session: AuthSession) => void;
   onBack: () => void;
+  onNavigate?: (path: string) => void;
+  demoMode?: boolean;
 }
 
 const DEMO_ACCOUNTS = [
@@ -55,9 +57,15 @@ const DEMO_ACCOUNTS = [
   },
 ];
 
-export function LoginModal({ onLogin, onGoogleSuccess, onBack }: LoginModalProps) {
-  const [email, setEmail] = useState('owner@ceylonroast.lk');
-  const [password, setPassword] = useState('demo-owner');
+export function LoginModal({
+  onLogin,
+  onGoogleSuccess,
+  onBack,
+  onNavigate,
+  demoMode = true,
+}: LoginModalProps) {
+  const [email, setEmail] = useState(demoMode ? 'owner@ceylonroast.lk' : '');
+  const [password, setPassword] = useState(demoMode ? 'demo-owner' : '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedCount, setFailedCount] = useState(0);
@@ -214,8 +222,8 @@ export function LoginModal({ onLogin, onGoogleSuccess, onBack }: LoginModalProps
           Back to Portal
         </button>
 
-        <div className="bg-white rounded-[24px] ios-shadow-card overflow-hidden grid md:grid-cols-12">
-          <div className="md:col-span-7 p-8">
+        <div className={`bg-white rounded-[24px] ios-shadow-card overflow-hidden grid ${demoMode ? 'md:grid-cols-12' : 'max-w-lg mx-auto'}`}>
+          <div className={`${demoMode ? 'md:col-span-7' : ''} p-8`}>
             <div className="flex items-center gap-2 mb-2">
               <div className="w-7 h-7 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
                 <Lock className="w-3.5 h-3.5" />
@@ -363,8 +371,22 @@ export function LoginModal({ onLogin, onGoogleSuccess, onBack }: LoginModalProps
                 </div>
               )}
             </div>
+
+            {onNavigate && (
+              <p className="mt-4 text-[11px] text-slate-500 text-center leading-relaxed">
+                By signing in, you agree to our{' '}
+                <button type="button" onClick={() => onNavigate('/terms')} className="text-blue-600 hover:underline cursor-pointer">
+                  Terms of Service
+                </button>{' '}
+                and{' '}
+                <button type="button" onClick={() => onNavigate('/privacy')} className="text-blue-600 hover:underline cursor-pointer">
+                  Privacy Policy
+                </button>.
+              </p>
+            )}
           </div>
 
+          {demoMode && (
           <div className="md:col-span-5 bg-slate-950 text-white p-8 flex flex-col justify-between">
             <div>
               <h2 className="text-sm font-semibold text-slate-200 mb-1">
@@ -403,6 +425,7 @@ export function LoginModal({ onLogin, onGoogleSuccess, onBack }: LoginModalProps
               Sessions are verified server-side and scoped strictly to each tenant.
             </p>
           </div>
+          )}
         </div>
       </div>
     </div>

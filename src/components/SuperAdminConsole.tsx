@@ -27,6 +27,8 @@ import type {
   AuthSession,
   BackupMeta,
   ErrorLogEntry,
+  PlatformConfig,
+  PrivacyRequest,
   Restaurant,
   ServiceMode,
   StaffUser,
@@ -57,6 +59,8 @@ interface SuperOverviewResponse {
   coSuperAdmins?: StaffUser[];
   errorLogs: ErrorLogEntry[];
   backups: BackupMeta[];
+  platformConfig?: PlatformConfig;
+  privacyRequests?: PrivacyRequest[];
 }
 
 interface SuperAdminConsoleProps {
@@ -77,7 +81,19 @@ export function SuperAdminConsole({
   const isCoSuper = Boolean(session.user.isCoSuperAdmin);
   const [data, setData] = useState<SuperOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'tenants' | 'admins' | 'backups' | 'logs'>('tenants');
+  const [tab, setTab] = useState<'tenants' | 'admins' | 'backups' | 'logs' | 'legal'>('tenants');
+  const [demoSheetOpen, setDemoSheetOpen] = useState(false);
+  const [deactivateDemoData, setDeactivateDemoData] = useState(true);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [bizForm, setBizForm] = useState({
+    businessName: '',
+    registrationNo: '',
+    businessAddress: '',
+    supportEmail: '',
+    supportPhone: '',
+    dpoContact: '',
+  });
+  const [bizBusy, setBizBusy] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -129,6 +145,16 @@ export function SuperAdminConsole({
         token: session.token,
       });
       setData(res);
+      if (res.platformConfig) {
+        setBizForm({
+          businessName: res.platformConfig.businessName ?? '',
+          registrationNo: res.platformConfig.registrationNo ?? '',
+          businessAddress: res.platformConfig.businessAddress ?? '',
+          supportEmail: res.platformConfig.supportEmail ?? '',
+          supportPhone: res.platformConfig.supportPhone ?? '',
+          dpoContact: res.platformConfig.dpoContact ?? '',
+        });
+      }
       setErrorMsg(null);
       if (accountBlockedReason && !accountRestored) {
         setAccountRestored(true);
@@ -189,6 +215,66 @@ export function SuperAdminConsole({
       if (interval !== null) window.clearInterval(interval);
     };
   }, [loadOverview, hasPendingCoAdmins, isCoSuper, accountBlockedReason, accountRestored]);
+
+  const handleToggleDemoMode = async () => {
+    const nextDemoMode = data?.platformConfig?.demoMode === false;
+    setDemoBusy(true);
+    setErrorMsg(null);
+    try {
+      await apiRequest('/api/super/platform-mode', {
+        method: 'PATCH',
+        token: session.token,
+        body: {
+          demoMode: nextDemoMode,
+          deactivateDemoData: !nextDemoMode && deactivateDemoData,
+        },
+      });
+      setDemoSheetOpen(false);
+      setBanner(
+        nextDemoMode
+          ? 'Demo Mode enabled. Quick Demo Logins & QR Simulator are now visible.'
+          : 'Live Production Mode active. Demo auto-logins, Quick Demo Accounts, and public QR simulator are disabled.',
+      );
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to switch platform mode.');
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  const handleSaveBusinessDetails = async (e: FormEvent) => {
+    e.preventDefault();
+    setBizBusy(true);
+    setErrorMsg(null);
+    try {
+      await apiRequest('/api/super/business-details', {
+        method: 'PATCH',
+        token: session.token,
+        body: bizForm,
+      });
+      setBanner('Business & legal details updated across Privacy Policy, Terms, and footers.');
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update business details.');
+    } finally {
+      setBizBusy(false);
+    }
+  };
+
+  const handleTogglePrivacyRequest = async (reqItem: PrivacyRequest) => {
+    const nextStatus = reqItem.status === 'open' ? 'completed' : 'open';
+    try {
+      await apiRequest(`/api/super/privacy-requests/${encodeURIComponent(reqItem.id)}`, {
+        method: 'PATCH',
+        token: session.token,
+        body: { status: nextStatus },
+      });
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update request status.');
+    }
+  };
 
   const handleCreateTenant = async (e: FormEvent) => {
     e.preventDefault();
@@ -574,6 +660,19 @@ export function SuperAdminConsole({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {!isCoSuper && (
+            <button
+              type="button"
+              onClick={() => setDemoSheetOpen(true)}
+              className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press whitespace-nowrap ${
+                data?.platformConfig?.demoMode === false
+                  ? 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
+                  : 'bg-[#FF9500]/15 text-[#FF9500] hover:bg-[#FF9500]/25'
+              }`}
+            >
+              {data?.platformConfig?.demoMode === false ? 'Live Production' : 'Demo Mode · End'}
+            </button>
+          )}
           {onToggleTheme && (
             <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
           )}
@@ -655,6 +754,14 @@ export function SuperAdminConsole({
                   : []),
                 { id: 'backups', label: `Daily Backups (${data?.backups.length ?? 0})` },
                 { id: 'logs', label: `Error Logs (${data?.errorLogs.length ?? 0})` },
+                ...(!isCoSuper
+                  ? [
+                      {
+                        id: 'legal' as const,
+                        label: `Legal & PDPA (${(data?.privacyRequests ?? []).filter((r) => r.status === 'open').length})`,
+                      },
+                    ]
+                  : []),
               ]}
             />
           </div>
@@ -1163,6 +1270,131 @@ export function SuperAdminConsole({
           </div>
         )}
 
+        {/* Legal & PDPA Compliance Tab (Primary Super Admin) */}
+        {tab === 'legal' && !isCoSuper && (
+          <div className="grid lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={handleSaveBusinessDetails}
+              className="lg:col-span-5 bg-white border border-black/8 rounded-[22px] p-6 space-y-3 self-start"
+            >
+              <h2 className="text-base font-bold text-black">
+                Business &amp; Legal Identity (LK 2027)
+              </h2>
+              <p className="text-xs text-[#3C3C43]/70">
+                Displayed on Privacy Policy, Terms of Service, and public footers.
+              </p>
+              <input
+                type="text"
+                required
+                value={bizForm.businessName}
+                onChange={(e) => setBizForm((f) => ({ ...f, businessName: e.target.value }))}
+                placeholder="Business / Entity Name"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+              />
+              <input
+                type="text"
+                value={bizForm.registrationNo}
+                onChange={(e) => setBizForm((f) => ({ ...f, registrationNo: e.target.value }))}
+                placeholder="Business Registration No. (PV-...)"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={bizForm.businessAddress}
+                onChange={(e) => setBizForm((f) => ({ ...f, businessAddress: e.target.value }))}
+                placeholder="Registered Address"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+              />
+              <input
+                type="email"
+                required
+                value={bizForm.supportEmail}
+                onChange={(e) => setBizForm((f) => ({ ...f, supportEmail: e.target.value }))}
+                placeholder="Support Email"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+              />
+              <input
+                type="text"
+                value={bizForm.supportPhone}
+                onChange={(e) => setBizForm((f) => ({ ...f, supportPhone: e.target.value }))}
+                placeholder="Support Phone"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+              />
+              <input
+                type="email"
+                value={bizForm.dpoContact}
+                onChange={(e) => setBizForm((f) => ({ ...f, dpoContact: e.target.value }))}
+                placeholder="DPO / Privacy Contact Email"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={bizBusy}
+                className="w-full h-10 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press disabled:opacity-50"
+              >
+                {bizBusy ? 'Saving...' : 'Save Business Details'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-black">
+                    Data &amp; Grievance Requests ({data?.privacyRequests?.length ?? 0})
+                  </h2>
+                  <p className="text-xs text-[#3C3C43]/70">
+                    PDPA data export, deletion, correction, and CAA consumer grievance requests.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/privacy')}
+                  className="h-8 px-3 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer"
+                >
+                  View Legal Pages
+                </button>
+              </div>
+              {(data?.privacyRequests ?? []).length === 0 ? (
+                <p className="text-xs text-[#3C3C43]/70 py-4">No privacy or grievance requests submitted yet.</p>
+              ) : (
+                <div className="divide-y divide-black/6">
+                  {(data?.privacyRequests ?? []).map((item) => (
+                    <div key={item.id} className="py-3 flex items-start justify-between gap-3 text-xs">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-black">{item.requesterName}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[10px] font-bold uppercase">
+                            {item.type}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              item.status === 'completed'
+                                ? 'bg-[#34C759]/15 text-[#15803D]'
+                                : 'bg-[#FF9500]/15 text-[#FF9500]'
+                            }`}
+                          >
+                            {item.status}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[#3C3C43]/70">{item.requesterEmail}</div>
+                        <p className="text-[#3C3C43]/85 leading-relaxed">{item.details}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleTogglePrivacyRequest(item)}
+                        className="h-7 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[11px] font-semibold text-black shrink-0 cursor-pointer"
+                      >
+                        {item.status === 'open' ? 'Mark Done' : 'Reopen'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Backups Table */}
         {tab === 'backups' && (
           <div className="bg-white border border-black/8 rounded-[22px] overflow-hidden">
@@ -1582,6 +1814,70 @@ export function SuperAdminConsole({
         )}
       </IosSheet>
 
+      {/* Platform Mode (Demo -> Live Production) Confirmation Drawer */}
+      <IosSheet
+        open={demoSheetOpen}
+        onClose={() => {
+          if (!demoBusy) setDemoSheetOpen(false);
+        }}
+        ariaLabel="Platform Mode Settings"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="p-6 space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-black">
+              {data?.platformConfig?.demoMode === false
+                ? 'Switch back to Demo Mode?'
+                : 'End Demo Mode · Go Live Production'}
+            </h2>
+            <p className="text-xs text-[#3C3C43]/75 mt-1 leading-relaxed">
+              {data?.platformConfig?.demoMode === false
+                ? 'Re-enabling Demo Mode will restore the Quick Demo Accounts panel, auto-login shortcuts, and public QR simulator for testing.'
+                : 'Ending Demo Mode hides Quick Demo Accounts on /login, removes auto-login buttons and the QR simulator on /, and stops /api/public/restaurants from exposing tenant QR codes.'}
+            </p>
+          </div>
+          {data?.platformConfig?.demoMode !== false && (
+            <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#F2F2F7] text-xs text-[#3C3C43] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deactivateDemoData}
+                onChange={(e) => setDeactivateDemoData(e.target.checked)}
+                className="mt-0.5 rounded"
+              />
+              <span>
+                Also deactivate sample demo tenants (<strong>Ceylon Roast</strong>, <strong>Kandy Spice</strong>) and <span className="font-mono">demo-*</span> staff logins.
+              </span>
+            </label>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={demoBusy}
+              onClick={() => setDemoSheetOpen(false)}
+              className="h-9 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={demoBusy}
+              onClick={() => void handleToggleDemoMode()}
+              className={`h-9 px-5 rounded-full text-white text-xs font-semibold cursor-pointer ios-press disabled:opacity-50 ${
+                data?.platformConfig?.demoMode === false
+                  ? 'bg-[#FF9500] hover:bg-[#E08600]'
+                  : 'bg-[#34C759] hover:bg-[#28B34C]'
+              }`}
+            >
+              {demoBusy
+                ? 'Updating...'
+                : data?.platformConfig?.demoMode === false
+                  ? 'Enable Demo Mode'
+                  : 'Confirm · Go Live'}
+            </button>
+          </div>
+        </div>
+      </IosSheet>
+
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Super Admin navigation"
@@ -1594,6 +1890,9 @@ export function SuperAdminConsole({
             : []),
           { id: 'backups' as const, label: 'Backups', icon: DatabaseBackup },
           { id: 'logs' as const, label: 'Logs', icon: AlertTriangle },
+          ...(!isCoSuper
+            ? [{ id: 'legal' as const, label: 'Legal', icon: ShieldCheck }]
+            : []),
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;

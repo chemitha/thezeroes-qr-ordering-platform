@@ -12,7 +12,7 @@ import { PortalLanding } from './components/PortalLanding';
 import { RestaurantAdmin } from './components/RestaurantAdmin';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { WaiterScreen } from './components/WaiterScreen';
-import type { AuthSession, ThemePreference } from './shared/types';
+import type { AuthSession, PlatformConfig, ThemePreference } from './shared/types';
 import { apiRequest } from './utils/api';
 import {
   applyThemeClass,
@@ -23,6 +23,8 @@ import {
 } from './utils/theme';
 import { ThemeSwitch } from './components/ui/ThemeSwitch';
 import { PasswordInput } from './components/ui/PasswordInput';
+import { LegalPages, type LegalPageSlug } from './components/LegalPages';
+import { CookieNoticeBanner } from './components/CookieNoticeBanner';
 
 function resolveInitialPath(): string {
   return window.location.pathname || '/';
@@ -93,6 +95,35 @@ export default function App() {
   const [resetPasswordVal, setResetPasswordVal] = useState('');
   const [resetSubmitting, setResetSubmitting] = useState(false);
   const [resetMessage, setResetMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [platformStatus, setPlatformStatus] = useState<{
+    demoMode: boolean;
+    business: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
+  }>({
+    demoMode: true,
+    business: {
+      businessName: 'TheZeroes Hospitality Systems',
+      registrationNo: '',
+      businessAddress: 'Colombo, Sri Lanka',
+      supportEmail: 'support@thezeroes.lk',
+      supportPhone: '',
+      dpoContact: 'privacy@thezeroes.lk',
+    },
+  });
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{
+      demoMode: boolean;
+      business: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
+    }>('/api/public/platform-status')
+      .then((res) => {
+        if (active) setPlatformStatus({ demoMode: res.demoMode, business: res.business });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -247,14 +278,29 @@ export default function App() {
       );
     }
 
+    const legalSlugs: LegalPageSlug[] = ['privacy', 'terms', 'cookies', 'refunds', 'data-request'];
+    const cleanSlug = pathname.replace(/^\//, '').replace(/\/$/, '') as LegalPageSlug;
+    if (legalSlugs.includes(cleanSlug)) {
+      return (
+        <LegalPages
+          page={cleanSlug}
+          business={platformStatus.business}
+          session={session}
+          onNavigate={navigate}
+        />
+      );
+    }
+
     if (pathname === '/login') {
       return (
         <LoginModal
+          demoMode={platformStatus.demoMode}
           onLogin={(email, password) => performLogin(email, password)}
           onGoogleSuccess={(authRes) => {
             setSession(authRes);
             redirectByRole(authRes);
           }}
+          onNavigate={navigate}
           onBack={() => navigate('/')}
         />
       );
@@ -264,11 +310,13 @@ export default function App() {
       if (!session || session.user.role === 'super_admin') {
         return (
           <LoginModal
+            demoMode={platformStatus.demoMode}
             onLogin={(email, password) => performLogin(email, password, '/kitchen')}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/kitchen');
             }}
+            onNavigate={navigate}
             onBack={() => navigate('/')}
           />
         );
@@ -288,11 +336,13 @@ export default function App() {
       if (!session || session.user.role === 'super_admin') {
         return (
           <LoginModal
+            demoMode={platformStatus.demoMode}
             onLogin={(email, password) => performLogin(email, password, '/waiter')}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/waiter');
             }}
+            onNavigate={navigate}
             onBack={() => navigate('/')}
           />
         );
@@ -312,11 +362,13 @@ export default function App() {
       if (!session || session.user.role !== 'restaurant_owner') {
         return (
           <LoginModal
+            demoMode={platformStatus.demoMode}
             onLogin={(email, password) => performLogin(email, password, '/admin')}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/admin');
             }}
+            onNavigate={navigate}
             onBack={() => navigate('/')}
           />
         );
@@ -339,11 +391,13 @@ export default function App() {
       if (!session || session.user.role !== 'super_admin') {
         return (
           <LoginModal
+            demoMode={platformStatus.demoMode}
             onLogin={(email, password) => performLogin(email, password, '/superadmin')}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/superadmin');
             }}
+            onNavigate={navigate}
             onBack={() => navigate('/')}
           />
         );
@@ -362,6 +416,8 @@ export default function App() {
     return (
       <PortalLanding
         session={session}
+        demoMode={platformStatus.demoMode}
+        business={platformStatus.business}
         onNavigate={navigate}
         onQuickDemoLogin={(email, password, targetPath) =>
           performLogin(email, password, targetPath)
@@ -477,6 +533,7 @@ export default function App() {
           {renderPage()}
         </motion.div>
       </AnimatePresence>
+      <CookieNoticeBanner onNavigate={navigate} />
     </>
   );
 }

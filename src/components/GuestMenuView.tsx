@@ -2407,6 +2407,11 @@ export function GuestMenuView({
               >
                 {feedbackBusy ? 'Sending...' : 'Send Feedback'}
               </button>
+              <p className="text-[11px] text-[#3C3C43]/65 text-center leading-relaxed">
+                By submitting, your feedback is shared with the venue under our{' '}
+                <a href="/privacy" className="text-[#007AFF] underline">Privacy Policy</a> and{' '}
+                <a href="/terms" className="text-[#007AFF] underline">Terms</a>.
+              </p>
             </form>
         </div>
       </IosSheet>

@@ -16,7 +16,7 @@ import {
   normalizeServiceMode,
   resolveEffectiveServiceMode,
 } from '../shared/orderLogic';
-import type { AuthSession, ServiceLocationType, ServiceMode } from '../shared/types';
+import type { AuthSession, PlatformConfig, ServiceLocationType, ServiceMode } from '../shared/types';
 import { apiRequest } from '../utils/api';
 import { CustomDropdown } from './ui/CustomDropdown';
 
@@ -42,12 +42,16 @@ interface PublicRestaurantSummary {
 
 interface PortalLandingProps {
   session: AuthSession | null;
+  demoMode?: boolean;
+  business?: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
   onNavigate: (path: string) => void;
   onQuickDemoLogin: (email: string, password: string, targetPath: string) => Promise<void>;
 }
 
 export function PortalLanding({
   session,
+  demoMode = true,
+  business,
   onNavigate,
   onQuickDemoLogin,
 }: PortalLandingProps) {
@@ -197,7 +201,9 @@ export function PortalLanding({
               onClick={() =>
                 session?.user.role === 'kitchen' || session?.user.role === 'restaurant_owner'
                   ? onNavigate('/kitchen')
-                  : handleLaunchRole('nav-kitchen', 'kitchen@ceylonroast.lk', 'demo-kitchen', '/kitchen')
+                  : demoMode
+                    ? handleLaunchRole('nav-kitchen', 'kitchen@ceylonroast.lk', 'demo-kitchen', '/kitchen')
+                    : onNavigate('/kitchen')
               }
               className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -208,7 +214,9 @@ export function PortalLanding({
               onClick={() =>
                 session?.user.role === 'waiter' || session?.user.role === 'restaurant_owner'
                   ? onNavigate('/waiter')
-                  : handleLaunchRole('nav-waiter', 'waiter@ceylonroast.lk', 'demo-waiter', '/waiter')
+                  : demoMode
+                    ? handleLaunchRole('nav-waiter', 'waiter@ceylonroast.lk', 'demo-waiter', '/waiter')
+                    : onNavigate('/waiter')
               }
               className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -219,7 +227,9 @@ export function PortalLanding({
               onClick={() =>
                 session?.user.role === 'restaurant_owner'
                   ? onNavigate('/admin')
-                  : handleLaunchRole('nav-admin', 'owner@ceylonroast.lk', 'demo-owner', '/admin')
+                  : demoMode
+                    ? handleLaunchRole('nav-admin', 'owner@ceylonroast.lk', 'demo-owner', '/admin')
+                    : onNavigate('/admin')
               }
               className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -230,7 +240,9 @@ export function PortalLanding({
               onClick={() =>
                 session?.user.role === 'super_admin'
                   ? onNavigate('/superadmin')
-                  : handleLaunchRole('nav-super', 'admin@thezeroes.lk', 'demo-super', '/superadmin')
+                  : demoMode
+                    ? handleLaunchRole('nav-super', 'admin@thezeroes.lk', 'demo-super', '/superadmin')
+                    : onNavigate('/superadmin')
               }
               className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -299,7 +311,8 @@ export function PortalLanding({
               </div>
             </div>
 
-            {/* Interactive Table & Room QR Simulator Card (Elevated Dark Card) */}
+            {/* Interactive Table & Room QR Simulator Card (Demo Mode Only) */}
+            {demoMode ? (
             <div className="lg:col-span-5 bg-[#1C1C1E] border border-white/10 rounded-[24px] p-5 sm:p-6 flex flex-col justify-between min-w-0">
               <div>
                 <div className="flex items-center justify-between gap-4 mb-4">
@@ -431,6 +444,31 @@ export function PortalLanding({
                 </button>
               </div>
             </div>
+            ) : (
+            <div className="lg:col-span-5 bg-[#1C1C1E] border border-white/10 rounded-[24px] p-6 flex flex-col justify-between min-w-0">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 className="text-base font-semibold text-white">
+                    Live Production Platform
+                  </h2>
+                  <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Guests scan the physical QR code at their table or hotel room to order. Staff and property admins sign in with verified credentials or Google Sign-In.
+                </p>
+              </div>
+              <div className="mt-6 pt-5 border-t border-slate-800 flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-400">Staff &amp; Admin Portal</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/login')}
+                  className="px-4 py-2 bg-white text-slate-950 hover:bg-slate-100 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Sign In
+                </button>
+              </div>
+            </div>
+            )}
           </div>
         </section>
 
@@ -466,16 +504,13 @@ export function PortalLanding({
                 type="button"
                 disabled={busyRole !== null}
                 onClick={() =>
-                  handleLaunchRole(
-                    'card-kitchen',
-                    'kitchen@ceylonroast.lk',
-                    'demo-kitchen',
-                    '/kitchen',
-                  )
+                  demoMode
+                    ? handleLaunchRole('card-kitchen', 'kitchen@ceylonroast.lk', 'demo-kitchen', '/kitchen')
+                    : onNavigate('/kitchen')
                 }
                 className="mt-6 w-full h-11 px-4 rounded-full bg-black hover:bg-black/85 text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
               >
-                {busyRole === 'card-kitchen' ? 'Opening...' : 'Launch Kitchen Tablet'}
+                {busyRole === 'card-kitchen' ? 'Opening...' : demoMode ? 'Launch Kitchen Tablet' : 'Sign In to Kitchen'}
               </button>
             </div>
 
@@ -494,16 +529,13 @@ export function PortalLanding({
                 type="button"
                 disabled={busyRole !== null}
                 onClick={() =>
-                  handleLaunchRole(
-                    'card-waiter',
-                    'waiter@ceylonroast.lk',
-                    'demo-waiter',
-                    '/waiter',
-                  )
+                  demoMode
+                    ? handleLaunchRole('card-waiter', 'waiter@ceylonroast.lk', 'demo-waiter', '/waiter')
+                    : onNavigate('/waiter')
                 }
                 className="mt-6 w-full h-11 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
               >
-                {busyRole === 'card-waiter' ? 'Opening...' : 'Launch Runner Screen'}
+                {busyRole === 'card-waiter' ? 'Opening...' : demoMode ? 'Launch Runner Screen' : 'Sign In to Waiter'}
               </button>
             </div>
 
@@ -522,16 +554,13 @@ export function PortalLanding({
                 type="button"
                 disabled={busyRole !== null}
                 onClick={() =>
-                  handleLaunchRole(
-                    'card-admin',
-                    'owner@ceylonroast.lk',
-                    'demo-owner',
-                    '/admin',
-                  )
+                  demoMode
+                    ? handleLaunchRole('card-admin', 'owner@ceylonroast.lk', 'demo-owner', '/admin')
+                    : onNavigate('/admin')
                 }
                 className="mt-6 w-full h-11 px-4 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
               >
-                {busyRole === 'card-admin' ? 'Opening...' : 'Open Property Admin'}
+                {busyRole === 'card-admin' ? 'Opening...' : demoMode ? 'Open Property Admin' : 'Sign In to Admin'}
               </button>
             </div>
 
@@ -550,16 +579,13 @@ export function PortalLanding({
                 type="button"
                 disabled={busyRole !== null}
                 onClick={() =>
-                  handleLaunchRole(
-                    'card-super',
-                    'admin@thezeroes.lk',
-                    'demo-super',
-                    '/superadmin',
-                  )
+                  demoMode
+                    ? handleLaunchRole('card-super', 'admin@thezeroes.lk', 'demo-super', '/superadmin')
+                    : onNavigate('/superadmin')
                 }
                 className="mt-6 w-full h-11 px-4 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
               >
-                {busyRole === 'card-super' ? 'Opening...' : 'Open Super Admin'}
+                {busyRole === 'card-super' ? 'Opening...' : demoMode ? 'Open Super Admin' : 'Sign In to Super Admin'}
               </button>
             </div>
           </div>
@@ -593,9 +619,32 @@ export function PortalLanding({
       </main>
 
       <footer className="border-t-[0.5px] border-[#C6C6C8] bg-[#F2F2F7]">
-        <div className="max-w-7xl mx-auto px-5 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#3C3C43]/70">
-          <span>TheZeroes · Zero hassle. Full control.</span>
-          <span>Colombo &amp; Kandy Pilot Edition · LKR Currency · English &amp; සිංහල</span>
+        <div className="max-w-7xl mx-auto px-5 sm:px-6 py-6 flex flex-col gap-4 text-xs text-[#3C3C43]/75">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+            <span>
+              {business?.businessName || 'TheZeroes Hospitality Systems'} ·{' '}
+              {business?.businessAddress || 'Colombo, Sri Lanka'}
+              {business?.supportEmail ? ` · ${business.supportEmail}` : ''}
+            </span>
+            <span>LKR Currency · English &amp; සිංහල</span>
+          </div>
+          <nav aria-label="Legal and compliance links" className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-[#007AFF]">
+            <button type="button" onClick={() => onNavigate('/privacy')} className="hover:underline cursor-pointer">
+              Privacy Policy
+            </button>
+            <button type="button" onClick={() => onNavigate('/terms')} className="hover:underline cursor-pointer">
+              Terms of Service
+            </button>
+            <button type="button" onClick={() => onNavigate('/cookies')} className="hover:underline cursor-pointer">
+              Cookie Policy
+            </button>
+            <button type="button" onClick={() => onNavigate('/refunds')} className="hover:underline cursor-pointer">
+              Pricing &amp; Refunds
+            </button>
+            <button type="button" onClick={() => onNavigate('/data-request')} className="hover:underline cursor-pointer">
+              Data &amp; Grievance Request
+            </button>
+          </nav>
         </div>
       </footer>
     </div>

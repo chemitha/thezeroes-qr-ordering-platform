@@ -333,14 +333,90 @@ export function createApiApp(): express.Express {
     next();
   });
 
-  // Health endpoint
+  // Health & Public Platform Status endpoints
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'thezeroes-saas', time: new Date().toISOString() });
   });
 
-  // Public portal list of active cafés for quick table launch
+  app.get('/api/public/platform-status', (_req, res) => {
+    const db = loadDb();
+    const cfg = db.platformConfig ?? {
+      demoMode: true,
+      businessName: 'TheZeroes Hospitality Systems',
+      registrationNo: 'PV-000000 (Update in Super Admin)',
+      businessAddress: 'Colombo, Sri Lanka',
+      supportEmail: 'support@thezeroes.lk',
+      supportPhone: '+94 11 000 0000',
+      dpoContact: 'privacy@thezeroes.lk',
+    };
+    res.json({
+      demoMode: cfg.demoMode !== false,
+      demoEndedAt: cfg.demoEndedAt ?? null,
+      business: {
+        businessName: cfg.businessName,
+        registrationNo: cfg.registrationNo ?? '',
+        businessAddress: cfg.businessAddress,
+        supportEmail: cfg.supportEmail,
+        supportPhone: cfg.supportPhone ?? '',
+        dpoContact: cfg.dpoContact ?? cfg.supportEmail,
+      },
+    });
+  });
+
+  app.post('/api/public/privacy-request', async (req, res) => {
+    const { type, requesterName, requesterEmail, details, consent } = req.body as {
+      type?: 'export' | 'delete' | 'correction' | 'grievance';
+      requesterName?: string;
+      requesterEmail?: string;
+      details?: string;
+      consent?: boolean;
+    };
+    const validTypes = new Set(['export', 'delete', 'correction', 'grievance']);
+    const cleanName = String(requesterName ?? '').trim();
+    const cleanEmail = String(requesterEmail ?? '').trim().toLowerCase();
+    const cleanDetails = String(details ?? '').trim();
+    if (!type || !validTypes.has(type)) {
+      res.status(400).json({ error: 'Valid request type is required.' });
+      return;
+    }
+    if (cleanName.length < 2 || !cleanEmail.includes('@') || cleanDetails.length < 8) {
+      res.status(400).json({ error: 'Please provide your name, a valid email, and request details (8+ characters).' });
+      return;
+    }
+    if (!consent) {
+      res.status(400).json({ error: 'Please confirm the privacy request consent checkbox.' });
+      return;
+    }
+    const db = loadDb();
+    const entry = {
+      id: `prv-${crypto.randomBytes(5).toString('hex')}`,
+      type,
+      requesterName: cleanName.slice(0, 80),
+      requesterEmail: cleanEmail.slice(0, 120),
+      details: cleanDetails.slice(0, 1000),
+      status: 'open' as const,
+      createdAt: new Date().toISOString(),
+    };
+    db.privacyRequests = [entry, ...(db.privacyRequests ?? [])].slice(0, 200);
+    saveDb(db);
+    const supportEmail = db.platformConfig?.supportEmail;
+    if (supportEmail) {
+      void sendPlatformEmail({
+        to: supportEmail,
+        subject: `[TheZeroes PDPA/CAA Request] ${type.toUpperCase()} from ${entry.requesterName}`,
+        html: `<p><strong>Type:</strong> ${type}</p><p><strong>Name:</strong> ${entry.requesterName}</p><p><strong>Email:</strong> ${entry.requesterEmail}</p><p><strong>Details:</strong> ${entry.details}</p>`,
+      });
+    }
+    res.status(201).json({ ok: true, request: entry });
+  });
+
+  // Public portal list of active cafés for quick table launch (Demo Mode only)
   app.get('/api/public/restaurants', (_req, res) => {
     const db = loadDb();
+    if (db.platformConfig?.demoMode === false) {
+      res.json({ restaurants: [], demoMode: false });
+      return;
+    }
     const list = db.restaurants
       .filter((r) => isRestaurantAccessible(r))
       .map((r) => {
@@ -1706,6 +1782,9 @@ ${compactItems}`;
       <p style="margin:18px 0 0;font-size:12px;color:#64748b;word-break:break-all;">
         Or copy this link: ${verifyUrl}
       </p>
+      <p style="margin:12px 0 0;font-size:11px;color:#94a3b8;">
+        This is a transactional security email requested by an administrator on TheZeroes.
+      </p>
     </div>
   `;
 
@@ -1727,6 +1806,9 @@ ${compactItems}`;
       </a>
       <p style="margin:18px 0 0;font-size:12px;color:#64748b;word-break:break-all;">
         If you didn't request this, you can safely ignore this email.<br/>${resetUrl}
+      </p>
+      <p style="margin:12px 0 0;font-size:11px;color:#94a3b8;">
+        This is a transactional security email from TheZeroes.
       </p>
     </div>
   `;
@@ -3709,7 +3791,152 @@ ${compactItems}`;
         coSuperAdmins,
         errorLogs: db.errorLogs.slice(0, 50),
         backups: listBackups(),
+        platformConfig: db.platformConfig,
+        privacyRequests: db.privacyRequests ?? [],
       });
+    },
+  );
+
+  app.get(
+    '/api/auth/export-my-data',
+    requireAuth(['super_admin', 'restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      const restaurant = user.restaurantId
+        ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
+        : null;
+      res.json({
+        exportedAt: new Date().toISOString(),
+        account: toPublicUser(user),
+        property: restaurant
+          ? { id: restaurant.id, name: restaurant.name, slug: restaurant.slug }
+          : null,
+      });
+    },
+  );
+
+  app.patch(
+    '/api/super/platform-mode',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (requester?.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only the Primary Super Admin can switch Platform Mode.' });
+        return;
+      }
+      const { demoMode, deactivateDemoData } = req.body as {
+        demoMode?: boolean;
+        deactivateDemoData?: boolean;
+      };
+      if (typeof demoMode !== 'boolean') {
+        res.status(400).json({ error: 'demoMode boolean is required.' });
+        return;
+      }
+      db.platformConfig = {
+        ...(db.platformConfig ?? {
+          demoMode: true,
+          businessName: 'TheZeroes Hospitality Systems',
+          businessAddress: 'Colombo, Sri Lanka',
+          supportEmail: 'support@thezeroes.lk',
+        }),
+        demoMode,
+        demoEndedAt: demoMode ? undefined : new Date().toISOString(),
+      };
+      if (!demoMode && deactivateDemoData) {
+        for (const r of db.restaurants) {
+          if (r.id === 'rest-ceylon-roast' || r.id === 'rest-kandy-spice') {
+            r.isActive = false;
+          }
+        }
+        const demoEmails = new Set([
+          'owner@ceylonroast.lk',
+          'kitchen@ceylonroast.lk',
+          'room.chef@ceylonroast.lk',
+          'waiter@ceylonroast.lk',
+          'room.runner@ceylonroast.lk',
+          'owner@kandyspice.lk',
+        ]);
+        for (const u of db.users) {
+          if (demoEmails.has(u.email.toLowerCase())) {
+            u.active = false;
+          }
+        }
+      }
+      saveDb(db);
+      res.json({ platformConfig: db.platformConfig });
+    },
+  );
+
+  app.patch(
+    '/api/super/business-details',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (requester?.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only the Primary Super Admin can update Business & Legal Details.' });
+        return;
+      }
+      const {
+        businessName,
+        registrationNo,
+        businessAddress,
+        supportEmail,
+        supportPhone,
+        dpoContact,
+      } = req.body as Partial<{
+        businessName: string;
+        registrationNo: string;
+        businessAddress: string;
+        supportEmail: string;
+        supportPhone: string;
+        dpoContact: string;
+      }>;
+      const cur = db.platformConfig ?? {
+        demoMode: true,
+        businessName: 'TheZeroes Hospitality Systems',
+        businessAddress: 'Colombo, Sri Lanka',
+        supportEmail: 'support@thezeroes.lk',
+      };
+      db.platformConfig = {
+        ...cur,
+        businessName: typeof businessName === 'string' && businessName.trim() ? businessName.trim().slice(0, 100) : cur.businessName,
+        registrationNo: typeof registrationNo === 'string' ? registrationNo.trim().slice(0, 80) : cur.registrationNo,
+        businessAddress: typeof businessAddress === 'string' && businessAddress.trim() ? businessAddress.trim().slice(0, 160) : cur.businessAddress,
+        supportEmail: typeof supportEmail === 'string' && supportEmail.includes('@') ? supportEmail.trim().slice(0, 100) : cur.supportEmail,
+        supportPhone: typeof supportPhone === 'string' ? supportPhone.trim().slice(0, 40) : cur.supportPhone,
+        dpoContact: typeof dpoContact === 'string' ? dpoContact.trim().slice(0, 100) : cur.dpoContact,
+      };
+      saveDb(db);
+      res.json({ platformConfig: db.platformConfig });
+    },
+  );
+
+  app.patch(
+    '/api/super/privacy-requests/:id',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const target = (db.privacyRequests ?? []).find((r) => r.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Privacy request not found.' });
+        return;
+      }
+      const { status } = req.body as { status?: 'open' | 'completed' };
+      if (status !== 'open' && status !== 'completed') {
+        res.status(400).json({ error: 'Invalid status.' });
+        return;
+      }
+      target.status = status;
+      target.resolvedAt = status === 'completed' ? new Date().toISOString() : undefined;
+      saveDb(db);
+      res.json({ request: target });
     },
   );
 

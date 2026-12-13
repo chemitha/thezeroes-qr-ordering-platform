@@ -10,6 +10,8 @@ import type {
   GuestFeedback,
   MenuItem,
   Order,
+  PlatformConfig,
+  PrivacyRequest,
   PushSubscriptionRecord,
   Restaurant,
   StaffUser,
@@ -53,6 +55,8 @@ export interface DatabaseState {
   gameScores?: GameScoreEntry[];
   users: StoredStaffUser[];
   authTokens?: AuthEmailToken[];
+  platformConfig?: PlatformConfig;
+  privacyRequests?: PrivacyRequest[];
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
@@ -1171,11 +1175,38 @@ function createInitialSeedState(): DatabaseState {
       'rest-kandy-spice': 101,
     },
     lastDailyBackupDate: '',
+    platformConfig: {
+      demoMode: true,
+      businessName: 'TheZeroes Hospitality Systems',
+      registrationNo: 'PV-000000 (Update in Super Admin)',
+      businessAddress: 'Colombo, Sri Lanka',
+      supportEmail: 'support@thezeroes.lk',
+      supportPhone: '+94 11 000 0000',
+      dpoContact: 'privacy@thezeroes.lk',
+    },
+    privacyRequests: [],
   };
 }
 
 function migrateAndNormalizeDb(state: DatabaseState): boolean {
   let changed = false;
+
+  if (!state.platformConfig) {
+    state.platformConfig = {
+      demoMode: true,
+      businessName: 'TheZeroes Hospitality Systems',
+      registrationNo: 'PV-000000 (Update in Super Admin)',
+      businessAddress: 'Colombo, Sri Lanka',
+      supportEmail: 'support@thezeroes.lk',
+      supportPhone: '+94 11 000 0000',
+      dpoContact: 'privacy@thezeroes.lk',
+    };
+    changed = true;
+  }
+  if (!Array.isArray(state.privacyRequests)) {
+    state.privacyRequests = [];
+    changed = true;
+  }
 
   if (!Array.isArray(state.tableSessions)) {
     state.tableSessions = [];

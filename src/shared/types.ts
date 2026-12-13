@@ -309,3 +309,27 @@ export interface PushSubscriptionRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface PlatformConfig {
+  demoMode: boolean;
+  demoEndedAt?: string;
+  businessName: string;
+  registrationNo?: string;
+  businessAddress: string;
+  supportEmail: string;
+  supportPhone?: string;
+  dpoContact?: string;
+}
+
+export type PrivacyRequestType = 'export' | 'delete' | 'correction' | 'grievance';
+
+export interface PrivacyRequest {
+  id: string;
+  type: PrivacyRequestType;
+  requesterEmail: string;
+  requesterName: string;
+  details: string;
+  status: 'open' | 'completed';
+  createdAt: string;
+  resolvedAt?: string;
+}
