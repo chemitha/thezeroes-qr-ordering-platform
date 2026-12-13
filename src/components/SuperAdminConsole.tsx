@@ -1388,37 +1388,30 @@ export function SuperAdminConsole({
 
       {accountBlockedReason && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-[22px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-[#FF3B30]/15 text-[#FF3B30] flex items-center justify-center shrink-0">
-                <ShieldAlert className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-black dark:text-white">
-                  Account Access Restricted
-                </h2>
-                <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
-                  Your session has been ended.
-                </p>
-              </div>
+          <div className="max-w-sm w-full rounded-[26px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl text-center space-y-5">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center">
+              <ShieldAlert className="w-6 h-6" />
             </div>
-            <div className="rounded-xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-3 space-y-1">
-              <p className="text-xs font-semibold text-[#FF3B30]">
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-bold tracking-tight text-black dark:text-white">
+                Account Unavailable
+              </h2>
+              <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
                 {accountBlockedReason}
               </p>
-              <p className="text-xs text-[#3C3C43]/80 dark:text-[#EBEBF5]/75">
+            </div>
+            <div className="rounded-2xl bg-[#F2F2F7] dark:bg-white/6 border border-black/6 dark:border-white/8 px-4 py-3">
+              <p className="text-xs leading-relaxed text-[#3C3C43]/85 dark:text-[#EBEBF5]/75">
                 Please contact the Primary Super Admin for more information.
               </p>
             </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="h-10 px-5 rounded-full bg-black dark:bg-white text-white dark:text-black text-xs font-semibold cursor-pointer ios-press"
-              >
-                Understood · Sign Out
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full h-11 rounded-full bg-black hover:bg-black/85 dark:bg-white dark:hover:bg-white/90 text-white dark:text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+            >
+              Understood
+            </button>
           </div>
         </div>
       )}
