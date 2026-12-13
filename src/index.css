@@ -240,6 +240,7 @@ html.dark textarea::placeholder {
 /* Global Custom Scrollbar (Light & Dark, Desktop & Mobile) */
 :root {
   color-scheme: light;
+  --surface-card: #ffffff;
   --sb-thumb: rgba(0, 0, 0, 0.2);
   --sb-thumb-hover: rgba(0, 0, 0, 0.34);
   --sb-thumb-active: rgba(0, 0, 0, 0.48);
@@ -247,9 +248,22 @@ html.dark textarea::placeholder {
 
 html.dark {
   color-scheme: dark;
+  --surface-card: #1C1C1E;
   --sb-thumb: rgba(255, 255, 255, 0.22);
   --sb-thumb-hover: rgba(255, 255, 255, 0.36);
   --sb-thumb-active: rgba(255, 255, 255, 0.5);
+}
+
+html.dark .text-blue-900 {
+  color: #BFDBFE !important;
+}
+
+html.dark .text-blue-800 {
+  color: #93C5FD !important;
+}
+
+html.dark .text-red-800 {
+  color: #FCA5A5 !important;
 }
 
 * {

@@ -84,7 +84,7 @@ export function AdminOverview({
           label: 'Orders & Live Queue',
           subtitle: activeOrdersCount > 0 ? `${activeOrdersCount} active in kitchen` : 'All orders caught up',
           icon: <ClipboardList className="w-4 h-4 text-amber-600" />,
-          iconBgClass: 'bg-amber-50',
+          iconBgClass: 'bg-[#FF9500]/15',
           badge: activeOrdersCount > 0 ? activeOrdersCount : orders.length,
           badgeTone: activeOrdersCount > 0 ? 'amber' : 'neutral',
           onClick: () => onSelectSection('orders'),
@@ -430,7 +430,11 @@ export function AdminOverview({
                   </div>
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white via-white/80 to-transparent"
+                    style={{
+                      background:
+                        'linear-gradient(to top, var(--surface-card, #ffffff) 0%, transparent 100%)',
+                    }}
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-10"
                   />
                 </div>
               )}

@@ -383,7 +383,7 @@ export function AdminSalesAnalytics({
                     tickLine={false}
                   />
                   <Tooltip
-                    cursor={{ fill: '#F1F5F9' }}
+                    cursor={{ fill: 'rgba(120, 120, 128, 0.14)' }}
                     content={<PeakHoursTooltip />}
                   />
                   <Bar dataKey="orders" radius={[4, 4, 0, 0]} maxBarSize={24}>
@@ -641,7 +641,7 @@ export function AdminSalesAnalytics({
                         tickLine={false}
                       />
                       <Tooltip
-                        cursor={{ fill: '#F1F5F9' }}
+                        cursor={{ fill: 'rgba(120, 120, 128, 0.14)' }}
                         content={<CategoryTooltip />}
                       />
                       <Bar dataKey="revenue" radius={[0, 4, 4, 0]} barSize={16}>

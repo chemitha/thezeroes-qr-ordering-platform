@@ -1372,7 +1372,11 @@ export function RestaurantAdmin({
       {/* Mobile Floating Top Bar (Notion Hub + Sub-page Back) */}
       <FloatingTopBar
         visibilityClass="lg:hidden"
-        blurTint="rgba(242, 242, 247, 0.78)"
+        blurTint={
+          theme === 'dark'
+            ? 'rgba(15, 15, 18, 0.82)'
+            : 'rgba(242, 242, 247, 0.78)'
+        }
         left={
           section === 'overview' ? (
             <button
@@ -1418,8 +1422,10 @@ export function RestaurantAdmin({
               onClick={() => void toggleOpenSwitch()}
               className={`h-9 px-3 rounded-full text-xs font-bold inline-flex items-center cursor-pointer ios-press ${
                 data.restaurant.isOpen
-                  ? 'bg-[#34C759]/18 text-[#15803D] ios-glass-pill'
-                  : 'bg-[#FF3B30]/15 text-[#FF3B30] ios-glass-pill'
+                  ? theme === 'dark'
+                    ? 'bg-[#34C759]/20 !text-[#34C759] ios-glass-pill'
+                    : 'bg-[#34C759]/18 !text-[#15803D] ios-glass-pill'
+                  : 'bg-[#FF3B30]/18 !text-[#FF3B30] ios-glass-pill'
               }`}
             >
               {data.restaurant.isOpen ? 'Open' : 'Closed'}
