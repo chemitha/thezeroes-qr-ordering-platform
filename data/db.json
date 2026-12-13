@@ -641,7 +641,7 @@
       "tableId": "tbl-cr-4",
       "tableNumber": "T04",
       "locationType": "table",
-      "status": "received",
+      "status": "preparing",
       "items": [
         {
           "id": "oi-5a206d5a",
@@ -659,7 +659,7 @@
       "subtotal": 1360,
       "idempotencyKey": "1f7836a8-5ee3-4d51-b4f1-9af5b1ed87b0",
       "createdAt": "2026-12-12T16:08:49.854Z",
-      "updatedAt": "2026-12-12T16:08:49.854Z"
+      "updatedAt": "2026-12-13T15:40:26.554Z"
     },
     {
       "id": "ord-a2bbe0b57c72",
@@ -3029,20 +3029,6 @@
   ],
   "pushSubscriptions": [
     {
-      "id": "push-6b85e9a43f29",
-      "endpoint": "https://fcm.googleapis.com/fcm/send/dGXGWyQ_uNs:APA91bHEcsRdsBl0ND-rhuQA3ToQaihgKwa1Y7hMNigoA-TZWiaJ-jBupQBAPb89I-0CaXv1VmICH209ky-MJ77dCbt2jq2dw7iNgZRCUUa1Ul6i5-qm41wLbu_fEGP9AE9HJflfQlZc",
-      "keys": {
-        "p256dh": "BJuliDZgp7VAZuf8Z8UgKOFb1Mm0fX8BN0gg7tVCC67iTs7ckr47ubNNVZ_Qhp7Naxw3H6G_wOXxtTOGIkzdDCY",
-        "auth": "EyAXEc22FXRxAl8AAXgOPQ"
-      },
-      "restaurantId": "rest-ceylon-roast",
-      "role": "guest",
-      "tableId": "tbl-cr-4",
-      "guestDeviceId": "7685fdce-0ed7-47e3-9d74-561f3f117d7c",
-      "createdAt": "2026-12-13T10:58:13.356Z",
-      "updatedAt": "2026-12-13T10:58:13.356Z"
-    },
-    {
       "id": "push-2a9c5054df4f",
       "endpoint": "https://fcm.googleapis.com/fcm/send/dwTUFpPOOuI:APA91bGQlus44hyLqR-Q2Fs2Ge34HLNpBTNVQtnWhMxjGTPBRMWNMtaY2sdarGRa4SdBEP8Ti5T0QeKAJBrcgoUCyXIb0KTwM4f2ljVx31VoMc2mCBr4h_JQwfVplla7zKPi5kdllVVF",
       "keys": {
@@ -3054,7 +3040,7 @@
       "tableId": "tbl-cr-4",
       "guestDeviceId": "7685fdce-0ed7-47e3-9d74-561f3f117d7c",
       "createdAt": "2026-12-13T10:58:55.725Z",
-      "updatedAt": "2026-12-13T15:12:58.583Z"
+      "updatedAt": "2026-12-13T15:42:12.025Z"
     },
     {
       "id": "push-82867f0d0497",
@@ -3067,7 +3053,7 @@
       "role": "kitchen",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:01.533Z",
-      "updatedAt": "2026-12-13T14:30:02.308Z"
+      "updatedAt": "2026-12-13T15:41:56.132Z"
     },
     {
       "id": "push-6dc7df0b5fc8",
@@ -3080,7 +3066,7 @@
       "role": "restaurant_owner",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:12.615Z",
-      "updatedAt": "2026-12-13T14:18:42.424Z"
+      "updatedAt": "2026-12-13T15:42:41.955Z"
     },
     {
       "id": "push-edfccc75f825",
@@ -3093,7 +3079,7 @@
       "role": "waiter",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:18.418Z",
-      "updatedAt": "2026-12-13T14:26:15.307Z"
+      "updatedAt": "2026-12-13T15:42:04.174Z"
     }
   ],
   "vapidKeys": {

@@ -520,7 +520,9 @@ export function RestaurantAdmin({
       setStatusNotice({
         message: nextOpen
           ? 'Property is now Open for dining & room orders.'
-          : 'Property switched to Closed.',
+          : activeCount > 0
+            ? `Property switched to Closed — ${activeCount} active order(s) can still be finished in KDS & Waiter.`
+            : 'Property switched to Closed.',
         onUndo: async () => {
           const reverted = await apiRequest<{ restaurant: Restaurant }>(
             '/api/tenant/settings',

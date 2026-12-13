@@ -660,6 +660,20 @@ export function KitchenDashboard({
         )}
       </div>
 
+      {restaurant && !restaurant.isOpen && (
+        <div
+          className={`mx-4 sm:mx-5 mt-4 px-4 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            isLight
+              ? 'bg-[#FF9500]/12 border-[#FF9500]/30 text-[#7C3A00]'
+              : 'bg-[#FF9F0A]/15 border-[#FF9F0A]/35 text-[#FFD60A]'
+          }`}
+        >
+          <span>
+            Store is currently Closed — no new guest orders are incoming. Finish active tickets in the queue.
+          </span>
+        </div>
+      )}
+
       {errorMsg && (
         <div
           className={`mx-5 mt-4 px-4 py-3 rounded-lg border text-sm ${
