@@ -29,6 +29,7 @@ export interface Restaurant {
   isActive: boolean;
   trialStartsAt: string;
   trialEndsAt: string;
+  isFullAccess?: boolean;
   planName: string;
   provisionedServiceMode?: ServiceMode;
   activeServiceMode?: ServiceMode;

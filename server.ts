@@ -3435,6 +3435,7 @@ ${compactItems}`;
         contactEmail,
         openingHours,
         isActive,
+        isFullAccess,
         extendTrialDays,
         planName,
         provisionedServiceMode,
@@ -3447,6 +3448,7 @@ ${compactItems}`;
         contactEmail?: string;
         openingHours?: string;
         isActive?: boolean;
+        isFullAccess?: boolean;
         extendTrialDays?: number;
         planName?: string;
         provisionedServiceMode?: ServiceMode;
@@ -3456,6 +3458,12 @@ ${compactItems}`;
       if (isCoSuper && typeof isActive === 'boolean') {
         res.status(403).json({
           error: 'Co-Super Admins cannot activate or deactivate properties.',
+        });
+        return;
+      }
+      if (isCoSuper && typeof isFullAccess === 'boolean') {
+        res.status(403).json({
+          error: 'Only the Primary Super Admin can grant or revoke Full Access.',
         });
         return;
       }
@@ -3486,6 +3494,14 @@ ${compactItems}`;
       }
       if (typeof isActive === 'boolean') {
         restaurant.isActive = isActive;
+      }
+      if (typeof isFullAccess === 'boolean') {
+        restaurant.isFullAccess = isFullAccess;
+        if (isFullAccess && !planName) {
+          restaurant.planName = 'Pro · Full Access';
+        } else if (!isFullAccess && !planName && restaurant.planName === 'Pro · Full Access') {
+          restaurant.planName = 'Starter Trial (14 Days)';
+        }
       }
       if (typeof extendTrialDays === 'number' && extendTrialDays > 0 && extendTrialDays <= 90) {
         const base = Math.max(Date.now(), Date.parse(restaurant.trialEndsAt) || Date.now());

@@ -167,10 +167,11 @@ export function getTrialDaysRemaining(
 }
 
 export function isRestaurantAccessible(
-  restaurant: Pick<Restaurant, 'isActive' | 'trialEndsAt'>,
+  restaurant: Pick<Restaurant, 'isActive' | 'trialEndsAt' | 'isFullAccess'>,
   nowMs: number = Date.now(),
 ): boolean {
   if (!restaurant.isActive) return false;
+  if (restaurant.isFullAccess) return true;
   return Date.parse(restaurant.trialEndsAt) > nowMs;
 }
 

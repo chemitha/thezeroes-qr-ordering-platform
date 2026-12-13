@@ -78,6 +78,7 @@ import { StudioSidebar, type StudioSidebarItem } from './ui/StudioSidebar';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropModal';
 import { CustomDropdown } from './ui/CustomDropdown';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface WorkspaceData {
   restaurant: Restaurant;
@@ -1508,33 +1509,14 @@ export function RestaurantAdmin({
 
         <main className="px-4 pt-20 pb-28 lg:p-6 max-w-6xl w-full mx-auto space-y-6 no-print">
           {statusNotice && (
-            <div
-              role="status"
-              className="px-4 py-3 rounded-lg bg-blue-50 border border-blue-200 text-sm text-blue-900 flex items-center justify-between gap-3"
-            >
-              <span className="min-w-0">{statusNotice.message}</span>
-              <div className="flex items-center gap-2 shrink-0">
-                {statusNotice.onUndo && (
-                  <button
-                    type="button"
-                    disabled={undoBusy}
-                    onClick={handleRunUndo}
-                    className="h-8 px-3 rounded-md bg-white border border-blue-300 hover:bg-blue-100 text-xs font-semibold text-blue-800 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                    <span>{undoBusy ? 'Undoing...' : statusNotice.undoLabel ?? 'Undo'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-label="Dismiss banner"
-                  onClick={() => setStatusNotice(null)}
-                  className="p-1.5 rounded-md hover:bg-blue-100 text-blue-800 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+            <StatusBanner
+              message={statusNotice.message}
+              tone="info"
+              onDismiss={() => setStatusNotice(null)}
+              undoLabel={statusNotice.undoLabel ?? 'Undo'}
+              undoBusy={undoBusy}
+              onUndo={statusNotice.onUndo ? handleRunUndo : undefined}
+            />
           )}
           {errorBanner && (
             <div

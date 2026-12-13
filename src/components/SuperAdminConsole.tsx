@@ -33,6 +33,7 @@ import { KpiCard } from './ui/KpiCard';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { CustomDropdown } from './ui/CustomDropdown';
+import { StatusBanner } from './ui/StatusBanner';
 
 interface SuperRestaurantRow extends Restaurant {
   stats: {
@@ -206,6 +207,34 @@ export function SuperAdminConsole({
       await loadOverview();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Trial extension failed.');
+    }
+  };
+
+  const handleToggleFullAccess = async (r: SuperRestaurantRow) => {
+    const next = !r.isFullAccess;
+    try {
+      await apiRequest(`/api/super/restaurants/${encodeURIComponent(r.id)}`, {
+        method: 'PATCH',
+        token: session.token,
+        body: { isFullAccess: next },
+      });
+      setBanner(
+        next
+          ? `${r.name} graduated to Full Access (trial ended).`
+          : `${r.name} returned to trial mode.`,
+      );
+      setDetailTarget((prev) =>
+        prev && prev.id === r.id
+          ? {
+              ...prev,
+              isFullAccess: next,
+              planName: next ? 'Pro · Full Access' : 'Starter Trial (14 Days)',
+            }
+          : prev,
+      );
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update access mode.');
     }
   };
 
@@ -392,22 +421,18 @@ export function SuperAdminConsole({
 
       <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-6">
         {banner && (
-          <div className="px-4 py-3 rounded-2xl bg-blue-50 border border-blue-200 text-sm text-blue-900 flex items-center justify-between gap-3">
-            <span>{banner}</span>
-            <button
-              type="button"
-              onClick={() => setBanner(null)}
-              aria-label="Dismiss notice"
-              className="p-1 cursor-pointer text-blue-800"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <StatusBanner
+            message={banner}
+            tone="info"
+            onDismiss={() => setBanner(null)}
+          />
         )}
         {errorMsg && (
-          <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-sm text-red-800">
-            {errorMsg}
-          </div>
+          <StatusBanner
+            message={errorMsg}
+            tone="error"
+            onDismiss={() => setErrorMsg(null)}
+          />
         )}
 
         {/* Platform KPIs */}
@@ -702,7 +727,13 @@ export function SuperAdminConsole({
                               )}
                           </td>
                           <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap text-[#3C3C43]">
-                            {daysLeft} days left
+                            {r.isFullAccess ? (
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] font-sans text-[11px] font-bold">
+                                Full Access
+                              </span>
+                            ) : (
+                              `${daysLeft} days left`
+                            )}
                           </td>
                           <td className="py-3.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap text-[#3C3C43]">
                             {r.stats.totalOrders} ({r.stats.activeOrders} live)
@@ -726,13 +757,15 @@ export function SuperAdminConsole({
                             className="py-3.5 px-4 text-right space-x-2 whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <button
-                              type="button"
-                              onClick={() => handleExtendTrial(r)}
-                              className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer ios-press"
-                            >
-                              +7d Trial
-                            </button>
+                            {!r.isFullAccess && (
+                              <button
+                                type="button"
+                                onClick={() => handleExtendTrial(r)}
+                                className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer ios-press"
+                              >
+                                +7d Trial
+                              </button>
+                            )}
                             {!isCoSuper && (
                               <button
                                 type="button"
@@ -1014,15 +1047,29 @@ export function SuperAdminConsole({
                 </span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-4">
-                <span className="text-[#3C3C43]/70">Trial Ends</span>
+                <span className="text-[#3C3C43]/70">Trial / Plan</span>
                 <span className="font-mono text-black">
-                  {new Date(detailTarget.trialEndsAt).toLocaleDateString()} (
-                  {getTrialDaysRemaining(detailTarget.trialEndsAt)}d left)
+                  {detailTarget.isFullAccess
+                    ? 'Full Access (Trial Ended)'
+                    : `${new Date(detailTarget.trialEndsAt).toLocaleDateString()} (${getTrialDaysRemaining(detailTarget.trialEndsAt)}d left)`}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex items-center justify-end gap-2 flex-wrap">
+              {!isCoSuper && (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleFullAccess(detailTarget)}
+                  className={`h-9 px-4 rounded-full text-xs font-semibold cursor-pointer ios-press ${
+                    detailTarget.isFullAccess
+                      ? 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black'
+                      : 'bg-[#34C759]/15 hover:bg-[#34C759]/25 text-[#15803D]'
+                  }`}
+                >
+                  {detailTarget.isFullAccess ? 'Return to Trial' : 'End Trial · Grant Full Access'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

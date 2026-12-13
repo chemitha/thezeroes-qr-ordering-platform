@@ -266,6 +266,18 @@ html.dark .text-red-800 {
   color: #FCA5A5 !important;
 }
 
+html.dark .dark-banner-info {
+  background-color: rgba(10, 132, 255, 0.14) !important;
+  border-color: rgba(10, 132, 255, 0.34) !important;
+  color: #E0F2FE !important;
+}
+
+html.dark .dark-banner-error {
+  background-color: rgba(255, 69, 58, 0.14) !important;
+  border-color: rgba(255, 69, 58, 0.34) !important;
+  color: #FECACA !important;
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--sb-thumb) transparent;
