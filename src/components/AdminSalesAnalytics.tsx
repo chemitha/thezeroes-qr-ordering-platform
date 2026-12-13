@@ -138,7 +138,7 @@ function CategoryTooltip({ active, payload }: CustomTooltipProps<CategoryBreakdo
 const TIMEFRAME_OPTIONS: Array<{ id: Exclude<AnalyticsTimeframe, 'custom'>; label: string; sub: string }> = [
   { id: '7d', label: 'Last 7 days', sub: 'Rolling 7-day window' },
   { id: '14d', label: 'Last 14 days', sub: 'Past 2 weeks' },
-  { id: '28d', label: 'Last 28 days', sub: 'YouTube Studio standard' },
+  { id: '28d', label: 'Last 28 days', sub: 'Past 4 weeks' },
   { id: '90d', label: 'Last 90 days', sub: 'Quarter overview' },
   { id: '365d', label: 'Last 365 days', sub: 'Past 12 months' },
   { id: 'all', label: 'Lifetime', sub: 'All recorded history' },
