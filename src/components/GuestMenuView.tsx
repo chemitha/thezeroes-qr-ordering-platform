@@ -54,6 +54,7 @@ import { usePushNotifications } from '../utils/pushNotifications';
 import { DishVisual } from './DishVisual';
 import { IosSheet } from './IosSheet';
 import { MenuAiChat } from './MenuAiChat';
+import GradualBlur from './ui/GradualBlur';
 
 function ServiceBellIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -192,7 +193,6 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
   const [toastChip, setToastChip] = useState<string | null>(null);
-  const [navScrollProgress, setNavScrollProgress] = useState(0);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -281,16 +281,6 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
       }
     })();
   }, [data, guestDeviceId, tableCode]);
-
-  useEffect(() => {
-    const onScroll = () => {
-      const y = typeof window !== 'undefined' ? window.scrollY : 0;
-      setNavScrollProgress(Math.min(1, Math.max(0, y / 48)));
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
 
   const t = GUEST_COPY[lang];
 
@@ -826,22 +816,21 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-black/30 pointer-events-none" />
 
-          {/* Floating Dark Glass Controls Over Hero Photo (Pinned Navbar with Scroll Fade) */}
-          <div
-            style={{
-              backgroundColor: `rgba(255, 255, 255, ${(navScrollProgress * 0.86).toFixed(3)})`,
-              backdropFilter:
-                navScrollProgress > 0.04
-                  ? `blur(${(navScrollProgress * 18).toFixed(1)}px) saturate(180%)`
-                  : 'none',
-              WebkitBackdropFilter:
-                navScrollProgress > 0.04
-                  ? `blur(${(navScrollProgress * 18).toFixed(1)}px) saturate(180%)`
-                  : 'none',
-              borderBottom: `0.5px solid rgba(0, 0, 0, ${(navScrollProgress * 0.08).toFixed(3)})`,
-            }}
-            className="fixed top-0 left-0 right-0 z-30 safe-top pb-3 pointer-events-none"
-          >
+          {/* GradualBlur Top Navbar Backdrop (auto-reveals on scroll) */}
+          <GradualBlur
+            position="top"
+            target="page"
+            height="5.5rem"
+            strength={1.5}
+            layers={8}
+            curve="ease-out"
+            tint="rgba(255, 255, 255, 0.72)"
+            autoHide
+            zIndex={25}
+          />
+
+          {/* Floating Dark Glass Controls Over Hero Photo (Pinned Navbar) */}
+          <div className="fixed top-0 left-0 right-0 z-30 safe-top pb-3 pointer-events-none">
             <div className="max-w-3xl mx-auto px-4 pt-3 flex items-center justify-between gap-3 pointer-events-auto">
               <button
                 type="button"
@@ -1839,6 +1828,20 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
           </AnimatePresence>
       </main>
       </div>
+
+      {/* GradualBlur Bottom Mobile Navbar Backdrop */}
+      <GradualBlur
+        position="bottom"
+        target="page"
+        height="6rem"
+        strength={1.5}
+        layers={8}
+        curve="ease-out"
+        tint="rgba(242, 242, 247, 0.78)"
+        autoHide
+        zIndex={25}
+        className="sm:hidden"
+      />
 
       {/* Mobile Floating Liquid Glass Bottom Bar + Detached Service Bell & Cart */}
       <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-2.5">
