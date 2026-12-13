@@ -134,6 +134,12 @@ export function SuperAdminConsole({
         (err instanceof ApiError && (err.status === 401 || err.status === 403)) ||
         msg.toLowerCase().includes('inactive or missing')
       ) {
+        setData(null);
+        setBanner(null);
+        setErrorMsg(null);
+        setDetailTarget(null);
+        setEditTarget(null);
+        setCreateOpen(false);
         setAccountRestored(false);
         setAccountBlockedReason(msg);
       } else {
@@ -457,6 +463,78 @@ export function SuperAdminConsole({
   const activeCount = (data?.restaurants ?? []).filter((r) =>
     isRestaurantAccessible(r),
   ).length;
+
+  if (accountBlockedReason) {
+    return (
+      <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
+        <AnimatePresence>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35, ease: 'easeOut' }}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <AnimatePresence mode="wait">
+              {accountRestored ? (
+                <motion.div
+                  key="restored"
+                  initial={{ opacity: 0, scale: 0.84 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.92 }}
+                  transition={{ type: 'spring', stiffness: 165, damping: 15, mass: 1.15 }}
+                  className="max-w-sm w-full rounded-[26px] bg-[#34C759] text-white p-8 shadow-2xl text-center space-y-3"
+                >
+                  <motion.div
+                    initial={{ scale: 0.5, rotate: -15 }}
+                    animate={{ scale: 1, rotate: 0 }}
+                    transition={{ type: 'spring', stiffness: 180, damping: 14, delay: 0.1 }}
+                    className="mx-auto w-14 h-14 rounded-full bg-white/20 flex items-center justify-center"
+                  >
+                    <CheckCircle2 className="w-8 h-8 text-white" />
+                  </motion.div>
+                  <h2 className="text-lg font-bold tracking-tight">Restored</h2>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="unavailable"
+                  initial={{ opacity: 0, scale: 0.92, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.9, y: -6 }}
+                  transition={{ type: 'spring', stiffness: 185, damping: 18, mass: 1.05 }}
+                  className="max-w-sm w-full rounded-[26px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl text-center space-y-5"
+                >
+                  <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center">
+                    <ShieldAlert className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg font-bold tracking-tight text-black dark:text-white">
+                      Account Unavailable
+                    </h2>
+                    <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
+                      {accountBlockedReason}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-[#F2F2F7] dark:bg-white/6 border border-black/6 dark:border-white/8 px-4 py-3">
+                    <p className="text-xs leading-relaxed text-[#3C3C43]/85 dark:text-[#EBEBF5]/75">
+                      Please contact the Primary Super Admin for more information.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="w-full h-11 rounded-full bg-black hover:bg-black/85 dark:bg-white dark:hover:bg-white/90 text-white dark:text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+                  >
+                    Understood
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
