@@ -305,6 +305,12 @@ export function RestaurantAdmin({
 
   const handleApiError = useCallback((err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) {
+      if (err.message.toLowerCase().includes('inactive or missing')) {
+        setErrorBanner(
+          `${err.message} Please contact your Property Owner or Super Admin for more information.`,
+        );
+        return;
+      }
       setSessionExpired(true);
       setAuthModalOpen(true);
       setErrorBanner(

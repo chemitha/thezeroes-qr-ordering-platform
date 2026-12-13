@@ -6,6 +6,7 @@ import {
   Lock,
   Pencil,
   Plus,
+  ShieldAlert,
   ShieldCheck,
   Store,
   UserPlus,
@@ -27,7 +28,7 @@ import type {
   StaffUser,
   ThemePreference,
 } from '../shared/types';
-import { apiRequest } from '../utils/api';
+import { ApiError, apiRequest } from '../utils/api';
 import { IosSheet } from './IosSheet';
 import { KpiCard } from './ui/KpiCard';
 import { SegmentedTabs } from './ui/SegmentedTabs';
@@ -97,6 +98,7 @@ export function SuperAdminConsole({
   const [coEmail, setCoEmail] = useState('');
   const [coPassword, setCoPassword] = useState('');
   const [coBusy, setCoBusy] = useState(false);
+  const [accountBlockedReason, setAccountBlockedReason] = useState<string | null>(null);
 
   // Create tenant form
   const [name, setName] = useState('');
@@ -116,7 +118,15 @@ export function SuperAdminConsole({
       setData(res);
       setErrorMsg(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to load platform overview.');
+      const msg = err instanceof Error ? err.message : 'Unable to load platform overview.';
+      if (
+        (err instanceof ApiError && (err.status === 401 || err.status === 403)) ||
+        msg.toLowerCase().includes('inactive or missing')
+      ) {
+        setAccountBlockedReason(msg);
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -131,6 +141,7 @@ export function SuperAdminConsole({
   );
 
   useEffect(() => {
+    if (accountBlockedReason) return;
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         void loadOverview();
@@ -138,17 +149,18 @@ export function SuperAdminConsole({
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
-    const interval = hasPendingCoAdmins
+    const shouldPoll = isCoSuper || hasPendingCoAdmins;
+    const interval = shouldPoll
       ? window.setInterval(() => {
           void loadOverview();
-        }, 8000)
+        }, 3000)
       : null;
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       if (interval !== null) window.clearInterval(interval);
     };
-  }, [loadOverview, hasPendingCoAdmins]);
+  }, [loadOverview, hasPendingCoAdmins, isCoSuper, accountBlockedReason]);
 
   const handleCreateTenant = async (e: FormEvent) => {
     e.preventDefault();
@@ -1373,6 +1385,43 @@ export function SuperAdminConsole({
           </form>
         )}
       </IosSheet>
+
+      {accountBlockedReason && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-[22px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#FF3B30]/15 text-[#FF3B30] flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-black dark:text-white">
+                  Account Access Restricted
+                </h2>
+                <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
+                  Your session has been ended.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-3 space-y-1">
+              <p className="text-xs font-semibold text-[#FF3B30]">
+                {accountBlockedReason}
+              </p>
+              <p className="text-xs text-[#3C3C43]/80 dark:text-[#EBEBF5]/75">
+                Please contact the Primary Super Admin for more information.
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onLogout}
+                className="h-10 px-5 rounded-full bg-black dark:bg-white text-white dark:text-black text-xs font-semibold cursor-pointer ios-press"
+              >
+                Understood · Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
