@@ -1699,29 +1699,34 @@ export function RestaurantAdmin({
                 </form>
 
                 <Reorder.Group
-                  axis="x"
+                  axis="y"
                   values={data.categories}
                   onReorder={handleReorderCategories}
-                  className="flex flex-wrap gap-2"
+                  className="space-y-2"
                 >
                   {data.categories.map((cat) => (
                     <Reorder.Item
                       key={cat.id}
                       value={cat}
-                      className="px-3 py-1.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1.5 cursor-grab active:cursor-grabbing touch-none select-none"
+                      className="px-3.5 py-2.5 rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing touch-none select-none"
                     >
-                      <GripVertical className="w-3.5 h-3.5 text-[#3C3C43]/45 shrink-0" />
-                      <span>{cat.name}</span>
-                      {cat.nameSi && (
-                        <span className="text-[#3C3C43]/65 font-normal">· {cat.nameSi}</span>
-                      )}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <GripVertical className="w-4 h-4 text-[#3C3C43]/45 shrink-0" />
+                        <span className="truncate">{cat.name}</span>
+                        {cat.nameSi && (
+                          <span className="text-[#3C3C43]/65 font-normal truncate">
+                            · {cat.nameSi}
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => openEditCategory(cat)}
                         aria-label={`Edit ${cat.name}`}
-                        className="p-0.5 rounded-full hover:bg-black/8 cursor-pointer"
+                        className="w-7 h-7 rounded-full hover:bg-black/8 flex items-center justify-center cursor-pointer shrink-0"
                       >
-                        <Pencil className="w-3 h-3 text-[#3C3C43]/65" />
+                        <Pencil className="w-3.5 h-3.5 text-[#3C3C43]/65" />
                       </button>
                     </Reorder.Item>
                   ))}
