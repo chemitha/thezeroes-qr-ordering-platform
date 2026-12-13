@@ -673,6 +673,14 @@ export function GuestMenuView({
 
   const handleTableRequest = async (type: TableRequestType) => {
     if (!data || actionBusy) return;
+    if (!data.tableSession.verified) {
+      setFeedbackMsg('Verify your table PIN with the waiter first to unlock table service.');
+      return;
+    }
+    if (type === 'request_bill' && tableGrandTotal <= 0) {
+      setFeedbackMsg('Place an order before requesting the bill.');
+      return;
+    }
     setActionBusy(type);
     setFeedbackMsg(null);
     try {
@@ -684,6 +692,7 @@ export function GuestMenuView({
             slug: data.restaurant.slug,
             tableCode: data.table.qrCodeToken ?? tableCode,
             type,
+            guestDeviceId,
           },
         },
       );
@@ -1439,9 +1448,9 @@ export function GuestMenuView({
             <div className="bg-white rounded-[22px] ios-shadow-card overflow-hidden divide-y divide-[#C6C6C8]/50">
               <button
                 type="button"
-                disabled={actionBusy !== null}
+                disabled={actionBusy !== null || !data.tableSession.verified}
                 onClick={() => handleTableRequest('call_waiter')}
-                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center shrink-0">
@@ -1452,26 +1461,30 @@ export function GuestMenuView({
                       {waiterRequested ? callStaffBusyLabel : callStaffIdleLabel}
                     </div>
                     <div className="text-[13px] text-[#3C3C43]/70">
-                      Notify your floor waiter to come to {locationText}
+                      {data.tableSession.verified
+                        ? `Notify your floor waiter to come to ${locationText}`
+                        : 'Verify your table PIN first to call staff'}
                     </div>
                   </div>
                 </div>
                 <span
                   className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
-                    waiterRequested
-                      ? 'bg-[#FF9500]/15 text-[#FF9500]'
-                      : 'bg-[#767680]/12 text-[#3C3C43]'
+                    !data.tableSession.verified
+                      ? 'bg-[#767680]/12 text-[#3C3C43]/70'
+                      : waiterRequested
+                        ? 'bg-[#FF9500]/15 text-[#FF9500]'
+                        : 'bg-[#767680]/12 text-[#3C3C43]'
                   }`}
                 >
-                  {waiterRequested ? 'Sent' : 'Notify'}
+                  {!data.tableSession.verified ? 'PIN Required' : waiterRequested ? 'Sent' : 'Notify'}
                 </span>
               </button>
 
               <button
                 type="button"
-                disabled={actionBusy !== null}
+                disabled={actionBusy !== null || !data.tableSession.verified || tableGrandTotal <= 0}
                 onClick={() => handleTableRequest('request_bill')}
-                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-[#007AFF]/15 text-[#007AFF] flex items-center justify-center shrink-0">
@@ -1482,22 +1495,59 @@ export function GuestMenuView({
                       {billRequested ? requestBillBusyLabel : requestBillIdleLabel}
                     </div>
                     <div className="text-[13px] text-[#3C3C43]/70">
-                      {tableGrandTotal > 0
-                        ? `Current table bill: ${formatLkr(tableGrandTotal)}`
-                        : `Settle your bill and close ${locationText}'s one-time code`}
+                      {!data.tableSession.verified
+                        ? 'Verify your table PIN & place an order first'
+                        : tableGrandTotal > 0
+                          ? `Current table bill: ${formatLkr(tableGrandTotal)}`
+                          : 'Place an order first to request your bill'}
                     </div>
                   </div>
                 </div>
                 <span
                   className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
-                    billRequested
-                      ? 'bg-[#007AFF]/15 text-[#007AFF]'
-                      : 'bg-[#767680]/12 text-[#3C3C43]'
+                    !data.tableSession.verified || tableGrandTotal <= 0
+                      ? 'bg-[#767680]/12 text-[#3C3C43]/70'
+                      : billRequested
+                        ? 'bg-[#007AFF]/15 text-[#007AFF]'
+                        : 'bg-[#767680]/12 text-[#3C3C43]'
                   }`}
                 >
-                  {billRequested ? 'Requested' : 'Request'}
+                  {!data.tableSession.verified
+                    ? 'PIN Required'
+                    : tableGrandTotal <= 0
+                      ? 'No Orders'
+                      : billRequested
+                        ? 'Requested'
+                        : 'Request'}
                 </span>
               </button>
+
+              <a
+                href={
+                  data.restaurant.googleReviewUrl?.trim() ||
+                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                    `${data.restaurant.name} ${data.restaurant.address}`,
+                  )}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center shrink-0">
+                    <Star className="w-5 h-5 fill-current" />
+                  </div>
+                  <div>
+                    <div className="text-[16px] font-semibold text-black">
+                      Leave a Google Review
+                    </div>
+                    <div className="text-[13px] text-[#3C3C43]/70">
+                      Loved your meal? Rate us on Google Maps
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
+              </a>
 
               {data.restaurant.wifiSsid && (
                 <button
@@ -1543,33 +1593,6 @@ export function GuestMenuView({
                 </div>
                 <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
               </button>
-
-              <a
-                href={
-                  data.restaurant.googleReviewUrl?.trim() ||
-                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                    `${data.restaurant.name} ${data.restaurant.address}`,
-                  )}`
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center shrink-0">
-                    <Star className="w-5 h-5 fill-current" />
-                  </div>
-                  <div>
-                    <div className="text-[16px] font-semibold text-black">
-                      Leave a Google Review
-                    </div>
-                    <div className="text-[13px] text-[#3C3C43]/70">
-                      Loved your meal? Rate us on Google Maps
-                    </div>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
-              </a>
 
               {data.restaurant.gamesEnabled !== false && (
                 <button

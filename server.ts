@@ -1597,10 +1597,11 @@ ${compactItems}`;
 
   // Public Guest Call Waiter / Request Bill
   app.post('/api/public/table-requests', async (req, res) => {
-    const { slug, tableCode, type } = req.body as {
+    const { slug, tableCode, type, guestDeviceId } = req.body as {
       slug?: string;
       tableCode?: string;
       type?: TableRequestType;
+      guestDeviceId?: string;
     };
     if (type !== 'call_waiter' && type !== 'request_bill') {
       res.status(400).json({ error: 'Invalid table request type.' });
@@ -1630,6 +1631,41 @@ ${compactItems}`;
         error: `Requests for ${formatLocationTitle(table.locationType, table.number)} are disabled while property mode is ${formatServiceModeLabel(activeServiceMode)}.`,
       });
       return;
+    }
+
+    const cleanDeviceId = String(guestDeviceId ?? '').trim();
+    const activeSession = (db.tableSessions ?? []).find(
+      (s) =>
+        s.restaurantId === restaurant.id &&
+        s.tableId === table.id &&
+        s.status === 'active',
+    );
+    if (
+      !activeSession ||
+      !cleanDeviceId ||
+      !activeSession.verifiedDeviceIds.includes(cleanDeviceId)
+    ) {
+      res.status(403).json({
+        error: 'Please verify your table PIN with the waiter before calling staff or requesting the bill.',
+      });
+      return;
+    }
+
+    if (type === 'request_bill') {
+      const sessionStartMs = Date.parse(activeSession.createdAt) || 0;
+      const hasSessionOrder = db.orders.some(
+        (o) =>
+          o.restaurantId === restaurant.id &&
+          o.tableId === table.id &&
+          o.status !== 'cancelled' &&
+          (Date.parse(o.createdAt) || 0) >= sessionStartMs,
+      );
+      if (!hasSessionOrder) {
+        res.status(400).json({
+          error: 'Place at least one order before requesting the bill.',
+        });
+        return;
+      }
     }
 
     const existingOpen = db.tableRequests.find(
