@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface CustomDropdownOption {
@@ -305,26 +306,41 @@ export function CustomDropdown({
         />
       </button>
 
-      {open &&
-        typeof document !== 'undefined' &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
-            ref={menuRef}
-            role="listbox"
-            aria-label={ariaLabel ?? 'Options'}
-            style={{
-              position: 'fixed',
-              top: coords.top,
-              left: coords.left,
-              width: coords.width,
-              maxHeight: coords.maxHeight,
-            }}
-            className={`z-[120] overflow-y-auto overscroll-contain rounded-2xl border p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.18)] backdrop-blur-xl ${
-              isDarkMenu
-                ? '!bg-[#1C1C1E]/95 border-white/15 text-[#F5F5F7]'
-                : '!bg-white/95 border-black/10 text-black'
-            } ${menuClassName}`.trim()}
-          >
+          <AnimatePresence>
+            {open && (
+              <motion.div
+                ref={menuRef}
+                role="listbox"
+                aria-label={ariaLabel ?? 'Options'}
+                initial={{
+                  opacity: 0,
+                  scale: 0.95,
+                  y: coords.direction === 'bottom' ? -6 : 6,
+                }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{
+                  opacity: 0,
+                  scale: 0.95,
+                  y: coords.direction === 'bottom' ? -4 : 4,
+                }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                style={{
+                  position: 'fixed',
+                  top: coords.top,
+                  left: coords.left,
+                  width: coords.width,
+                  maxHeight: coords.maxHeight,
+                  transformOrigin:
+                    coords.direction === 'bottom' ? 'top center' : 'bottom center',
+                }}
+                className={`z-[120] overflow-y-auto overscroll-contain rounded-2xl border p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.18)] backdrop-blur-xl ${
+                  isDarkMenu
+                    ? '!bg-[#1C1C1E]/95 border-white/15 text-[#F5F5F7]'
+                    : '!bg-white/95 border-black/10 text-black'
+                } ${menuClassName}`.trim()}
+              >
             {submenuStack.length > 0 && (
               <button
                 type="button"
@@ -404,7 +420,9 @@ export function CustomDropdown({
                 );
               })
             )}
-          </div>,
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body,
         )}
     </>
