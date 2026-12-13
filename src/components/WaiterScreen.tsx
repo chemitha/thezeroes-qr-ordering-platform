@@ -460,7 +460,7 @@ export function WaiterScreen({
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col overflow-x-hidden">
-      <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8] px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20">
+      <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8] px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"

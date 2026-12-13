@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   DatabaseBackup,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   Store,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -102,6 +104,14 @@ export function SuperAdminConsole({
   const [coBusy, setCoBusy] = useState(false);
   const [accountBlockedReason, setAccountBlockedReason] = useState<string | null>(null);
   const [accountRestored, setAccountRestored] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'danger' | 'warning' | 'success';
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   // Create tenant form
   const [name, setName] = useState('');
@@ -538,7 +548,7 @@ export function SuperAdminConsole({
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
-      <header className="bg-white/85 backdrop-blur-md border-b border-black/8 px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome">
+      <header className="bg-white/85 backdrop-blur-md border-b border-black/8 px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-30 ios-chrome">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -585,7 +595,7 @@ export function SuperAdminConsole({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-6">
+      <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 pb-24 md:pb-8 space-y-6">
         {banner && (
           <StatusBanner
             message={banner}
@@ -628,30 +638,32 @@ export function SuperAdminConsole({
         </div>
 
         {/* Navigation Tabs + Primary Action */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <SegmentedTabs
-            activeTab={tab}
-            onSelect={setTab}
-            tabs={[
-              { id: 'tenants', label: 'Properties & Trials' },
-              ...(!isCoSuper
-                ? [
-                    {
-                      id: 'admins' as const,
-                      label: `Co-Super Admins (${data?.coSuperAdmins?.length ?? 0})`,
-                    },
-                  ]
-                : []),
-              { id: 'backups', label: `Daily Backups (${data?.backups.length ?? 0})` },
-              { id: 'logs', label: `Error Logs (${data?.errorLogs.length ?? 0})` },
-            ]}
-          />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="hidden md:block">
+            <SegmentedTabs
+              activeTab={tab}
+              onSelect={setTab}
+              tabs={[
+                { id: 'tenants', label: 'Properties & Trials' },
+                ...(!isCoSuper
+                  ? [
+                      {
+                        id: 'admins' as const,
+                        label: `Co-Super Admins (${data?.coSuperAdmins?.length ?? 0})`,
+                      },
+                    ]
+                  : []),
+                { id: 'backups', label: `Daily Backups (${data?.backups.length ?? 0})` },
+                { id: 'logs', label: `Error Logs (${data?.errorLogs.length ?? 0})` },
+              ]}
+            />
+          </div>
 
           {tab === 'tenants' ? (
             <button
               type="button"
               onClick={() => setCreateOpen((v) => !v)}
-              className="h-9 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start ios-press"
+              className="h-9 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto ios-press"
             >
               <Plus className="w-4 h-4" />
               Add Hotel / Restaurant
@@ -660,7 +672,7 @@ export function SuperAdminConsole({
             <button
               type="button"
               onClick={handleCreateBackup}
-              className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start ios-press"
+              className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto ios-press"
             >
               <DatabaseBackup className="w-4 h-4" />
               Run Backup Now
@@ -981,7 +993,17 @@ export function SuperAdminConsole({
                             {!isCoSuper && (
                               <button
                                 type="button"
-                                onClick={() => handleToggleActive(r)}
+                                onClick={() =>
+                                  setConfirmAction({
+                                    title: r.isActive ? `Deactivate ${r.name}?` : `Activate ${r.name}?`,
+                                    description: r.isActive
+                                      ? 'Guests and staff at this property will be blocked from accessing menus and dashboards until reactivated.'
+                                      : 'This property will immediately regain full access to guest ordering and staff dashboards.',
+                                    confirmLabel: r.isActive ? 'Deactivate Property' : 'Activate Property',
+                                    tone: r.isActive ? 'danger' : 'success',
+                                    onConfirm: () => handleToggleActive(r),
+                                  })
+                                }
                                 className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
                                   r.isActive
                                     ? 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20'
@@ -1054,7 +1076,17 @@ export function SuperAdminConsole({
                         )}
                         <button
                           type="button"
-                          onClick={() => void handleToggleCoAdminActive(adm)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: adm.active ? `Suspend ${adm.name}?` : `Restore ${adm.name}?`,
+                              description: adm.active
+                                ? `${adm.email} will immediately lose access to the Super Admin console until restored.`
+                                : `${adm.email} will regain Co-Super Admin access to the platform.`,
+                              confirmLabel: adm.active ? 'Suspend Access' : 'Restore Access',
+                              tone: adm.active ? 'warning' : 'success',
+                              onConfirm: () => handleToggleCoAdminActive(adm),
+                            })
+                          }
                           className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press ${
                             adm.active
                               ? 'bg-[#FF9500]/15 text-[#FF9500] hover:bg-[#FF9500]/25'
@@ -1065,7 +1097,15 @@ export function SuperAdminConsole({
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleRemoveCoAdmin(adm)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: `Remove ${adm.name}?`,
+                              description: `This permanently deletes the Co-Super Admin account for ${adm.email}.`,
+                              confirmLabel: 'Remove Co-Super Admin',
+                              tone: 'danger',
+                              onConfirm: () => handleRemoveCoAdmin(adm),
+                            })
+                          }
                           className="h-8 px-2.5 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20 text-xs font-semibold cursor-pointer ios-press"
                         >
                           Remove
@@ -1475,6 +1515,105 @@ export function SuperAdminConsole({
           </form>
         )}
       </IosSheet>
+
+      {/* Action Confirmation Drawer */}
+      <IosSheet
+        open={Boolean(confirmAction)}
+        onClose={() => {
+          if (!confirmBusy) setConfirmAction(null);
+        }}
+        ariaLabel={confirmAction?.title ?? 'Confirm action'}
+        maxWidthClass="sm:max-w-md"
+      >
+        {confirmAction && (
+          <div className="p-6 space-y-5">
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                  confirmAction.tone === 'danger'
+                    ? 'bg-[#FF3B30]/12 text-[#FF3B30]'
+                    : confirmAction.tone === 'warning'
+                      ? 'bg-[#FF9500]/15 text-[#FF9500]'
+                      : 'bg-[#34C759]/15 text-[#15803D]'
+                }`}
+              >
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-black">{confirmAction.title}</h2>
+                <p className="text-xs text-[#3C3C43]/75 mt-1 leading-relaxed">
+                  {confirmAction.description}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmAction(null)}
+                className="h-9 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await confirmAction.onConfirm();
+                    setConfirmAction(null);
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className={`h-9 px-5 rounded-full text-white text-xs font-semibold cursor-pointer ios-press disabled:opacity-50 ${
+                  confirmAction.tone === 'danger'
+                    ? 'bg-[#FF3B30] hover:bg-[#D92D20]'
+                    : confirmAction.tone === 'warning'
+                      ? 'bg-[#FF9500] hover:bg-[#E08600]'
+                      : 'bg-[#34C759] hover:bg-[#28B34C]'
+                }`}
+              >
+                {confirmBusy ? 'Applying...' : confirmAction.confirmLabel}
+              </button>
+            </div>
+          </div>
+        )}
+      </IosSheet>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Super Admin navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/90 dark:bg-[#1C1C1E]/90 backdrop-blur-xl border-t border-black/8 dark:border-white/10 px-2 py-1.5 flex items-center justify-around ios-chrome"
+      >
+        {[
+          { id: 'tenants' as const, label: 'Properties', icon: Store },
+          ...(!isCoSuper
+            ? [{ id: 'admins' as const, label: 'Admins', icon: Users }]
+            : []),
+          { id: 'backups' as const, label: 'Backups', icon: DatabaseBackup },
+          { id: 'logs' as const, label: 'Logs', icon: AlertTriangle },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                active
+                  ? 'text-[#007AFF]'
+                  : 'text-[#3C3C43]/70 dark:text-[#EBEBF5]/60'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       <AnimatePresence>
         {accountBlockedReason && (

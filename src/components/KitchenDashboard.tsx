@@ -362,7 +362,7 @@ export function KitchenDashboard({
     >
       {/* Top KDS Control Header */}
       <header
-        className={`border-b-[0.5px] backdrop-blur-xl px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome ${
+        className={`border-b-[0.5px] backdrop-blur-xl px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-30 ios-chrome ${
           isLight
             ? 'border-black/10 bg-white/90 text-slate-950'
             : 'border-white/12 bg-[#1C1C1E]/85 text-white'

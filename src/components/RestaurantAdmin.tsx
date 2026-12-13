@@ -236,6 +236,8 @@ export function RestaurantAdmin({
   const [staffPassword, setStaffPassword] = useState('');
   const [staffRole, setStaffRole] = useState<UserRole>('kitchen');
   const [staffScope, setStaffScope] = useState<StaffServiceScope>('both');
+  const [confirmRemoveStaff, setConfirmRemoveStaff] = useState<StaffUser | null>(null);
+  const [removingStaff, setRemovingStaff] = useState(false);
   const [gameStandings, setGameStandings] = useState<
     Array<{
       tableNumber: string;
@@ -2714,7 +2716,7 @@ export function RestaurantAdmin({
                             {member.id !== session.user.id && (
                               <button
                                 type="button"
-                                onClick={() => void handleRemoveStaff(member)}
+                                onClick={() => setConfirmRemoveStaff(member)}
                                 className="h-7 px-2.5 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20 text-[11px] font-semibold cursor-pointer ios-press"
                               >
                                 Remove
@@ -3628,6 +3630,54 @@ export function RestaurantAdmin({
             </button>
           </div>
         </div>
+      </IosSheet>
+
+      <IosSheet
+        open={Boolean(confirmRemoveStaff)}
+        onClose={() => {
+          if (!removingStaff) setConfirmRemoveStaff(null);
+        }}
+        ariaLabel="Confirm staff removal"
+        maxWidthClass="sm:max-w-md"
+      >
+        {confirmRemoveStaff && (
+          <div className="p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-bold text-black">
+                Remove {confirmRemoveStaff.name}?
+              </h2>
+              <p className="text-xs text-[#3C3C43]/75 mt-1 leading-relaxed">
+                This will permanently remove <span className="font-mono">{confirmRemoveStaff.email}</span> and revoke their sign-in access.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={removingStaff}
+                onClick={() => setConfirmRemoveStaff(null)}
+                className="h-9 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removingStaff}
+                onClick={async () => {
+                  setRemovingStaff(true);
+                  try {
+                    await handleRemoveStaff(confirmRemoveStaff);
+                    setConfirmRemoveStaff(null);
+                  } finally {
+                    setRemovingStaff(false);
+                  }
+                }}
+                className="h-9 px-5 rounded-full bg-[#FF3B30] hover:bg-[#D92D20] text-white text-xs font-semibold cursor-pointer ios-press disabled:opacity-50"
+              >
+                {removingStaff ? 'Removing...' : 'Remove Account'}
+              </button>
+            </div>
+          </div>
+        )}
       </IosSheet>
 
       <InPlaceAuthModal
