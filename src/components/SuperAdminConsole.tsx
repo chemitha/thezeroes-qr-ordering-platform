@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
+  CheckCircle2,
   DatabaseBackup,
   Download,
   Lock,
@@ -99,6 +100,7 @@ export function SuperAdminConsole({
   const [coPassword, setCoPassword] = useState('');
   const [coBusy, setCoBusy] = useState(false);
   const [accountBlockedReason, setAccountBlockedReason] = useState<string | null>(null);
+  const [accountRestored, setAccountRestored] = useState(false);
 
   // Create tenant form
   const [name, setName] = useState('');
@@ -117,12 +119,21 @@ export function SuperAdminConsole({
       });
       setData(res);
       setErrorMsg(null);
+      if (accountBlockedReason && !accountRestored) {
+        setAccountRestored(true);
+        window.setTimeout(() => {
+          setAccountBlockedReason(null);
+          setAccountRestored(false);
+          setBanner('The account has been restored.');
+        }, 1400);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load platform overview.';
       if (
         (err instanceof ApiError && (err.status === 401 || err.status === 403)) ||
         msg.toLowerCase().includes('inactive or missing')
       ) {
+        setAccountRestored(false);
         setAccountBlockedReason(msg);
       } else {
         setErrorMsg(msg);
@@ -130,7 +141,7 @@ export function SuperAdminConsole({
     } finally {
       setLoading(false);
     }
-  }, [session.token]);
+  }, [session.token, accountBlockedReason, accountRestored]);
 
   useEffect(() => {
     loadOverview();
@@ -141,7 +152,7 @@ export function SuperAdminConsole({
   );
 
   useEffect(() => {
-    if (accountBlockedReason) return;
+    if (accountRestored) return;
     const onFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
         void loadOverview();
@@ -149,7 +160,7 @@ export function SuperAdminConsole({
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
-    const shouldPoll = isCoSuper || hasPendingCoAdmins;
+    const shouldPoll = isCoSuper || hasPendingCoAdmins || Boolean(accountBlockedReason);
     const interval = shouldPoll
       ? window.setInterval(() => {
           void loadOverview();
@@ -160,7 +171,7 @@ export function SuperAdminConsole({
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       if (interval !== null) window.clearInterval(interval);
     };
-  }, [loadOverview, hasPendingCoAdmins, isCoSuper, accountBlockedReason]);
+  }, [loadOverview, hasPendingCoAdmins, isCoSuper, accountBlockedReason, accountRestored]);
 
   const handleCreateTenant = async (e: FormEvent) => {
     e.preventDefault();
@@ -1388,31 +1399,40 @@ export function SuperAdminConsole({
 
       {accountBlockedReason && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="max-w-sm w-full rounded-[26px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl text-center space-y-5">
-            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center">
-              <ShieldAlert className="w-6 h-6" />
+          {accountRestored ? (
+            <div className="max-w-sm w-full rounded-[26px] bg-[#34C759] text-white p-8 shadow-2xl text-center space-y-3 transition-all">
+              <div className="mx-auto w-14 h-14 rounded-full bg-white/20 flex items-center justify-center">
+                <CheckCircle2 className="w-8 h-8 text-white" />
+              </div>
+              <h2 className="text-lg font-bold tracking-tight">Restored</h2>
             </div>
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-bold tracking-tight text-black dark:text-white">
-                Account Unavailable
-              </h2>
-              <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
-                {accountBlockedReason}
-              </p>
+          ) : (
+            <div className="max-w-sm w-full rounded-[26px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl text-center space-y-5">
+              <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-bold tracking-tight text-black dark:text-white">
+                  Account Unavailable
+                </h2>
+                <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
+                  {accountBlockedReason}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#F2F2F7] dark:bg-white/6 border border-black/6 dark:border-white/8 px-4 py-3">
+                <p className="text-xs leading-relaxed text-[#3C3C43]/85 dark:text-[#EBEBF5]/75">
+                  Please contact the Primary Super Admin for more information.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full h-11 rounded-full bg-black hover:bg-black/85 dark:bg-white dark:hover:bg-white/90 text-white dark:text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+              >
+                Understood
+              </button>
             </div>
-            <div className="rounded-2xl bg-[#F2F2F7] dark:bg-white/6 border border-black/6 dark:border-white/8 px-4 py-3">
-              <p className="text-xs leading-relaxed text-[#3C3C43]/85 dark:text-[#EBEBF5]/75">
-                Please contact the Primary Super Admin for more information.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full h-11 rounded-full bg-black hover:bg-black/85 dark:bg-white dark:hover:bg-white/90 text-white dark:text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
-            >
-              Understood
-            </button>
-          </div>
+          )}
         </div>
       )}
     </div>
