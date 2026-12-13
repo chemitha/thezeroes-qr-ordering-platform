@@ -38,6 +38,9 @@ export function IosSheet({
   const overlayDownYRef = useRef<number>(0);
   const overlayDraggedRef = useRef<boolean>(false);
   const closingFromDragRef = useRef<boolean>(false);
+  const pushedHistoryRef = useRef<boolean>(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const y = useMotionValue(0);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
@@ -77,15 +80,35 @@ export function IosSheet({
     document.body.style.overscrollBehavior = 'none';
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
+
+    // Push a history entry so browser/mobile Back closes this sheet instead of leaving the page
+    if (typeof window !== 'undefined' && !pushedHistoryRef.current) {
+      window.history.pushState({ ...(window.history.state ?? {}), __iosSheet: true }, '');
+      pushedHistoryRef.current = true;
+    }
+
+    const onPopState = () => {
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+
     return () => {
       document.body.style.overflow = prevOverflow;
       document.body.style.overscrollBehavior = prevOverscroll;
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', onPopState);
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        window.history.back();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (info.offset.y > 85 || info.velocity.y > 350) {
