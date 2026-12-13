@@ -222,6 +222,8 @@ export function RestaurantAdmin({
     contactEmail: '',
     openingHours: '',
     googleReviewUrl: '',
+    wifiSsid: '',
+    wifiPassword: '',
     logoColor: '#2563EB',
     logoInitials: '',
     logoUrl: '',
@@ -344,6 +346,8 @@ export function RestaurantAdmin({
           contactEmail: res.restaurant.contactEmail,
           openingHours: res.restaurant.openingHours,
           googleReviewUrl: res.restaurant.googleReviewUrl ?? '',
+          wifiSsid: res.restaurant.wifiSsid ?? '',
+          wifiPassword: res.restaurant.wifiPassword ?? '',
           logoColor: res.restaurant.logoColor,
           logoInitials: res.restaurant.logoInitials,
           logoUrl: res.restaurant.logoUrl ?? '',
@@ -394,6 +398,8 @@ export function RestaurantAdmin({
         settingsForm.contactPhone !== data.restaurant.contactPhone ||
         settingsForm.openingHours !== data.restaurant.openingHours ||
         settingsForm.googleReviewUrl !== (data.restaurant.googleReviewUrl ?? '') ||
+        settingsForm.wifiSsid !== (data.restaurant.wifiSsid ?? '') ||
+        settingsForm.wifiPassword !== (data.restaurant.wifiPassword ?? '') ||
         settingsForm.logoUrl !== (data.restaurant.logoUrl ?? '')),
   );
 
@@ -2588,6 +2594,36 @@ export function RestaurantAdmin({
                         className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                        Guest Wi-Fi Name / SSID (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!isEditingProfile}
+                        value={settingsForm.wifiSsid}
+                        onChange={(e) =>
+                          setSettingsForm((s) => ({ ...s, wifiSsid: e.target.value }))
+                        }
+                        placeholder="Leave blank to hide Wi-Fi in Hub"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                        Guest Wi-Fi Password (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!isEditingProfile}
+                        value={settingsForm.wifiPassword}
+                        onChange={(e) =>
+                          setSettingsForm((s) => ({ ...s, wifiPassword: e.target.value }))
+                        }
+                        placeholder="Wi-Fi password"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
                   </div>
                   {isEditingProfile && (() => {
                     const isDirty =
@@ -2598,6 +2634,8 @@ export function RestaurantAdmin({
                       settingsForm.contactPhone !== data.restaurant.contactPhone ||
                       settingsForm.openingHours !== data.restaurant.openingHours ||
                       settingsForm.googleReviewUrl !== (data.restaurant.googleReviewUrl ?? '') ||
+                      settingsForm.wifiSsid !== (data.restaurant.wifiSsid ?? '') ||
+                      settingsForm.wifiPassword !== (data.restaurant.wifiPassword ?? '') ||
                       settingsForm.logoUrl !== (data.restaurant.logoUrl ?? '');
                     return (
                       <div className="flex items-center gap-2.5">
@@ -2613,6 +2651,8 @@ export function RestaurantAdmin({
                               contactEmail: data.restaurant.contactEmail,
                               openingHours: data.restaurant.openingHours,
                               googleReviewUrl: data.restaurant.googleReviewUrl ?? '',
+                              wifiSsid: data.restaurant.wifiSsid ?? '',
+                              wifiPassword: data.restaurant.wifiPassword ?? '',
                               logoColor: data.restaurant.logoColor,
                               logoInitials: data.restaurant.logoInitials,
                               logoUrl: data.restaurant.logoUrl ?? '',
@@ -3603,6 +3643,8 @@ export function RestaurantAdmin({
                   contactEmail: data.restaurant.contactEmail,
                   openingHours: data.restaurant.openingHours,
                   googleReviewUrl: data.restaurant.googleReviewUrl ?? '',
+                  wifiSsid: data.restaurant.wifiSsid ?? '',
+                  wifiPassword: data.restaurant.wifiPassword ?? '',
                   logoColor: data.restaurant.logoColor,
                   logoInitials: data.restaurant.logoInitials,
                   logoUrl: data.restaurant.logoUrl ?? '',

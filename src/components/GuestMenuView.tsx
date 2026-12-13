@@ -11,6 +11,7 @@ import {
   Copy,
   Gamepad2,
   KeyRound,
+  LayoutGrid,
   Lock,
   MessageSquare,
   Minus,
@@ -1184,7 +1185,7 @@ export function GuestMenuView({
                   id: 'orders',
                   label: `${liveOrdersLabel} (${activeOrderCount > 0 ? activeOrderCount : data.orders.length})`,
                 },
-                { id: 'service', label: 'Table Hub & Wi-Fi' },
+                { id: 'service', label: 'Table Hub' },
               ]}
             />
           </div>
@@ -1549,7 +1550,7 @@ export function GuestMenuView({
                 <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
               </a>
 
-              {data.restaurant.wifiSsid && (
+              {data.restaurant.wifiSsid?.trim() && (
                 <button
                   type="button"
                   onClick={handleCopyWifi}
@@ -1899,7 +1900,7 @@ export function GuestMenuView({
             icon: <Receipt className="w-4 h-4" />,
             badge: activeOrderCount,
           },
-          { id: 'service', label: 'Hub', icon: <Wifi className="w-4 h-4" /> },
+          { id: 'service', label: 'Hub', icon: <LayoutGrid className="w-4 h-4" /> },
         ]}
         trailingActions={
           <>

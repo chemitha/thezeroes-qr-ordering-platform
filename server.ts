@@ -3530,6 +3530,12 @@ ${compactItems}`;
           restaurant.googleReviewUrl = cleaned;
         }
       }
+      if (typeof patch.wifiSsid === 'string') {
+        restaurant.wifiSsid = patch.wifiSsid.trim().slice(0, 60);
+      }
+      if (typeof patch.wifiPassword === 'string') {
+        restaurant.wifiPassword = patch.wifiPassword.trim().slice(0, 64);
+      }
       if (typeof patch.logoColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(patch.logoColor)) {
         restaurant.logoColor = patch.logoColor;
       }
