@@ -265,6 +265,10 @@ export default function App() {
         return (
           <LoginModal
             onLogin={(email, password) => performLogin(email, password, '/kitchen')}
+            onGoogleSuccess={(authRes) => {
+              setSession(authRes);
+              redirectByRole(authRes, '/kitchen');
+            }}
             onBack={() => navigate('/')}
           />
         );
@@ -285,6 +289,10 @@ export default function App() {
         return (
           <LoginModal
             onLogin={(email, password) => performLogin(email, password, '/waiter')}
+            onGoogleSuccess={(authRes) => {
+              setSession(authRes);
+              redirectByRole(authRes, '/waiter');
+            }}
             onBack={() => navigate('/')}
           />
         );
@@ -305,6 +313,10 @@ export default function App() {
         return (
           <LoginModal
             onLogin={(email, password) => performLogin(email, password, '/admin')}
+            onGoogleSuccess={(authRes) => {
+              setSession(authRes);
+              redirectByRole(authRes, '/admin');
+            }}
             onBack={() => navigate('/')}
           />
         );
@@ -328,6 +340,10 @@ export default function App() {
         return (
           <LoginModal
             onLogin={(email, password) => performLogin(email, password, '/superadmin')}
+            onGoogleSuccess={(authRes) => {
+              setSession(authRes);
+              redirectByRole(authRes, '/superadmin');
+            }}
             onBack={() => navigate('/')}
           />
         );
