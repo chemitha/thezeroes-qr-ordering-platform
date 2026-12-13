@@ -3067,7 +3067,7 @@
       "role": "kitchen",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:01.533Z",
-      "updatedAt": "2026-12-13T11:46:01.533Z"
+      "updatedAt": "2026-12-13T12:37:31.357Z"
     },
     {
       "id": "push-6dc7df0b5fc8",
@@ -3093,7 +3093,7 @@
       "role": "waiter",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:18.418Z",
-      "updatedAt": "2026-12-13T12:32:11.879Z"
+      "updatedAt": "2026-12-13T12:37:38.450Z"
     }
   ],
   "vapidKeys": {

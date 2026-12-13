@@ -67,10 +67,11 @@ export function KitchenDashboard({
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Order | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const isLight = theme === 'light';
   const { guardAction, ownerGuardModal } = useOwnerActionGuard({
     scope: 'kds',
     isOwner: session.user.role === 'restaurant_owner',
-    theme: 'dark',
+    theme,
   });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -289,9 +290,19 @@ export function KitchenDashboard({
     currentUser.role === 'waiter' || currentUser.role === 'restaurant_owner';
 
   return (
-    <div className="min-h-screen bg-[#000000] text-white flex flex-col">
-      {/* Top KDS Control Header (Dark Liquid Glass) */}
-      <header className="border-b-[0.5px] border-white/12 bg-[#1C1C1E]/85 backdrop-blur-xl px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome">
+    <div
+      className={`min-h-screen flex flex-col transition-colors ${
+        isLight ? 'bg-[#F2F2F7] text-slate-950' : 'bg-[#000000] text-white'
+      }`}
+    >
+      {/* Top KDS Control Header */}
+      <header
+        className={`border-b-[0.5px] backdrop-blur-xl px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-20 ios-chrome ${
+          isLight
+            ? 'border-black/10 bg-white/90 text-slate-950'
+            : 'border-white/12 bg-[#1C1C1E]/85 text-white'
+        }`}
+      >
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -299,24 +310,34 @@ export function KitchenDashboard({
               window.history.length > 1 ? window.history.back() : onNavigate('/')
             }
             aria-label="Exit kitchen display"
-            className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white shrink-0 cursor-pointer ios-press"
+            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer ios-press ${
+              isLight
+                ? 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-slate-900'
+                : 'bg-white/10 hover:bg-white/15 text-white'
+            }`}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div className="flex items-center gap-2.5 min-w-0">
-            <ChefHat className="w-5 h-5 text-[#0A84FF] shrink-0" />
+            <ChefHat className={`w-5 h-5 shrink-0 ${isLight ? 'text-[#007AFF]' : 'text-[#0A84FF]'}`} />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold text-white truncate">
+                <h1 className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-950' : 'text-white'}`}>
                   {stationTitle}
                 </h1>
                 {!canControlKitchen && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-bold uppercase tracking-wide shrink-0">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 ${
+                      isLight
+                        ? 'bg-amber-100 border border-amber-300 text-amber-900'
+                        : 'bg-amber-500/20 border border-amber-400/40 text-amber-300'
+                    }`}
+                  >
                     View Only
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400 truncate">
+              <p className={`text-xs truncate ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
                 {receivedOrders.length} incoming · {preparingOrders.length} preparing ·{' '}
                 {readyOrders.length} ready
               </p>
@@ -330,12 +351,16 @@ export function KitchenDashboard({
               compact
               theme={theme}
               onToggle={onToggleTheme}
-              className="!bg-slate-800 hover:!bg-slate-700 !text-white border border-slate-700"
+              className={
+                isLight
+                  ? ''
+                  : '!bg-slate-800 hover:!bg-slate-700 !text-white border border-slate-700'
+              }
             />
           )}
           <PushToggleButton
             mode={{ kind: 'staff', token: session.token, staffRole: 'kitchen' }}
-            dark
+            dark={!isLight}
             compact
           />
 
@@ -397,13 +422,21 @@ export function KitchenDashboard({
       </header>
 
       {/* Station Scope & Channel Separation Bar */}
-      <div className="border-b-[0.5px] border-white/10 bg-[#1C1C1E]/60 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div
+        className={`border-b-[0.5px] px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 ${
+          isLight
+            ? 'border-black/10 bg-white text-slate-700'
+            : 'border-white/10 bg-[#1C1C1E]/60'
+        }`}
+      >
         {effectiveScope === 'both' ? (
           <>
             <div
               role="group"
               aria-label="Kitchen station channel filter"
-              className="inline-flex items-center p-1 bg-white/8 rounded-full"
+              className={`inline-flex items-center p-1 rounded-full ${
+                isLight ? 'bg-[#F2F2F7]' : 'bg-white/8'
+              }`}
             >
               {(
                 [
@@ -419,29 +452,33 @@ export function KitchenDashboard({
                   className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     channelTab === opt.id
                       ? opt.id === 'room'
-                        ? 'bg-[#64D2FF] text-black'
+                        ? isLight
+                          ? 'bg-[#9333EA] text-white'
+                          : 'bg-[#64D2FF] text-black'
                         : 'bg-[#0A84FF] text-white'
-                      : 'text-[#EBEBF5]/60 hover:text-white'
+                      : isLight
+                        ? 'text-slate-600 hover:text-slate-950'
+                        : 'text-[#EBEBF5]/60 hover:text-white'
                   }`}
                 >
                   {opt.label}
                 </button>
               ))}
             </div>
-            <span className="text-xs text-slate-400">
+            <span className={`text-xs font-medium ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
               Blue = Dining Table · Purple = Hotel Room Tray
             </span>
           </>
         ) : effectiveScope === 'none' ? (
-          <div className="text-xs font-semibold text-amber-300">
+          <div className={`text-xs font-semibold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
             Your login is assigned to {formatStaffScopeLabel(currentUser.serviceScope)}, which is inactive under {formatServiceModeLabel(activeMode)}.
           </div>
         ) : (
           <div className="flex items-center justify-between w-full text-xs">
-            <span className="font-semibold text-sky-300">
+            <span className={`font-semibold ${isLight ? 'text-[#007AFF]' : 'text-sky-300'}`}>
               Dedicated Station: {effectiveScope === 'rooms' ? 'Hotel Rooms Only (Dining table tickets excluded)' : 'Dining Tables Only (Hotel room tickets excluded)'}
             </span>
-            <span className="text-slate-400">
+            <span className={isLight ? 'text-slate-500' : 'text-slate-400'}>
               Signed in as {currentUser.name}
             </span>
           </div>
@@ -449,7 +486,13 @@ export function KitchenDashboard({
       </div>
 
       {errorMsg && (
-        <div className="mx-5 mt-4 px-4 py-3 rounded-lg bg-red-950 border border-red-800 text-sm text-red-200">
+        <div
+          className={`mx-5 mt-4 px-4 py-3 rounded-lg border text-sm ${
+            isLight
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-red-950 border-red-800 text-red-200'
+          }`}
+        >
           {errorMsg}
         </div>
       )}
@@ -464,7 +507,9 @@ export function KitchenDashboard({
               countLabel: `${receivedOrders.length} ${receivedOrders.length === 1 ? 'order' : 'orders'}`,
               emptyText: 'No incoming orders waiting acceptance.',
               orders: receivedOrders,
-              countClass: 'bg-[#0A84FF]/20 text-[#409CFF] border border-[#0A84FF]/40',
+              countClass: isLight
+                ? 'bg-[#007AFF]/12 text-[#005BBF] border border-[#007AFF]/30'
+                : 'bg-[#0A84FF]/20 text-[#409CFF] border border-[#0A84FF]/40',
             },
             {
               key: 'preparing',
@@ -472,7 +517,9 @@ export function KitchenDashboard({
               countLabel: `${preparingOrders.length} active`,
               emptyText: 'No dishes currently cooking.',
               orders: preparingOrders,
-              countClass: 'bg-[#FF9F0A]/20 text-[#FFB340] border border-[#FF9F0A]/40',
+              countClass: isLight
+                ? 'bg-[#FF9500]/15 text-[#9A4D00] border border-[#FF9500]/35'
+                : 'bg-[#FF9F0A]/20 text-[#FFB340] border border-[#FF9F0A]/40',
             },
             {
               key: 'ready',
@@ -480,7 +527,9 @@ export function KitchenDashboard({
               countLabel: `${readyOrders.length} waiting`,
               emptyText: 'No completed orders waiting pickup.',
               orders: readyOrders,
-              countClass: 'bg-[#30D158]/20 text-[#32D74B] border border-[#30D158]/40',
+              countClass: isLight
+                ? 'bg-[#34C759]/15 text-[#146C2E] border border-[#34C759]/35'
+                : 'bg-[#30D158]/20 text-[#32D74B] border border-[#30D158]/40',
             },
           ] as const
         ).map((col) => {
@@ -500,10 +549,12 @@ export function KitchenDashboard({
                 ? 'border-[#FF453A]/75 shadow-[0_0_24px_rgba(255,69,58,0.2)]'
                 : isWarmRush
                   ? 'border-[#FF9F0A]/55'
-                  : 'border-white/12';
+                  : isLight
+                    ? 'border-black/10'
+                    : 'border-white/12';
 
           const dynamicCountClass = isHighRush
-            ? 'bg-[#FF453A] text-white border border-[#FF6961] shadow-[0_0_16px_rgba(255,69,58,0.5)]'
+            ? 'bg-[#FF453A] text-white border border-[#FF6961] shadow-[0_0_16px_rgba(255,69,58,0.4)]'
             : isWarmRush
               ? 'bg-[#FF9F0A] text-black border border-[#FFB340]'
               : col.countClass;
@@ -511,7 +562,9 @@ export function KitchenDashboard({
           return (
           <section
             key={col.key}
-            className={`relative overflow-hidden bg-[#161618] border-2 ${sectionUrgencyClass} rounded-[22px] p-4 flex flex-col transition-all duration-300`}
+            className={`relative overflow-hidden border-2 ${sectionUrgencyClass} rounded-[22px] p-4 flex flex-col transition-all duration-300 ${
+              isLight ? 'bg-[#E5E5EA]/70' : 'bg-[#161618]'
+            }`}
           >
             <AnimatePresence>
               {col.key === 'received' && incomingRipple && (
@@ -526,13 +579,15 @@ export function KitchenDashboard({
               )}
             </AnimatePresence>
 
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/12">
+            <div className={`flex items-center justify-between pb-3 mb-4 border-b ${isLight ? 'border-black/10' : 'border-white/12'}`}>
               <div className="flex items-center gap-2">
-                <h2 className="text-[17px] font-extrabold text-white tracking-[-0.01em]">
+                <h2 className={`text-[17px] font-extrabold tracking-[-0.01em] ${isLight ? 'text-slate-950' : 'text-white'}`}>
                   {col.title}
                 </h2>
                 {isHighRush && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#FF453A]/20 text-[#FF6961] text-[10px] font-black uppercase tracking-wider">
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                    isLight ? 'bg-[#FF3B30]/15 text-[#C81E1E]' : 'bg-[#FF453A]/20 text-[#FF6961]'
+                  }`}>
                     Rush
                   </span>
                 )}
@@ -549,10 +604,10 @@ export function KitchenDashboard({
             </div>
 
             {loading && col.key === 'received' ? (
-              <div className="h-44 bg-white/6 rounded-[18px] animate-pulse" />
+              <div className={`h-44 rounded-[18px] animate-pulse ${isLight ? 'bg-black/8' : 'bg-white/6'}`} />
             ) : col.orders.length === 0 ? (
               <div className="flex-1 flex items-center justify-center py-12">
-                <p className="text-[14px] font-medium text-[#8E8E93] text-center">
+                <p className={`text-[14px] font-medium text-center ${isLight ? 'text-slate-500' : 'text-[#8E8E93]'}`}>
                   {col.emptyText}
                 </p>
               </div>
@@ -592,7 +647,11 @@ export function KitchenDashboard({
                   return (
                     <article
                       key={order.id}
-                      className={`bg-[#0B0B0E] border-2 ${stageTheme.border} rounded-[18px] overflow-hidden flex flex-col justify-between shadow-[0_10px_28px_rgba(0,0,0,0.55)] transition-all duration-300 ${
+                      className={`border-2 ${stageTheme.border} rounded-[18px] overflow-hidden flex flex-col justify-between transition-all duration-300 ${
+                        isLight
+                          ? 'bg-white shadow-[0_6px_20px_rgba(0,0,0,0.08)]'
+                          : 'bg-[#0B0B0E] shadow-[0_10px_28px_rgba(0,0,0,0.55)]'
+                      } ${
                         order.id === newOrderId
                           ? 'ring-4 ring-[#64D2FF] shadow-[0_0_28px_rgba(10,132,255,0.6)]'
                           : ''
@@ -652,24 +711,38 @@ export function KitchenDashboard({
                       <div className="p-4 flex-1">
                         <ul className="space-y-3">
                           {order.items.map((item) => (
-                            <li key={item.id} className="text-white">
+                            <li key={item.id} className={isLight ? 'text-slate-950' : 'text-white'}>
                               <div className="flex items-start gap-2.5">
                                 <span
                                   className={`inline-flex items-center justify-center min-w-[34px] h-7 px-2 rounded-lg text-[15px] font-black tabular-nums shrink-0 mt-0.5 ${stageTheme.qtyBadge}`}
                                 >
                                   {item.quantity}×
                                 </span>
-                                <span className="text-[17px] sm:text-[18px] font-bold leading-snug text-white">
+                                <span
+                                  className={`text-[17px] sm:text-[18px] font-bold leading-snug ${
+                                    isLight ? 'text-slate-950' : 'text-white'
+                                  }`}
+                                >
                                   {item.name}
                                 </span>
                               </div>
                               {item.selectedOptions.length > 0 && (
-                                <div className="text-[14px] font-medium text-[#D1D1D6] pl-[44px] mt-1">
+                                <div
+                                  className={`text-[14px] font-medium pl-[44px] mt-1 ${
+                                    isLight ? 'text-slate-600' : 'text-[#D1D1D6]'
+                                  }`}
+                                >
                                   {item.selectedOptions.map((o) => o.choiceLabel).join(', ')}
                                 </div>
                               )}
                               {item.notes && (
-                                <div className="mt-1.5 ml-[44px] px-2.5 py-1.5 rounded-lg bg-[#FF9F0A]/20 border-l-4 border-[#FF9F0A] text-[13px] font-bold text-[#FFD60A]">
+                                <div
+                                  className={`mt-1.5 ml-[44px] px-2.5 py-1.5 rounded-lg border-l-4 border-[#FF9F0A] text-[13px] font-bold ${
+                                    isLight
+                                      ? 'bg-[#FF9500]/12 text-[#7C3A00]'
+                                      : 'bg-[#FF9F0A]/20 text-[#FFD60A]'
+                                  }`}
+                                >
                                   Note: {item.notes}
                                 </div>
                               )}
@@ -678,14 +751,20 @@ export function KitchenDashboard({
                         </ul>
 
                         {order.customerNotes && (
-                          <div className="mt-3 p-3 rounded-xl bg-[#FF9F0A]/20 border-2 border-[#FF9F0A]/70 text-[14px] font-bold text-[#FFD60A]">
+                          <div
+                            className={`mt-3 p-3 rounded-xl border-2 border-[#FF9F0A]/70 text-[14px] font-bold ${
+                              isLight
+                                ? 'bg-[#FF9500]/12 text-[#7C3A00]'
+                                : 'bg-[#FF9F0A]/20 text-[#FFD60A]'
+                            }`}
+                          >
                             Customer note: {order.customerNotes}
                           </div>
                         )}
                       </div>
 
                       {/* Uniform Aligned Action Footer */}
-                      <div className="px-4 pb-4 pt-3 border-t border-white/10 mt-auto">
+                      <div className={`px-4 pb-4 pt-3 border-t mt-auto ${isLight ? 'border-black/8' : 'border-white/10'}`}>
                         {col.key === 'received' &&
                           (canControlKitchen ? (
                             <div className="flex items-center gap-2.5">
@@ -693,7 +772,7 @@ export function KitchenDashboard({
                                 type="button"
                                 disabled={busyOrderId === order.id}
                                 onClick={() => updateOrderStatus(order.id, 'preparing')}
-                                className="flex-1 h-12 px-4 rounded-full bg-[#0A84FF] hover:bg-[#3399FF] text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
+                                className="flex-1 h-12 px-4 rounded-full bg-[#0A84FF] hover:bg-[#0066D6] text-white text-[14px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ios-press"
                               >
                                 <Check className="w-4 h-4 stroke-[2.5]" />
                                 Accept &amp; Cook
@@ -705,13 +784,23 @@ export function KitchenDashboard({
                                   setRejectTarget(order);
                                   setRejectReason('');
                                 }}
-                                className="h-12 px-5 rounded-full bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border border-[#FF453A]/50 text-[14px] font-bold text-[#FF6961] inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                                className={`h-12 px-5 rounded-full border text-[14px] font-bold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press ${
+                                  isLight
+                                    ? 'bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 border-[#FF3B30]/35 text-[#C81E1E]'
+                                    : 'bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border-[#FF453A]/50 text-[#FF6961]'
+                                }`}
                               >
                                 Reject
                               </button>
                             </div>
                           ) : (
-                            <div className="w-full h-12 px-4 rounded-full bg-white/8 border border-white/12 text-[#8E8E93] text-[13px] font-semibold inline-flex items-center justify-center">
+                            <div
+                              className={`w-full h-12 px-4 rounded-full border text-[13px] font-semibold inline-flex items-center justify-center ${
+                                isLight
+                                  ? 'bg-[#F2F2F7] border-black/10 text-slate-600'
+                                  : 'bg-white/8 border-white/12 text-[#8E8E93]'
+                              }`}
+                            >
                               Kitchen Control Only
                             </div>
                           ))}
@@ -722,12 +811,22 @@ export function KitchenDashboard({
                               type="button"
                               disabled={busyOrderId === order.id}
                               onClick={() => updateOrderStatus(order.id, 'ready')}
-                              className="w-full h-12 px-4 rounded-full bg-[#30D158] hover:bg-[#4CD964] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                              className={`w-full h-12 px-4 rounded-full text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press ${
+                                isLight
+                                  ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
+                                  : 'bg-[#30D158] hover:bg-[#4CD964] text-black'
+                              }`}
                             >
                               Mark Ready · Alert Waiter
                             </button>
                           ) : (
-                            <div className="w-full h-12 px-4 rounded-full bg-white/8 border border-white/12 text-[#8E8E93] text-[13px] font-semibold inline-flex items-center justify-center">
+                            <div
+                              className={`w-full h-12 px-4 rounded-full border text-[13px] font-semibold inline-flex items-center justify-center ${
+                                isLight
+                                  ? 'bg-[#F2F2F7] border-black/10 text-slate-600'
+                                  : 'bg-white/8 border-white/12 text-[#8E8E93]'
+                              }`}
+                            >
                               Kitchen Control Only
                             </div>
                           ))}
@@ -738,12 +837,22 @@ export function KitchenDashboard({
                               type="button"
                               disabled={busyOrderId === order.id}
                               onClick={() => updateOrderStatus(order.id, 'served')}
-                              className="w-full h-12 px-4 rounded-full bg-white hover:bg-[#E5E5EA] text-black text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press"
+                              className={`w-full h-12 px-4 rounded-full text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press ${
+                                isLight
+                                  ? 'bg-slate-950 hover:bg-slate-800 text-white'
+                                  : 'bg-white hover:bg-[#E5E5EA] text-black'
+                              }`}
                             >
                               {isRoom ? 'Mark Delivered to Room' : 'Mark Served'}
                             </button>
                           ) : (
-                            <div className="w-full h-12 px-4 rounded-full bg-white/8 border border-white/12 text-[#8E8E93] text-[13px] font-semibold inline-flex items-center justify-center">
+                            <div
+                              className={`w-full h-12 px-4 rounded-full border text-[13px] font-semibold inline-flex items-center justify-center ${
+                                isLight
+                                  ? 'bg-[#F2F2F7] border-black/10 text-slate-600'
+                                  : 'bg-white/8 border-white/12 text-[#8E8E93]'
+                              }`}
+                            >
                               Waiting for Waiter Pickup
                             </div>
                           ))}
@@ -766,9 +875,13 @@ export function KitchenDashboard({
           aria-label="Reject order"
           className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
         >
-          <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6">
+          <div
+            className={`border rounded-xl max-w-md w-full p-6 ${
+              isLight ? 'bg-white border-black/10 text-slate-950' : 'bg-slate-900 border-slate-800 text-white'
+            }`}
+          >
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-bold text-white">
+              <h2 className={`text-base font-bold ${isLight ? 'text-slate-950' : 'text-white'}`}>
                 Reject {rejectTarget.orderNumber} (
                 {formatLocationTitle(rejectTarget.locationType, rejectTarget.tableNumber)})
               </h2>
@@ -776,14 +889,14 @@ export function KitchenDashboard({
                 type="button"
                 aria-label="Close reject dialog"
                 onClick={() => setRejectTarget(null)}
-                className="p-1.5 text-slate-400 hover:text-white cursor-pointer"
+                className={`p-1.5 cursor-pointer ${isLight ? 'text-slate-500 hover:text-slate-950' : 'text-slate-400 hover:text-white'}`}
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <label
               htmlFor="reject-reason-input"
-              className="block text-xs font-medium text-slate-300 mb-1.5"
+              className={`block text-xs font-medium mb-1.5 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}
             >
               Reason shown in order history
             </label>
@@ -793,13 +906,19 @@ export function KitchenDashboard({
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="e.g. Ingredient out of stock"
-              className="w-full h-11 px-3 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className={`w-full h-11 px-3 rounded-lg border text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                isLight
+                  ? 'bg-[#F2F2F7] border-black/10 text-slate-950'
+                  : 'bg-slate-950 border-slate-700 text-white'
+              }`}
             />
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setRejectTarget(null)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-300 hover:bg-slate-800 cursor-pointer"
+                className={`px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                  isLight ? 'text-slate-700 hover:bg-[#F2F2F7]' : 'text-slate-300 hover:bg-slate-800'
+                }`}
               >
                 Cancel
               </button>
