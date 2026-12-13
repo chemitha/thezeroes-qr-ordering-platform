@@ -113,11 +113,16 @@ export default function App() {
   useEffect(() => {
     let active = true;
     apiRequest<{
-      demoMode: boolean;
-      business: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
+      demoMode?: boolean;
+      business?: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
     }>('/api/public/platform-status')
       .then((res) => {
-        if (active) setPlatformStatus({ demoMode: res.demoMode, business: res.business });
+        if (active && res && res.business && typeof res.business.businessName === 'string') {
+          setPlatformStatus((prev) => ({
+            demoMode: typeof res.demoMode === 'boolean' ? res.demoMode : prev.demoMode,
+            business: { ...prev.business, ...res.business },
+          }));
+        }
       })
       .catch(() => {});
     return () => {

@@ -12,7 +12,15 @@ interface LegalPagesProps {
   onNavigate: (path: string) => void;
 }
 
-export function LegalPages({ page, business, session, onNavigate }: LegalPagesProps) {
+export function LegalPages({ page, business: rawBusiness, session, onNavigate }: LegalPagesProps) {
+  const business = {
+    businessName: rawBusiness?.businessName || 'TheZeroes Hospitality Systems',
+    registrationNo: rawBusiness?.registrationNo || '',
+    businessAddress: rawBusiness?.businessAddress || 'Colombo, Sri Lanka',
+    supportEmail: rawBusiness?.supportEmail || 'support@thezeroes.lk',
+    supportPhone: rawBusiness?.supportPhone || '',
+    dpoContact: rawBusiness?.dpoContact || rawBusiness?.supportEmail || 'privacy@thezeroes.lk',
+  };
   const [reqType, setReqType] = useState<PrivacyRequestType>('export');
   const [reqName, setReqName] = useState(session?.user.name ?? '');
   const [reqEmail, setReqEmail] = useState(session?.user.email ?? '');
