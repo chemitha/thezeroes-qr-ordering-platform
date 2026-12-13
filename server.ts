@@ -295,7 +295,7 @@ function getAuthedRestaurantId(req: AuthedRequest, res: Response): string | null
 }
 
 export function createApiApp(): express.Express {
-  if (process.env.VERCEL !== '1') {
+  if (process.env.VERCEL !== '1' && !process.env.DATABASE_URL?.trim()) {
     loadDb();
   }
 
@@ -4198,6 +4198,7 @@ ${compactItems}`;
 }
 
 async function startServer(): Promise<void> {
+  await initDb({ forceRefresh: true });
   const app = createApiApp();
 
   // Vite dev middleware or static dist serving

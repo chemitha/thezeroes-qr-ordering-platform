@@ -1426,9 +1426,9 @@ export async function flushDb(): Promise<void> {
 export function loadDb(): DatabaseState {
   if (cachedState) return cachedState;
   if (isPgConfigured()) {
-    // Postgres is authoritative when configured; never fall back to local db.json
-    cachedState = createInitialSeedState();
-    return cachedState;
+    // Postgres is authoritative when configured; return transient seed without caching it
+    // so initDb() still hydrates the real Neon state on the first async call.
+    return createInitialSeedState();
   }
   try {
     ensureDirs();
