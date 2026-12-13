@@ -6,7 +6,7 @@ import { GoogleGenAI } from '@google/genai';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
-import { resolveSmartFeaturedItemIds } from './src/shared/analytics';
+import { resolveSmartFeaturedItemIds } from './src/shared/analytics.js';
 import {
   calculateItemUnitPrice,
   calculateLineTotal,
@@ -4179,13 +4179,18 @@ ${compactItems}`;
 
   // Error logger middleware for /api/*
   app.use('/api', (err: Error, req: AuthedRequest, res: Response, _next: NextFunction) => {
-    recordErrorLog(
-      req.originalUrl,
-      req.method,
-      err.message || 'Internal server error',
-      500,
-      req.authUser?.restaurantId ?? null,
-    );
+    console.error('[API Error]', req.method, req.originalUrl, err);
+    try {
+      recordErrorLog(
+        req.originalUrl,
+        req.method,
+        err.message || 'Internal server error',
+        500,
+        req.authUser?.restaurantId ?? null,
+      );
+    } catch {
+      // ignore secondary logging failure
+    }
     res.status(500).json({ error: 'Unexpected server error.' });
   });
 

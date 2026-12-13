@@ -1484,16 +1484,24 @@ export function createBackupSnapshot(
   state: DatabaseState,
   customFilename?: string,
 ): BackupMeta {
-  ensureDirs();
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const filename = customFilename ?? `backup-${stamp}.json`;
   const safeName = path.basename(filename);
-  const fullPath = path.join(BACKUP_DIR, safeName);
   const sanitized = {
     ...state,
     users: state.users.map(({ passwordHash: _omit, ...rest }) => rest),
   };
   const payload = JSON.stringify(sanitized, null, 2);
+  let targetDir = BACKUP_DIR;
+  try {
+    ensureDirs();
+  } catch {
+    targetDir = path.join('/tmp', 'thezeroes-backups');
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+  }
+  const fullPath = path.join(targetDir, safeName);
   fs.writeFileSync(fullPath, payload, 'utf8');
   const stats = fs.statSync(fullPath);
   return {
@@ -1506,44 +1514,61 @@ export function createBackupSnapshot(
 }
 
 export function listBackups(): BackupMeta[] {
-  ensureDirs();
-  const files = fs
-    .readdirSync(BACKUP_DIR)
-    .filter((f) => f.endsWith('.json'))
-    .sort()
-    .reverse()
-    .slice(0, 20);
-  return files.map((filename) => {
-    const fullPath = path.join(BACKUP_DIR, filename);
-    const stat = fs.statSync(fullPath);
-    let restaurantCount = 0;
-    let orderCount = 0;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8')) as Partial<DatabaseState>;
-      restaurantCount = parsed.restaurants?.length ?? 0;
-      orderCount = parsed.orders?.length ?? 0;
-    } catch {
-      // ignore parse errors on backup metadata
-    }
-    return {
-      filename,
-      createdAt: stat.mtime.toISOString(),
-      sizeBytes: stat.size,
-      restaurantCount,
-      orderCount,
-    };
-  });
+  let targetDir = BACKUP_DIR;
+  try {
+    ensureDirs();
+  } catch {
+    targetDir = path.join('/tmp', 'thezeroes-backups');
+    if (!fs.existsSync(targetDir)) return [];
+  }
+  try {
+    const files = fs
+      .readdirSync(targetDir)
+      .filter((f) => f.endsWith('.json'))
+      .sort()
+      .reverse()
+      .slice(0, 20);
+    return files.map((filename) => {
+      const fullPath = path.join(targetDir, filename);
+      const stat = fs.statSync(fullPath);
+      let restaurantCount = 0;
+      let orderCount = 0;
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8')) as Partial<DatabaseState>;
+        restaurantCount = parsed.restaurants?.length ?? 0;
+        orderCount = parsed.orders?.length ?? 0;
+      } catch {
+        // ignore parse errors on backup metadata
+      }
+      return {
+        filename,
+        createdAt: stat.mtime.toISOString(),
+        sizeBytes: stat.size,
+        restaurantCount,
+        orderCount,
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export function readBackupFile(filename: string): string | null {
-  ensureDirs();
-  const safeName = path.basename(filename);
-  const resolved = path.resolve(BACKUP_DIR, safeName);
-  if (!resolved.startsWith(BACKUP_DIR + path.sep)) {
+  try {
+    const safeName = path.basename(filename);
+    const resolved = path.resolve(BACKUP_DIR, safeName);
+    if (resolved.startsWith(BACKUP_DIR + path.sep) && fs.existsSync(resolved)) {
+      return fs.readFileSync(resolved, 'utf8');
+    }
+    const tmpDir = path.join('/tmp', 'thezeroes-backups');
+    const tmpResolved = path.resolve(tmpDir, safeName);
+    if (tmpResolved.startsWith(tmpDir + path.sep) && fs.existsSync(tmpResolved)) {
+      return fs.readFileSync(tmpResolved, 'utf8');
+    }
+    return null;
+  } catch {
     return null;
   }
-  if (!fs.existsSync(resolved)) return null;
-  return fs.readFileSync(resolved, 'utf8');
 }
 
 export function recordErrorLog(
