@@ -4087,36 +4087,6 @@ ${compactItems}`;
         sortOrder: 1,
       };
 
-      const starterTables: CafeTable[] = [];
-      if (safeMode === 'tables' || safeMode === 'tables_rooms') {
-        ['T01', 'T02', 'T03', 'T04'].forEach((num, idx) => {
-          starterTables.push({
-            id: `tbl-${crypto.randomBytes(4).toString('hex')}`,
-            restaurantId,
-            locationType: 'table',
-            number: num,
-            label: `Table 0${idx + 1}`,
-            seats: 4,
-            qrCodeToken: generateUniqueQrUid([...db.tables, ...starterTables]),
-            active: true,
-          });
-        });
-      }
-      if (safeMode === 'rooms' || safeMode === 'tables_rooms') {
-        ['R101', 'R102', 'R201'].forEach((num) => {
-          starterTables.push({
-            id: `rm-${crypto.randomBytes(4).toString('hex')}`,
-            restaurantId,
-            locationType: 'room',
-            number: num,
-            label: num === 'R201' ? 'Suite 201' : `Room ${num.slice(1)}`,
-            seats: num === 'R201' ? 4 : 2,
-            qrCodeToken: generateUniqueQrUid([...db.tables, ...starterTables]),
-            active: true,
-          });
-        });
-      }
-
       const ownerUser = {
         id: `usr-${crypto.randomBytes(5).toString('hex')}`,
         restaurantId,
@@ -4130,7 +4100,6 @@ ${compactItems}`;
 
       db.restaurants.push(restaurant);
       db.categories.push(defaultCat);
-      db.tables.push(...starterTables);
       db.users.push(ownerUser);
       db.orderSeqByRestaurant[restaurantId] = 100;
       saveDb(db);
