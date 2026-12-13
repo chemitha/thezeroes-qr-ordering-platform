@@ -4325,8 +4325,39 @@ ${compactItems}`;
       if (typeof contactPhone === 'string') {
         restaurant.contactPhone = contactPhone.trim().slice(0, 40);
       }
-      if (typeof contactEmail === 'string' && contactEmail.trim().length > 0) {
-        restaurant.contactEmail = contactEmail.trim().slice(0, 80);
+      if (typeof contactEmail === 'string' && contactEmail.trim().includes('@')) {
+        const nextEmail = contactEmail.trim().toLowerCase().slice(0, 80);
+        const prevEmail = restaurant.contactEmail.trim().toLowerCase();
+        restaurant.contactEmail = nextEmail;
+        if (nextEmail !== prevEmail) {
+          const currentOwner = db.users.find(
+            (u) =>
+              u.role === 'restaurant_owner' &&
+              (u.restaurantId === restaurant.id || u.managedRestaurantIds?.includes(restaurant.id)),
+          );
+          const existingOther = db.users.find(
+            (u) => u.email.toLowerCase() === nextEmail && u.id !== currentOwner?.id,
+          );
+          if (!existingOther && currentOwner && (currentOwner.managedRestaurantIds?.length ?? 1) <= 1) {
+            currentOwner.email = nextEmail;
+          } else if (existingOther && existingOther.role === 'restaurant_owner') {
+            existingOther.managedRestaurantIds = Array.from(
+              new Set([
+                ...(existingOther.restaurantId ? [existingOther.restaurantId] : []),
+                ...(existingOther.managedRestaurantIds ?? []),
+                restaurant.id,
+              ]),
+            );
+            if (
+              currentOwner &&
+              currentOwner.id !== existingOther.id &&
+              restaurant.onboardingCompleted === false &&
+              (currentOwner.managedRestaurantIds?.length ?? 1) <= 1
+            ) {
+              db.users = db.users.filter((u) => u.id !== currentOwner.id);
+            }
+          }
+        }
       }
       if (typeof openingHours === 'string') {
         restaurant.openingHours = openingHours.trim().slice(0, 80);
