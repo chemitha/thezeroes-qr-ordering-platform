@@ -12,7 +12,7 @@
       "openingHours": "07:00 AM – 10:30 PM",
       "logoColor": "#2563EB",
       "logoInitials": "CR",
-      "isOpen": true,
+      "isOpen": false,
       "isActive": true,
       "trialStartsAt": "2026-12-08T03:58:30.944Z",
       "trialEndsAt": "2026-12-22T03:58:30.944Z",
@@ -2999,7 +2999,7 @@
       "restaurantId": "rest-ceylon-roast",
       "tableNumber": "T04",
       "message": "Blackout curtains in the rooms would help a lot for sleeping in or resting during hot afternoons.",
-      "status": "new",
+      "status": "acknowledged",
       "createdAt": "2026-12-13T07:48:27.680Z"
     },
     {
@@ -3054,7 +3054,7 @@
       "tableId": "tbl-cr-4",
       "guestDeviceId": "7685fdce-0ed7-47e3-9d74-561f3f117d7c",
       "createdAt": "2026-12-13T10:58:55.725Z",
-      "updatedAt": "2026-12-13T13:08:57.838Z"
+      "updatedAt": "2026-12-13T14:22:01.129Z"
     },
     {
       "id": "push-82867f0d0497",
@@ -3067,7 +3067,7 @@
       "role": "kitchen",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:01.533Z",
-      "updatedAt": "2026-12-13T12:57:02.686Z"
+      "updatedAt": "2026-12-13T13:12:44.567Z"
     },
     {
       "id": "push-6dc7df0b5fc8",
@@ -3080,7 +3080,7 @@
       "role": "restaurant_owner",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:12.615Z",
-      "updatedAt": "2026-12-13T12:56:59.781Z"
+      "updatedAt": "2026-12-13T14:18:42.424Z"
     },
     {
       "id": "push-edfccc75f825",

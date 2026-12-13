@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   canStaffAccessLocation,
+  formatElapsedDuration,
   formatLocationTitle,
   formatLkr,
   formatServiceModeLabel,
@@ -314,10 +315,7 @@ export function KitchenDashboard({
       normalizeLocationType(o.locationType, o.tableNumber) === 'room',
   ).length;
 
-  const formatElapsed = (iso: string) => {
-    const mins = Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 60000));
-    return `${mins}m`;
-  };
+  const formatElapsed = (iso: string) => formatElapsedDuration(iso, nowMs);
 
   const stationTitle =
     effectiveScope === 'tables'

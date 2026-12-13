@@ -29,8 +29,10 @@ import {
 import { resolveSmartFeaturedItemIds } from '../shared/analytics';
 import {
   canOwnerSwitchServiceMode,
+  formatElapsedDuration,
   formatLkr,
   formatLocationTitle,
+  formatOrderTimestamp,
   formatServiceModeLabel,
   normalizeLocationType,
   normalizeServiceMode,
@@ -2191,8 +2193,13 @@ export function RestaurantAdmin({
                           'room';
                         return (
                           <tr key={order.id} className="hover:bg-[#F2F2F7]/50 transition-colors">
-                            <td className="py-3 px-4 font-mono text-xs font-bold tabular-nums">
-                              {order.orderNumber}
+                            <td className="py-3 px-4">
+                              <div className="font-mono text-xs font-bold tabular-nums text-black">
+                                {order.orderNumber}
+                              </div>
+                              <div className="text-[11px] text-[#3C3C43]/70 whitespace-nowrap tabular-nums mt-0.5">
+                                {formatOrderTimestamp(order.createdAt)} · {formatElapsedDuration(order.createdAt)} ago
+                              </div>
                             </td>
                             <td className="py-3 px-4">
                               <div className="font-semibold text-black tabular-nums">

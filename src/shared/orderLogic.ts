@@ -419,3 +419,37 @@ export function isDeviceLockedOutForSession(
   return attempts >= MAX_TABLE_CODE_ATTEMPTS;
 }
 
+/**
+ * Formats an elapsed duration into compact mins, hours, or days (e.g. "12m", "3h 15m", "2d 4h").
+ */
+export function formatElapsedDuration(iso: string, nowMs: number = Date.now()): string {
+  const totalMins = Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 60000));
+  if (totalMins < 60) return `${totalMins}m`;
+  const totalHours = Math.floor(totalMins / 60);
+  const remMins = totalMins % 60;
+  if (totalHours < 24) {
+    return remMins > 0 ? `${totalHours}h ${remMins}m` : `${totalHours}h`;
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+}
+
+/**
+ * Formats an order timestamp cleanly for Admin tables (e.g. "7:42 PM" today, or "Dec 12, 9:41 PM").
+ */
+export function formatOrderTimestamp(iso: string, nowMs: number = Date.now()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date(nowMs);
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (sameDay) return timeStr;
+  const dateStr = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${dateStr}, ${timeStr}`;
+}
+
+
