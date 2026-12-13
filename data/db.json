@@ -3054,7 +3054,7 @@
       "tableId": "tbl-cr-4",
       "guestDeviceId": "7685fdce-0ed7-47e3-9d74-561f3f117d7c",
       "createdAt": "2026-12-13T10:58:55.725Z",
-      "updatedAt": "2026-12-13T12:14:55.939Z"
+      "updatedAt": "2026-12-13T12:36:25.189Z"
     },
     {
       "id": "push-82867f0d0497",
@@ -3080,7 +3080,7 @@
       "role": "restaurant_owner",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:12.615Z",
-      "updatedAt": "2026-12-13T12:07:58.615Z"
+      "updatedAt": "2026-12-13T12:24:49.981Z"
     },
     {
       "id": "push-edfccc75f825",
@@ -3093,7 +3093,7 @@
       "role": "waiter",
       "serviceScope": "both",
       "createdAt": "2026-12-13T11:46:18.418Z",
-      "updatedAt": "2026-12-13T11:47:03.907Z"
+      "updatedAt": "2026-12-13T12:32:11.879Z"
     }
   ],
   "vapidKeys": {

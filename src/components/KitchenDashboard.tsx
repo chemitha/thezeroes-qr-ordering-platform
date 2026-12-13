@@ -33,6 +33,7 @@ import type {
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { useOwnerActionGuard } from './OwnerActionGuard';
 import { PushToggleButton } from './PushToggleButton';
+import { ThemeSwitch } from './ui/ThemeSwitch';
 import { playKitchenChime } from '../utils/sound';
 
 interface WorkspaceResponse {
@@ -53,6 +54,8 @@ export function KitchenDashboard({
   session,
   onNavigate,
   onLogout,
+  theme = 'dark',
+  onToggleTheme,
 }: KitchenDashboardProps) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
   const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
@@ -322,6 +325,14 @@ export function KitchenDashboard({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {onToggleTheme && (
+            <ThemeSwitch
+              compact
+              theme={theme}
+              onToggle={onToggleTheme}
+              className="!bg-slate-800 hover:!bg-slate-700 !text-white border border-slate-700"
+            />
+          )}
           <PushToggleButton
             mode={{ kind: 'staff', token: session.token, staffRole: 'kitchen' }}
             dark

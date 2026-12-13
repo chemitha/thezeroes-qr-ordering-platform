@@ -236,3 +236,66 @@ html.dark input::placeholder,
 html.dark textarea::placeholder {
   color: #8E8E93 !important;
 }
+
+/* Global Custom Scrollbar (Light & Dark, Desktop & Mobile) */
+:root {
+  color-scheme: light;
+  --sb-thumb: rgba(0, 0, 0, 0.2);
+  --sb-thumb-hover: rgba(0, 0, 0, 0.34);
+  --sb-thumb-active: rgba(0, 0, 0, 0.48);
+}
+
+html.dark {
+  color-scheme: dark;
+  --sb-thumb: rgba(255, 255, 255, 0.22);
+  --sb-thumb-hover: rgba(255, 255, 255, 0.36);
+  --sb-thumb-active: rgba(255, 255, 255, 0.5);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+@media (max-width: 640px) {
+  *::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--sb-thumb);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--sb-thumb-hover);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--sb-thumb-active);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.\[scrollbar-width\:none\] {
+  scrollbar-width: none !important;
+}
+
+.\[scrollbar-width\:none\]::-webkit-scrollbar {
+  display: none !important;
+}

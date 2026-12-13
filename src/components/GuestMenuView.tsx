@@ -877,6 +877,13 @@ export function GuestMenuView({
                     සිං
                   </button>
                 </div>
+
+                <ThemeSwitch
+                  compact
+                  theme={theme}
+                  onToggle={onToggleTheme}
+                  className="!bg-black/55 hover:!bg-black/75 backdrop-blur-md !text-white"
+                />
               </>
             }
           />

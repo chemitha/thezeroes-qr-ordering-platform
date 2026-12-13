@@ -38,6 +38,7 @@ import { useOwnerActionGuard } from './OwnerActionGuard';
 import { playWaiterChime } from '../utils/sound';
 import { IosSheet } from './IosSheet';
 import { PushToggleButton } from './PushToggleButton';
+import { ThemeSwitch } from './ui/ThemeSwitch';
 
 interface WorkspaceResponse {
   restaurant: Restaurant;
@@ -60,6 +61,8 @@ export function WaiterScreen({
   session,
   onNavigate,
   onLogout,
+  theme = 'light',
+  onToggleTheme,
 }: WaiterScreenProps) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
   const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
@@ -492,6 +495,9 @@ export function WaiterScreen({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onToggleTheme && (
+            <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
+          )}
           <PushToggleButton
             mode={{ kind: 'staff', token: session.token, staffRole: 'waiter' }}
             compact
@@ -888,115 +894,113 @@ export function WaiterScreen({
             )}
           </div>
 
-          <div className="flex items-center justify-between pt-1">
-            <h2 className="text-lg font-bold text-slate-950">
-              Guest Table &amp; Room Calls
-            </h2>
-            <span className="font-mono text-xs font-semibold text-blue-600 tabular-nums">
-              {openRequests.length} open
-            </span>
-          </div>
-
-          {openRequests.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-              No pending attendant calls or bill requests.
+          <div className="space-y-3">
+            <div className="flex items-center justify-between pt-1">
+              <h2 className="text-base font-bold text-black">
+                Guest Table &amp; Room Calls
+              </h2>
+              <span className="font-mono text-xs font-semibold text-[#007AFF] tabular-nums">
+                {openRequests.length} open
+              </span>
             </div>
-          ) : (
-            <div className="space-y-3">
-              {openRequests.map((reqItem) => {
-                const isBill = reqItem.type === 'request_bill';
-                const isRoom =
-                  normalizeLocationType(reqItem.locationType, reqItem.tableNumber) === 'room';
-                const locationTitle = formatLocationTitle(
-                  reqItem.locationType,
-                  reqItem.tableNumber,
-                );
-                const isRejectionAssist = Boolean(reqItem.note);
-                return (
-                  <article
-                    key={reqItem.id}
-                    className={`border rounded-xl p-4 flex items-center justify-between gap-4 ${
-                      isRejectionAssist
-                        ? 'bg-red-50/70 border-red-300'
-                        : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${
-                          isRejectionAssist
-                            ? 'bg-red-100 text-red-700'
-                            : isBill
-                              ? 'bg-blue-50 text-blue-700'
-                              : 'bg-amber-50 text-amber-700'
-                        }`}
-                      >
-                        {isBill ? (
-                          <Receipt className="w-5 h-5" />
-                        ) : (
-                          <Bell className="w-5 h-5" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-base font-extrabold text-slate-950 tabular-nums">
-                            {locationTitle}
-                          </span>
-                          {isRejectionAssist && (
-                            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold uppercase tracking-wide">
-                              Kitchen Rejected · Assist
-                            </span>
+
+            {openRequests.length === 0 ? (
+              <div className="bg-white rounded-[18px] ios-shadow-card p-5 text-center text-xs text-[#3C3C43]/70">
+                No pending attendant calls or bill requests.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {openRequests.map((reqItem) => {
+                  const isBill = reqItem.type === 'request_bill';
+                  const isRoom =
+                    normalizeLocationType(reqItem.locationType, reqItem.tableNumber) === 'room';
+                  const locationTitle = formatLocationTitle(
+                    reqItem.locationType,
+                    reqItem.tableNumber,
+                  );
+                  const isRejectionAssist = Boolean(reqItem.note);
+                  return (
+                    <article
+                      key={reqItem.id}
+                      className={`bg-white rounded-[18px] ios-shadow-card p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                        isRejectionAssist ? 'ring-1 ring-[#FF3B30]/35' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                            isRejectionAssist
+                              ? 'bg-[#FF3B30]/15 text-[#FF3B30]'
+                              : isBill
+                                ? 'bg-[#007AFF]/15 text-[#007AFF]'
+                                : 'bg-[#FF9500]/15 text-[#FF9500]'
+                          }`}
+                        >
+                          {isBill ? (
+                            <Receipt className="w-4 h-4" />
+                          ) : (
+                            <Bell className="w-4 h-4" />
                           )}
                         </div>
-                        <div className="text-xs text-slate-600">
-                          {isBill
-                            ? isRoom
-                              ? 'Requested Room Bill'
-                              : 'Requested the Bill'
-                            : isRoom
-                              ? 'Called Room Attendant'
-                              : 'Called Waiter'}{' '}
-                          ·{' '}
-                          <span className="font-mono tabular-nums">
-                            {new Date(reqItem.createdAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-black tabular-nums flex items-center gap-2 flex-wrap">
+                            <span>{locationTitle}</span>
+                            {isRejectionAssist && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#FF3B30] text-white text-[10px] font-bold uppercase tracking-wide">
+                                Kitchen Rejected · Assist
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[12px] text-[#3C3C43]/75 tabular-nums">
+                            {isBill
+                              ? isRoom
+                                ? 'Requested Room Bill'
+                                : 'Requested the Bill'
+                              : isRoom
+                                ? 'Called Room Attendant'
+                                : 'Called Waiter'}{' '}
+                            ·{' '}
+                            <span className="font-mono tabular-nums">
+                              {new Date(reqItem.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          {reqItem.note && (
+                            <p className="mt-1.5 text-xs font-semibold text-[#FF3B30] bg-[#FF3B30]/10 border border-[#FF3B30]/20 rounded-xl px-2.5 py-1.5">
+                              {reqItem.note}
+                            </p>
+                          )}
                         </div>
-                        {reqItem.note && (
-                          <p className="mt-1 text-xs font-semibold text-red-800 bg-red-100/80 border border-red-200 rounded-lg px-2.5 py-1.5">
-                            {reqItem.note}
-                          </p>
-                        )}
                       </div>
-                    </div>
 
-                    {canControlFloor && (
-                      <button
-                        type="button"
-                        disabled={busyId === reqItem.id}
-                        onClick={() =>
-                          guardAction('Acknowledge Request', () => void acknowledgeRequest(reqItem.id))
-                        }
-                        className="min-h-[40px] px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
-                      >
-                        Acknowledge
-                      </button>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
+                      {canControlFloor && (
+                        <button
+                          type="button"
+                          disabled={busyId === reqItem.id}
+                          onClick={() =>
+                            guardAction('Acknowledge Request', () => void acknowledgeRequest(reqItem.id))
+                          }
+                          className="h-9 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
+                        >
+                          Acknowledge
+                        </button>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* Quick table & room spend summary for bill requests */}
           {openRequests.some((r) => r.type === 'request_bill') && (
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <h3 className="text-xs font-bold text-slate-700 mb-2">
+            <div className="bg-white rounded-[18px] ios-shadow-card p-3.5 space-y-2">
+              <h3 className="text-xs font-bold text-black">
                 Active Table &amp; Room Totals (Reference)
               </h3>
-              <div className="space-y-1.5">
+              <div className="divide-y divide-black/6">
                 {openRequests
                   .filter((r) => r.type === 'request_bill')
                   .map((r) => {
@@ -1009,10 +1013,12 @@ export function WaiterScreen({
                     return (
                       <div
                         key={r.id}
-                        className="flex items-center justify-between text-xs text-slate-700"
+                        className="py-1.5 first:pt-0 last:pb-0 flex items-center justify-between text-xs"
                       >
-                        <span>{formatLocationTitle(r.locationType, r.tableNumber)}</span>
-                        <span className="font-mono font-bold text-slate-950 tabular-nums">
+                        <span className="font-semibold text-[#3C3C43]/80">
+                          {formatLocationTitle(r.locationType, r.tableNumber)}
+                        </span>
+                        <span className="font-mono font-bold text-[#007AFF] tabular-nums">
                           {formatLkr(tableTotal)}
                         </span>
                       </div>
