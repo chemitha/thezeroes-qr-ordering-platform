@@ -24,6 +24,7 @@ export interface Restaurant {
   openingHours: string;
   logoColor: string;
   logoInitials: string;
+  logoUrl?: string;
   isOpen: boolean;
   isActive: boolean;
   trialStartsAt: string;
@@ -33,6 +34,8 @@ export interface Restaurant {
   activeServiceMode?: ServiceMode;
   wifiSsid?: string;
   wifiPassword?: string;
+  googleReviewUrl?: string;
+  gamesEnabled?: boolean;
   createdAt: string;
 }
 
@@ -141,6 +144,8 @@ export interface TableRequest {
   acknowledgedAt?: string;
 }
 
+export type ThemePreference = 'light' | 'dark';
+
 export interface StaffUser {
   id: string;
   restaurantId: string | null;
@@ -148,6 +153,7 @@ export interface StaffUser {
   email: string;
   role: UserRole;
   serviceScope?: StaffServiceScope;
+  theme?: ThemePreference;
   active: boolean;
   createdAt: string;
 }
@@ -212,11 +218,15 @@ export interface TableAccessRequest {
   resolvedByName?: string;
 }
 
+export type FeedbackStatus = 'new' | 'acknowledged' | 'resolved';
+
 export interface GuestFeedback {
   id: string;
   restaurantId: string;
   tableNumber: string;
   message: string;
+  status?: FeedbackStatus;
+  resolvedAt?: string;
   createdAt: string;
 }
 
@@ -230,6 +240,20 @@ export interface PublicTableSessionState {
   lockedOut: boolean;
   attemptsRemaining: number;
   latestRequest: TableAccessRequest | null;
+}
+
+export type GameId = 'tictactoe' | 'memory' | 'reflex';
+
+export interface GameScoreEntry {
+  id: string;
+  restaurantId: string;
+  tableNumber: string;
+  locationType: ServiceLocationType;
+  gameId: GameId;
+  playerName: string;
+  points: number;
+  detail?: string;
+  createdAt: string;
 }
 
 export type WsEvent =
@@ -257,7 +281,11 @@ export type WsEvent =
       payload: { sessionId: string; tableId: string; tableNumber: string };
     }
   | { type: 'menu:updated'; payload: { restaurantId: string } }
-  | { type: 'restaurant:updated'; payload: { restaurant: Restaurant } };
+  | { type: 'restaurant:updated'; payload: { restaurant: Restaurant } }
+  | { type: 'feedback:created'; payload: { feedback: GuestFeedback } }
+  | { type: 'feedback:updated'; payload: { feedback: GuestFeedback } }
+  | { type: 'feedback:deleted'; payload: { feedbackId: string; restaurantId: string } }
+  | { type: 'game:score'; payload: { entry: GameScoreEntry } };
 
 export type PushRole = 'guest' | 'waiter' | 'kitchen' | 'restaurant_owner';
 

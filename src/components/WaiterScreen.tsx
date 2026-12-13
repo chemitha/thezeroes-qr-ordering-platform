@@ -30,9 +30,11 @@ import type {
   TableAccessRequest,
   TableRequest,
   TableSession,
+  ThemePreference,
   WsEvent,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
+import { useOwnerActionGuard } from './OwnerActionGuard';
 import { playWaiterChime } from '../utils/sound';
 import { IosSheet } from './IosSheet';
 import { PushToggleButton } from './PushToggleButton';
@@ -50,9 +52,15 @@ interface WaiterScreenProps {
   session: AuthSession;
   onNavigate: (path: string) => void;
   onLogout: () => void;
+  theme?: ThemePreference;
+  onToggleTheme?: (next: ThemePreference) => void;
 }
 
-export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProps) {
+export function WaiterScreen({
+  session,
+  onNavigate,
+  onLogout,
+}: WaiterScreenProps) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
   const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -66,6 +74,11 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { guardAction, ownerGuardModal } = useOwnerActionGuard({
+    scope: 'waiter',
+    isOwner: session.user.role === 'restaurant_owner',
+    theme: 'light',
+  });
 
   const loadData = useCallback(async () => {
     try {
@@ -448,7 +461,9 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={() => onNavigate('/')}
+            onClick={() =>
+              window.history.length > 1 ? window.history.back() : onNavigate('/')
+            }
             aria-label="Back to portal"
             className="w-9 h-9 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 flex items-center justify-center text-black shrink-0 cursor-pointer ios-press"
           >
@@ -961,8 +976,10 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
                       <button
                         type="button"
                         disabled={busyId === reqItem.id}
-                        onClick={() => acknowledgeRequest(reqItem.id)}
-                        className="min-h-[40px] px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                        onClick={() =>
+                          guardAction('Acknowledge Request', () => void acknowledgeRequest(reqItem.id))
+                        }
+                        className="min-h-[40px] px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
                       >
                         Acknowledge
                       </button>
@@ -1108,6 +1125,7 @@ export function WaiterScreen({ session, onNavigate, onLogout }: WaiterScreenProp
           );
         })()}
       </IosSheet>
+      {ownerGuardModal}
     </div>
   );
 }

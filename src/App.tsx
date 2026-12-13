@@ -12,8 +12,10 @@ import { PortalLanding } from './components/PortalLanding';
 import { RestaurantAdmin } from './components/RestaurantAdmin';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { WaiterScreen } from './components/WaiterScreen';
-import type { AuthSession } from './shared/types';
+import type { AuthSession, ThemePreference } from './shared/types';
 import { apiRequest } from './utils/api';
+import { applyThemeClass, getCookieTheme, setCookieTheme } from './utils/theme';
+import { ThemeSwitch } from './components/ui/ThemeSwitch';
 
 function resolveInitialPath(): string {
   return window.location.pathname || '/';
@@ -22,6 +24,34 @@ function resolveInitialPath(): string {
 export default function App() {
   const [pathname, setPathname] = useState<string>(resolveInitialPath);
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [theme, setTheme] = useState<ThemePreference>(() => getCookieTheme() ?? 'light');
+
+  useEffect(() => {
+    applyThemeClass(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (session?.user.theme === 'dark' || session?.user.theme === 'light') {
+      setTheme(session.user.theme);
+      setCookieTheme(session.user.theme);
+    }
+  }, [session?.user.id, session?.user.theme]);
+
+  const handleToggleTheme = useCallback(
+    (next: ThemePreference) => {
+      setTheme(next);
+      applyThemeClass(next);
+      setCookieTheme(next);
+      if (session?.token) {
+        void apiRequest('/api/auth/theme', {
+          method: 'PATCH',
+          token: session.token,
+          body: { theme: next },
+        }).catch(() => {});
+      }
+    },
+    [session?.token],
+  );
 
   useEffect(() => {
     const onPopState = () => {
@@ -128,6 +158,8 @@ export default function App() {
           slug={slug}
           tableCode={tableCode}
           onExit={() => navigate('/')}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
       );
     }
@@ -155,6 +187,8 @@ export default function App() {
           session={session}
           onNavigate={navigate}
           onLogout={handleLogout}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
       );
     }
@@ -173,6 +207,8 @@ export default function App() {
           session={session}
           onNavigate={navigate}
           onLogout={handleLogout}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
       );
     }
@@ -194,6 +230,8 @@ export default function App() {
           onRefreshSession={(email, password) =>
             refreshSession(email, password, 'restaurant_owner')
           }
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
       );
     }

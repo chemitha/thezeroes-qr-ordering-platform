@@ -16,6 +16,7 @@ interface MobileBottomBarProps<T extends string> {
   layoutId?: string;
   ariaLabel?: string;
   trailingActions?: ReactNode;
+  visibilityClass?: string;
 }
 
 /**
@@ -29,6 +30,7 @@ export function MobileBottomBar<T extends string>({
   layoutId = 'mobile-nav-pill',
   ariaLabel = 'Bottom navigation',
   trailingActions,
+  visibilityClass = 'sm:hidden',
 }: MobileBottomBarProps<T>) {
   return (
     <>
@@ -39,13 +41,13 @@ export function MobileBottomBar<T extends string>({
         strength={1.5}
         layers={8}
         curve="ease-out"
-        tint="rgba(242, 242, 247, 0.78)"
+        tint="var(--gb-bottom-tint)"
         autoHide
         zIndex={25}
-        className="sm:hidden"
+        className={visibilityClass}
       />
 
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-30 px-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-2.5">
+      <div className={`${visibilityClass} fixed bottom-0 left-0 right-0 z-30 px-4 pt-2 safe-bottom pointer-events-none flex items-center justify-center gap-2.5`.trim()}>
         <nav
           aria-label={ariaLabel}
           className="ios-glass-pill rounded-full p-1.5 flex items-center gap-1 pointer-events-auto"

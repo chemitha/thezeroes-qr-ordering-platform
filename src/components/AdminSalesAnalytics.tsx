@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Calendar, Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -18,14 +19,18 @@ import {
   buildOrderAnalysis,
   buildPeakHoursSeries,
   filterOrdersByTimeframe,
+  toLocalDateKey,
   type AnalyticsTimeframe,
   type CategoryBreakdownPoint,
+  type CustomDateRange,
   type DailyRevenuePoint,
   type HourlyOrderPoint,
   type StatusBreakdownPoint,
 } from '../shared/analytics';
 import { formatLkr, normalizeServiceMode } from '../shared/orderLogic';
 import type { Category, MenuItem, Order, ServiceMode } from '../shared/types';
+import { IosSheet } from './IosSheet';
+import { SwipeableCarousel } from './ui/SwipeableCarousel';
 
 interface AdminSalesAnalyticsProps {
   orders: Order[];
@@ -33,6 +38,8 @@ interface AdminSalesAnalyticsProps {
   categories: Category[];
   activeServiceMode?: ServiceMode;
   onSwitchToOrders?: () => void;
+  compact?: boolean;
+  onOpenFullAnalytics?: () => void;
 }
 
 interface TooltipPayloadEntry<T> {
@@ -128,11 +135,24 @@ function CategoryTooltip({ active, payload }: CustomTooltipProps<CategoryBreakdo
   );
 }
 
-const TIMEFRAME_OPTIONS: Array<{ id: AnalyticsTimeframe; label: string }> = [
-  { id: '7d', label: 'Last 7 Days' },
-  { id: '14d', label: 'Last 14 Days' },
-  { id: 'all', label: 'All History' },
+const TIMEFRAME_OPTIONS: Array<{ id: Exclude<AnalyticsTimeframe, 'custom'>; label: string; sub: string }> = [
+  { id: '7d', label: 'Last 7 days', sub: 'Rolling 7-day window' },
+  { id: '14d', label: 'Last 14 days', sub: 'Past 2 weeks' },
+  { id: '28d', label: 'Last 28 days', sub: 'YouTube Studio standard' },
+  { id: '90d', label: 'Last 90 days', sub: 'Quarter overview' },
+  { id: '365d', label: 'Last 365 days', sub: 'Past 12 months' },
+  { id: 'all', label: 'Lifetime', sub: 'All recorded history' },
 ];
+
+function formatShortDate(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
 
 export function AdminSalesAnalytics({
   orders,
@@ -140,18 +160,34 @@ export function AdminSalesAnalytics({
   categories,
   activeServiceMode = 'tables_rooms',
   onSwitchToOrders,
+  compact = false,
+  onOpenFullAnalytics,
 }: AdminSalesAnalyticsProps) {
-  const [timeframe, setTimeframe] = useState<AnalyticsTimeframe>('7d');
+  const todayKey = toLocalDateKey(new Date());
+  const weekAgoDate = new Date();
+  weekAgoDate.setDate(weekAgoDate.getDate() - 6);
+  const weekAgoKey = toLocalDateKey(weekAgoDate);
+
+  const [timeframe, setTimeframe] = useState<AnalyticsTimeframe>('28d');
+  const [customRange, setCustomRange] = useState<CustomDateRange>({
+    start: weekAgoKey,
+    end: todayKey,
+  });
+  const [draftCustom, setDraftCustom] = useState<CustomDateRange>({
+    start: weekAgoKey,
+    end: todayKey,
+  });
+  const [dateSheetOpen, setDateSheetOpen] = useState(false);
   const resolvedMode = normalizeServiceMode(activeServiceMode);
 
   const scopedOrders = useMemo(
-    () => filterOrdersByTimeframe(orders, timeframe),
-    [orders, timeframe],
+    () => filterOrdersByTimeframe(orders, timeframe, Date.now(), customRange),
+    [orders, timeframe, customRange],
   );
 
   const dailySeries = useMemo(
-    () => buildDailyRevenueSeries(scopedOrders, timeframe),
-    [scopedOrders, timeframe],
+    () => buildDailyRevenueSeries(scopedOrders, timeframe, Date.now(), customRange),
+    [scopedOrders, timeframe, customRange],
   );
 
   const peakHours = useMemo(
@@ -171,41 +207,69 @@ export function AdminSalesAnalytics({
       {/* Analytics Header & Timeframe Control */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-slate-950">
-            Sales &amp; Order Analytics
-          </h2>
+          {onOpenFullAnalytics ? (
+            <button
+              type="button"
+              onClick={onOpenFullAnalytics}
+              className="group inline-flex items-center gap-1.5 text-base font-bold text-black hover:text-[#007AFF] transition-colors cursor-pointer"
+            >
+              <span>Sales &amp; Order Analytics</span>
+              <ChevronRight className="w-4 h-4 text-[#3C3C43]/60 group-hover:text-[#007AFF] group-hover:translate-x-0.5 transition-all" />
+            </button>
+          ) : (
+            <h2 className="text-base font-bold text-slate-950">
+              Sales &amp; Order Analytics
+            </h2>
+          )}
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
             {analysis.validOrders} valid {analysis.validOrders === 1 ? 'order' : 'orders'} ·{' '}
             Avg ticket {formatLkr(analysis.avgOrderValue)} · Peak window {peakHours.peakHourRange}
           </p>
         </div>
 
-        <div
-          role="group"
-          aria-label="Analytics timeframe"
-          className="inline-flex items-center p-1 bg-slate-200/70 rounded-lg self-start"
-        >
-          {TIMEFRAME_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setTimeframe(opt.id)}
-              className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                timeframe === opt.id
-                  ? 'bg-white text-slate-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-950'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        {compact && onOpenFullAnalytics ? (
+          <button
+            type="button"
+            onClick={onOpenFullAnalytics}
+            className="h-8 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1 self-start cursor-pointer ios-press"
+          >
+            <span>Full Report</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setDraftCustom(customRange);
+              setDateSheetOpen(true);
+            }}
+            aria-label="Select analytics date range"
+            className="h-10 px-4 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-left inline-flex items-center gap-2.5 self-start cursor-pointer ios-press shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+          >
+            <Calendar className="w-4 h-4 text-[#007AFF] shrink-0" />
+            <div className="leading-tight">
+              <div className="text-xs font-bold text-black">
+                {timeframe === 'custom'
+                  ? 'Custom range'
+                  : TIMEFRAME_OPTIONS.find((o) => o.id === timeframe)?.label ?? 'Last 28 days'}
+              </div>
+              <div className="text-[10px] text-[#3C3C43]/65 tabular-nums">
+                {timeframe === 'custom'
+                  ? `${formatShortDate(customRange.start)} – ${formatShortDate(customRange.end)}`
+                  : timeframe === 'all'
+                    ? 'All recorded dates'
+                    : TIMEFRAME_OPTIONS.find((o) => o.id === timeframe)?.sub}
+              </div>
+            </div>
+            <ChevronDown className="w-3.5 h-3.5 text-[#3C3C43]/60 shrink-0" />
+          </button>
+        )}
       </div>
 
-      {/* Primary Charts Grid: Daily Revenue (7 cols) + Peak Ordering Hours (5 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Daily Revenue Chart */}
-        <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+      {/* Primary Charts: Mobile SwipeableCarousel + Desktop 12-col Grid */}
+      {(() => {
+        const revenueCard = (
+          <div className="xl:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between h-full">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-4 mb-4">
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-slate-950">Daily Revenue (LKR)</h3>
@@ -271,9 +335,10 @@ export function AdminSalesAnalytics({
             )}
           </div>
         </div>
+        );
 
-        {/* Peak Ordering Hours Chart */}
-        <div className="xl:col-span-5 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        const peakCard = (
+          <div className="xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between h-full">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3 mb-4">
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-slate-950">Peak Ordering Hours</h3>
@@ -340,9 +405,28 @@ export function AdminSalesAnalytics({
             )}
           </div>
         </div>
-      </div>
+        );
 
-      {/* Service Channel Split: Dining Tables vs Hotel Rooms */}
+        return (
+          <>
+            <SwipeableCarousel
+              className="md:hidden"
+              slides={[
+                { id: 'revenue', content: revenueCard },
+                { id: 'peak', content: peakCard },
+              ]}
+            />
+            <div className="hidden md:grid md:grid-cols-1 xl:grid-cols-12 gap-5">
+              {revenueCard}
+              {peakCard}
+            </div>
+          </>
+        );
+      })()}
+
+      {!compact && (
+        <>
+          {/* Service Channel Split: Dining Tables vs Hotel Rooms */}
       <div
         className="bg-white border border-slate-200 rounded-xl p-5"
         data-testid="channel-breakdown-panel"
@@ -599,6 +683,108 @@ export function AdminSalesAnalytics({
           )}
         </div>
       </div>
+        </>
+      )}
+
+      {/* YouTube Studio Date Range & Custom Calendar Sheet */}
+      <IosSheet
+        open={dateSheetOpen}
+        onClose={() => setDateSheetOpen(false)}
+        ariaLabel="Select Analytics Date Range"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="p-5 safe-bottom space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-black">Date Range</h3>
+              <p className="text-xs text-[#3C3C43]/65">Choose a preset or pick custom dates</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDateSheetOpen(false)}
+              aria-label="Close date range picker"
+              className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="bg-[#F2F2F7]/70 rounded-2xl border border-black/6 divide-y divide-black/6 overflow-hidden">
+            {TIMEFRAME_OPTIONS.map((opt) => {
+              const active = timeframe === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setTimeframe(opt.id);
+                    setDateSheetOpen(false);
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-white/70 transition-colors cursor-pointer"
+                >
+                  <div>
+                    <div className="text-sm font-semibold text-black">{opt.label}</div>
+                    <div className="text-[11px] text-[#3C3C43]/65">{opt.sub}</div>
+                  </div>
+                  {active && <Check className="w-4 h-4 text-[#007AFF] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bg-[#F2F2F7]/70 rounded-2xl border border-black/6 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-black">Custom Range</span>
+              {timeframe === 'custom' && (
+                <span className="text-[11px] font-semibold text-[#007AFF]">Active</span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  max={draftCustom.end || todayKey}
+                  value={draftCustom.start}
+                  onChange={(e) =>
+                    setDraftCustom((prev) => ({ ...prev, start: e.target.value }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-black/10 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                  End Date
+                </label>
+                <input
+                  type="date"
+                  min={draftCustom.start}
+                  max={todayKey}
+                  value={draftCustom.end}
+                  onChange={(e) =>
+                    setDraftCustom((prev) => ({ ...prev, end: e.target.value }))
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-black/10 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!draftCustom.start || !draftCustom.end || draftCustom.start > draftCustom.end}
+              onClick={() => {
+                setCustomRange(draftCustom);
+                setTimeframe('custom');
+                setDateSheetOpen(false);
+              }}
+              className="w-full h-10 rounded-full bg-black hover:bg-black/85 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer ios-press"
+            >
+              Apply Custom Range
+            </button>
+          </div>
+        </div>
+      </IosSheet>
     </section>
   );
 }

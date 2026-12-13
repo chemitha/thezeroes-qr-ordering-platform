@@ -30,8 +30,9 @@ export async function apiRequest<T>(
   });
 
   const text = await response.text();
+  const isHtmlResponse = /^\s*<!doctype\s+html|^\s*<html/i.test(text);
   let data: Record<string, unknown> = {};
-  if (text) {
+  if (text && !isHtmlResponse) {
     try {
       data = JSON.parse(text) as Record<string, unknown>;
     } catch {
@@ -40,8 +41,15 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
+    const friendlyHtmlError = text.includes('Vercel Security Checkpoint')
+      ? 'Security verification required. Please refresh the page and try again.'
+      : `Server returned an unexpected response (${response.status}). Please refresh and try again.`;
     throw new ApiError(
-      typeof data.error === 'string' ? data.error : `Request failed (${response.status})`,
+      isHtmlResponse
+        ? friendlyHtmlError
+        : typeof data.error === 'string'
+          ? data.error
+          : `Request failed (${response.status})`,
       response.status,
     );
   }

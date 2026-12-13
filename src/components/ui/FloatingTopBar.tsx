@@ -7,6 +7,7 @@ interface FloatingTopBarProps {
   maxWidthClass?: string;
   blurHeight?: string;
   blurTint?: string;
+  visibilityClass?: string;
 }
 
 /**
@@ -17,7 +18,8 @@ export function FloatingTopBar({
   right,
   maxWidthClass = 'max-w-3xl',
   blurHeight = '5.5rem',
-  blurTint = 'rgba(255, 255, 255, 0.72)',
+  blurTint = 'var(--gb-top-tint)',
+  visibilityClass = '',
 }: FloatingTopBarProps) {
   return (
     <>
@@ -31,8 +33,9 @@ export function FloatingTopBar({
         tint={blurTint}
         autoHide
         zIndex={25}
+        className={visibilityClass}
       />
-      <div className="fixed top-0 left-0 right-0 z-30 safe-top pb-3 pointer-events-none">
+      <div className={`${visibilityClass} fixed top-0 left-0 right-0 z-30 safe-top pb-3 pointer-events-none`.trim()}>
         <div
           className={`${maxWidthClass} mx-auto px-4 pt-3 flex items-center justify-between gap-3 pointer-events-auto`}
         >

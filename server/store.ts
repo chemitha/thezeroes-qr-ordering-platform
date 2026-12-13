@@ -6,6 +6,7 @@ import type {
   CafeTable,
   Category,
   ErrorLogEntry,
+  GameScoreEntry,
   GuestFeedback,
   MenuItem,
   Order,
@@ -40,6 +41,7 @@ export interface DatabaseState {
   tableSessions: TableSession[];
   tableAccessRequests: TableAccessRequest[];
   feedbacks: GuestFeedback[];
+  gameScores?: GameScoreEntry[];
   users: StoredStaffUser[];
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
@@ -1394,7 +1396,7 @@ export async function initDb(options?: { forceRefresh?: boolean }): Promise<Data
     if (cachedState && !options?.forceRefresh) {
       return cachedState;
     }
-    const pgState = await loadOrSeedPgState(loadLocalOrSeedState);
+    const pgState = await loadOrSeedPgState(createInitialSeedState);
     if (pgState) {
       const migrated = migrateAndNormalizeDb(pgState);
       cachedState = pgState;
@@ -1413,6 +1415,11 @@ export async function flushDb(): Promise<void> {
 
 export function loadDb(): DatabaseState {
   if (cachedState) return cachedState;
+  if (isPgConfigured()) {
+    // Postgres is authoritative when configured; never fall back to local db.json
+    cachedState = createInitialSeedState();
+    return cachedState;
+  }
   try {
     ensureDirs();
   } catch {
@@ -1443,6 +1450,7 @@ export function saveDb(state: DatabaseState): void {
   cachedState = state;
   if (isPgConfigured()) {
     void enqueuePgWrite(state);
+    return;
   }
   try {
     ensureDirs();

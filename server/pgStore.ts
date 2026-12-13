@@ -132,8 +132,13 @@ async function ensurePgSchema(sql: SqlClient): Promise<void> {
       restaurant_id TEXT NOT NULL,
       table_number TEXT NOT NULL,
       message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'new',
       created_at TIMESTAMPTZ NOT NULL
     )
+  `;
+
+  await sql`
+    ALTER TABLE feedbacks ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'new'
   `;
 
   await sql`
@@ -221,8 +226,8 @@ async function syncNormalizedTables(sql: SqlClient, state: DatabaseState): Promi
 
   for (const fb of state.feedbacks) {
     await sql`
-      INSERT INTO feedbacks (id, restaurant_id, table_number, message, created_at)
-      VALUES (${fb.id}, ${fb.restaurantId}, ${fb.tableNumber}, ${fb.message}, ${fb.createdAt})
+      INSERT INTO feedbacks (id, restaurant_id, table_number, message, status, created_at)
+      VALUES (${fb.id}, ${fb.restaurantId}, ${fb.tableNumber}, ${fb.message}, ${fb.status ?? 'new'}, ${fb.createdAt})
     `;
   }
 

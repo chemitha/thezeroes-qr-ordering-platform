@@ -1,7 +1,12 @@
 import { normalizeLocationType } from './orderLogic';
 import type { Category, MenuItem, Order, OrderStatus, ServiceLocationType } from './types';
 
-export type AnalyticsTimeframe = '7d' | '14d' | 'all';
+export type AnalyticsTimeframe = '7d' | '14d' | '28d' | '90d' | '365d' | 'all' | 'custom';
+
+export interface CustomDateRange {
+  start: string; // YYYY-MM-DD
+  end: string;   // YYYY-MM-DD
+}
 
 export interface DailyRevenuePoint {
   dateKey: string;
@@ -102,15 +107,43 @@ export function formatCompactHour(hour24: number): string {
   return normalized < 12 ? `${normalized}a` : `${normalized - 12}p`;
 }
 
+function parseLocalDateInput(dateStr: string, endOfDay: boolean): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d, endOfDay ? 23 : 0, endOfDay ? 59 : 0, endOfDay ? 59 : 0, endOfDay ? 999 : 0);
+  return Number.isNaN(dt.getTime()) ? null : dt.getTime();
+}
+
 export function filterOrdersByTimeframe(
   orders: Order[],
   timeframe: AnalyticsTimeframe,
   nowMs: number = Date.now(),
+  customRange?: CustomDateRange,
 ): Order[] {
   if (timeframe === 'all') {
     return [...orders];
   }
-  const days = timeframe === '7d' ? 7 : 14;
+  if (timeframe === 'custom' && customRange) {
+    const startMs = parseLocalDateInput(customRange.start, false);
+    const endMs = parseLocalDateInput(customRange.end, true);
+    if (startMs !== null && endMs !== null && startMs <= endMs) {
+      return orders.filter((order) => {
+        const ts = Date.parse(order.createdAt);
+        return Number.isFinite(ts) && ts >= startMs && ts <= endMs;
+      });
+    }
+    return [...orders];
+  }
+  const days =
+    timeframe === '7d'
+      ? 7
+      : timeframe === '14d'
+        ? 14
+        : timeframe === '28d'
+          ? 28
+          : timeframe === '90d'
+            ? 90
+            : 365;
   const start = new Date(nowMs);
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - (days - 1));
@@ -125,12 +158,34 @@ export function buildDailyRevenueSeries(
   orders: Order[],
   timeframe: AnalyticsTimeframe,
   nowMs: number = Date.now(),
+  customRange?: CustomDateRange,
 ): DailyRevenuePoint[] {
   const today = new Date(nowMs);
   today.setHours(0, 0, 0, 0);
 
-  let dayCount = timeframe === '7d' ? 7 : timeframe === '14d' ? 14 : 7;
-  if (timeframe === 'all' && orders.length > 0) {
+  let endAnchor = new Date(today);
+  let dayCount =
+    timeframe === '7d'
+      ? 7
+      : timeframe === '14d'
+        ? 14
+        : timeframe === '28d'
+          ? 28
+          : timeframe === '90d'
+            ? 90
+            : timeframe === '365d'
+              ? 60
+              : 7;
+
+  if (timeframe === 'custom' && customRange) {
+    const startMs = parseLocalDateInput(customRange.start, false);
+    const endMs = parseLocalDateInput(customRange.end, false);
+    if (startMs !== null && endMs !== null && startMs <= endMs) {
+      endAnchor = new Date(endMs);
+      const diffDays = Math.round((endMs - startMs) / (1000 * 60 * 60 * 24)) + 1;
+      dayCount = Math.max(1, Math.min(90, diffDays));
+    }
+  } else if (timeframe === 'all' && orders.length > 0) {
     let minMs = today.getTime();
     for (const order of orders) {
       const ts = Date.parse(order.createdAt);
@@ -148,8 +203,8 @@ export function buildDailyRevenueSeries(
   const orderedKeys: string[] = [];
 
   for (let offset = dayCount - 1; offset >= 0; offset -= 1) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - offset);
+    const d = new Date(endAnchor);
+    d.setDate(endAnchor.getDate() - offset);
     const key = toLocalDateKey(d);
     const label = d.toLocaleDateString('en-US', {
       month: 'short',
@@ -421,4 +476,83 @@ export function buildOrderAnalysis(
     topItems,
     channelBreakdown,
   };
+}
+
+/**
+ * Automatically selects up to 3 "Most Liked / Featured" menu items only after
+ * reliable historical order data exists (prevents premature/rapid fluctuations).
+ * Gate: >= 15 valid orders across >= 3 distinct active days (or >= 25 orders across >= 5 locations).
+ * Each featured dish must have >= 3 separate orders within the rolling 30-day window.
+ */
+export function resolveSmartFeaturedItemIds(
+  orders: Order[],
+  menuItems: MenuItem[],
+  nowMs: number = Date.now(),
+): Set<string> {
+  const validOrders = orders.filter((o) => o.status !== 'cancelled');
+  if (validOrders.length < 15) {
+    return new Set();
+  }
+
+  const activeDays = new Set<string>();
+  const activeLocations = new Set<string>();
+  for (const o of validOrders) {
+    const ts = Date.parse(o.createdAt);
+    if (Number.isFinite(ts)) {
+      activeDays.add(toLocalDateKey(new Date(ts)));
+    }
+    activeLocations.add(`${o.locationType ?? 'table'}:${o.tableNumber}`);
+  }
+
+  const hasReliableTimeSpan = activeDays.size >= 3;
+  const hasReliableCustomerBreadth = validOrders.length >= 25 && activeLocations.size >= 5;
+  if (!hasReliableTimeSpan && !hasReliableCustomerBreadth) {
+    return new Set();
+  }
+
+  // Rolling 30-day window for scoring consistency
+  const windowStart = new Date(nowMs);
+  windowStart.setHours(0, 0, 0, 0);
+  windowStart.setDate(windowStart.getDate() - 29);
+  const windowStartMs = windowStart.getTime();
+
+  const availableIds = new Set(menuItems.filter((m) => !m.soldOut).map((m) => m.id));
+  const stats = new Map<
+    string,
+    { orderCount: number; units: number; days: Set<string> }
+  >();
+
+  for (const o of validOrders) {
+    const ts = Date.parse(o.createdAt);
+    if (!Number.isFinite(ts) || ts < windowStartMs) continue;
+    const dayKey = toLocalDateKey(new Date(ts));
+    const seenInOrder = new Set<string>();
+
+    for (const item of o.items) {
+      if (!availableIds.has(item.menuItemId)) continue;
+      let entry = stats.get(item.menuItemId);
+      if (!entry) {
+        entry = { orderCount: 0, units: 0, days: new Set() };
+        stats.set(item.menuItemId, entry);
+      }
+      entry.units += item.quantity;
+      entry.days.add(dayKey);
+      if (!seenInOrder.has(item.menuItemId)) {
+        entry.orderCount += 1;
+        seenInOrder.add(item.menuItemId);
+      }
+    }
+  }
+
+  const ranked = Array.from(stats.entries())
+    .filter(([, s]) => s.orderCount >= 3)
+    .map(([id, s]) => ({
+      id,
+      // Weight unique customer orders & multi-day consistency higher than single-order bulk qty
+      score: s.orderCount * 3 + s.days.size * 2 + s.units * 0.5,
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+
+  return new Set(ranked.map((r) => r.id));
 }

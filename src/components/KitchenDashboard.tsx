@@ -27,9 +27,11 @@ import type {
   Restaurant,
   ServiceLocationType,
   StaffUser,
+  ThemePreference,
   WsEvent,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
+import { useOwnerActionGuard } from './OwnerActionGuard';
 import { PushToggleButton } from './PushToggleButton';
 import { playKitchenChime } from '../utils/sound';
 
@@ -43,6 +45,8 @@ interface KitchenDashboardProps {
   session: AuthSession;
   onNavigate: (path: string) => void;
   onLogout: () => void;
+  theme?: ThemePreference;
+  onToggleTheme?: (next: ThemePreference) => void;
 }
 
 export function KitchenDashboard({
@@ -60,6 +64,11 @@ export function KitchenDashboard({
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Order | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const { guardAction, ownerGuardModal } = useOwnerActionGuard({
+    scope: 'kds',
+    isOwner: session.user.role === 'restaurant_owner',
+    theme: 'dark',
+  });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [incomingPulse, setIncomingPulse] = useState(0);
@@ -161,7 +170,7 @@ export function KitchenDashboard({
 
   useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent);
 
-  const updateOrderStatus = async (
+  const executeOrderStatus = async (
     orderId: string,
     status: OrderStatus,
     cancelReason?: string,
@@ -185,6 +194,22 @@ export function KitchenDashboard({
     } finally {
       setBusyOrderId(null);
     }
+  };
+
+  const updateOrderStatus = (
+    orderId: string,
+    status: OrderStatus,
+    cancelReason?: string,
+  ) => {
+    const label =
+      status === 'preparing'
+        ? 'Accept & Cook'
+        : status === 'ready'
+          ? 'Mark Ready'
+          : status === 'cancelled'
+            ? 'Reject Order'
+            : 'Update Order';
+    guardAction(label, () => void executeOrderStatus(orderId, status, cancelReason));
   };
 
   const toggleFullscreen = async () => {
@@ -267,7 +292,9 @@ export function KitchenDashboard({
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={() => onNavigate('/')}
+            onClick={() =>
+              window.history.length > 1 ? window.history.back() : onNavigate('/')
+            }
             aria-label="Exit kitchen display"
             className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white shrink-0 cursor-pointer ios-press"
           >
@@ -779,6 +806,7 @@ export function KitchenDashboard({
           </div>
         </div>
       )}
+      {ownerGuardModal}
     </div>
   );
 }

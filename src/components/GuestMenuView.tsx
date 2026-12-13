@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Gamepad2,
   KeyRound,
   Lock,
   MessageSquare,
@@ -21,6 +22,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Star,
   Trash2,
   UtensilsCrossed,
   Wifi,
@@ -47,6 +49,7 @@ import type {
   ServiceLocationType,
   TableRequest,
   TableRequestType,
+  ThemePreference,
   WsEvent,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
@@ -55,10 +58,12 @@ import { useTabBackNavigation } from '../hooks/useTabBackNavigation';
 import { DishVisual } from './DishVisual';
 import { IosSheet } from './IosSheet';
 import { MenuAiChat } from './MenuAiChat';
+import { TableGamesTab } from './TableGamesTab';
 import { FloatingTopBar } from './ui/FloatingTopBar';
 import { IosSwitch } from './ui/IosSwitch';
 import { MobileBottomBar } from './ui/MobileBottomBar';
 import { SegmentedTabs } from './ui/SegmentedTabs';
+import { ThemeSwitch } from './ui/ThemeSwitch';
 
 function ServiceBellIcon({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -94,6 +99,8 @@ interface PublicMenuResponse {
     isOpen: boolean;
     wifiSsid?: string;
     wifiPassword?: string;
+    googleReviewUrl?: string;
+    gamesEnabled?: boolean;
   };
   table: {
     id: string;
@@ -124,6 +131,8 @@ interface GuestMenuViewProps {
   slug: string;
   tableCode: string;
   onExit: () => void;
+  theme: ThemePreference;
+  onToggleTheme: (next: ThemePreference) => void;
 }
 
 function generateIdempotencyKey(): string {
@@ -151,7 +160,13 @@ function getOrCreateGuestDeviceId(): string {
   }
 }
 
-export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
+export function GuestMenuView({
+  slug,
+  tableCode,
+  onExit,
+  theme,
+  onToggleTheme,
+}: GuestMenuViewProps) {
   const [guestDeviceId] = useState<string>(getOrCreateGuestDeviceId);
   const [lang, setLang] = useState<Language>('en');
   const [data, setData] = useState<PublicMenuResponse | null>(null);
@@ -161,10 +176,10 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [categorySheetOpen, setCategorySheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const { activeTab, selectTab, setActiveTab } = useTabBackNavigation<'menu' | 'orders' | 'service'>(
-    'menu',
-    '__guestTab',
-  );
+  const { activeTab, selectTab, setActiveTab } = useTabBackNavigation<
+    'menu' | 'orders' | 'service'
+  >('menu', '__guestTab');
+  const [gamesSheetOpen, setGamesSheetOpen] = useState(false);
   const [toastChip, setToastChip] = useState<string | null>(null);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
@@ -1506,6 +1521,56 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                 </div>
                 <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
               </button>
+
+              <a
+                href={
+                  data.restaurant.googleReviewUrl?.trim() ||
+                  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                    `${data.restaurant.name} ${data.restaurant.address}`,
+                  )}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center shrink-0">
+                    <Star className="w-5 h-5 fill-current" />
+                  </div>
+                  <div>
+                    <div className="text-[16px] font-semibold text-black">
+                      Leave a Google Review
+                    </div>
+                    <div className="text-[13px] text-[#3C3C43]/70">
+                      Loved your meal? Rate us on Google Maps
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
+              </a>
+
+              {data.restaurant.gamesEnabled !== false && (
+                <button
+                  type="button"
+                  onClick={() => setGamesSheetOpen(true)}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer ios-press"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+                      <Gamepad2 className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-[16px] font-semibold text-black">
+                        Table Games &amp; Scoreboard
+                      </div>
+                      <div className="text-[13px] text-[#3C3C43]/70">
+                        Play Tic-Tac-Toe, Memory Match &amp; Quick Reflex while you wait
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-[#3C3C43]/50 shrink-0" />
+                </button>
+              )}
             </div>
 
             {push.supported && (
@@ -1543,6 +1608,17 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
                       }
                     }}
                   />
+                </div>
+                <div className="bg-white rounded-[22px] ios-shadow-card px-5 py-4 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-[16px] font-semibold text-black">
+                      Appearance
+                    </div>
+                    <div className="text-[13px] text-[#3C3C43]/70">
+                      Switch between Light and Dark theme
+                    </div>
+                  </div>
+                  <ThemeSwitch theme={theme} onToggle={onToggleTheme} />
                 </div>
               </div>
             )}
@@ -2457,15 +2533,15 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
               </div>
               <div className="mt-2.5 flex justify-center">
                 <div className="grid grid-cols-3 gap-1 opacity-85" aria-hidden="true">
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
-                  <span className="w-1 h-1 rounded-full bg-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
+                  <span className="w-1 h-1 rounded-full bg-white keep-white" />
                 </div>
               </div>
               <div className="mt-2 text-[52px] sm:text-[58px] font-extrabold tracking-[0.22em] pl-[0.22em] leading-none tabular-nums">
@@ -2743,6 +2819,34 @@ export function GuestMenuView({ slug, tableCode, onExit }: GuestMenuViewProps) {
             </div>
           </div>
         )}
+      </IosSheet>
+
+      {/* Table Games & Leaderboard Sheet */}
+      <IosSheet
+        open={gamesSheetOpen}
+        onClose={() => setGamesSheetOpen(false)}
+        ariaLabel="Table Games & Leaderboard"
+        maxWidthClass="sm:max-w-lg"
+      >
+        <div className="px-4 pt-3 pb-6 space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-[18px] font-bold text-black">Table Games</h2>
+            <button
+              type="button"
+              onClick={() => setGamesSheetOpen(false)}
+              aria-label="Close Table Games"
+              className="w-8 h-8 rounded-full bg-[#F2F2F7] text-[#3C3C43] hover:text-black flex items-center justify-center cursor-pointer ios-press"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <TableGamesTab
+            slug={data.restaurant.slug}
+            tableCode={data.table.qrCodeToken ?? tableCode}
+            tableNumber={data.table.number}
+            locationType={normalizeLocationType(data.table.locationType, data.table.number)}
+          />
+        </div>
       </IosSheet>
 
       {/* Fly-to-Cart Ball Animation */}

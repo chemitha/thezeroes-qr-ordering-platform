@@ -187,7 +187,7 @@ export function PortalLanding({
               onClick={() =>
                 selectedLocationUid && onNavigate(`/menu/${selectedSlug}/${selectedLocationUid}`)
               }
-              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               Guest Menu
             </button>
@@ -198,7 +198,7 @@ export function PortalLanding({
                   ? onNavigate('/kitchen')
                   : handleLaunchRole('nav-kitchen', 'kitchen@ceylonroast.lk', 'demo-kitchen', '/kitchen')
               }
-              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Kitchen
             </button>
@@ -209,7 +209,7 @@ export function PortalLanding({
                   ? onNavigate('/waiter')
                   : handleLaunchRole('nav-waiter', 'waiter@ceylonroast.lk', 'demo-waiter', '/waiter')
               }
-              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Waiter
             </button>
@@ -220,7 +220,7 @@ export function PortalLanding({
                   ? onNavigate('/admin')
                   : handleLaunchRole('nav-admin', 'owner@ceylonroast.lk', 'demo-owner', '/admin')
               }
-              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Admin
             </button>
@@ -231,7 +231,7 @@ export function PortalLanding({
                   ? onNavigate('/superadmin')
                   : handleLaunchRole('nav-super', 'admin@thezeroes.lk', 'demo-super', '/superadmin')
               }
-              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Super Admin
             </button>

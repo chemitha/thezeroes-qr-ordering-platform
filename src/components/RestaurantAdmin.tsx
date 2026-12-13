@@ -1,21 +1,32 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Reorder } from 'motion/react';
 import {
-  Home,
+  BarChart3,
   BedDouble,
+  ChevronLeft,
   ClipboardList,
   ExternalLink,
+  Gamepad2,
+  GripVertical,
+  Home,
   LayoutDashboard,
   Lock,
+  MessageSquareHeart,
+  Pencil,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
+  Search,
   Settings,
   Trash2,
+  Trophy,
   Undo2,
+  Upload,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
+import { resolveSmartFeaturedItemIds } from '../shared/analytics';
 import {
   canOwnerSwitchServiceMode,
   formatLkr,
@@ -32,6 +43,9 @@ import type {
   AuthSession,
   CafeTable,
   Category,
+  FeedbackStatus,
+  GameScoreEntry,
+  GuestFeedback,
   MenuItem,
   Order,
   OrderStatus,
@@ -40,21 +54,37 @@ import type {
   ServiceMode,
   StaffServiceScope,
   StaffUser,
+  TableRequest,
+  ThemePreference,
   UserRole,
   WsEvent,
 } from '../shared/types';
 import { ApiError, apiRequest, useRestaurantSocket } from '../utils/api';
+import { processImageToDataUrl } from '../utils/imageUpload';
 import { AdminSalesAnalytics } from './AdminSalesAnalytics';
+import { AdminGlobalSearch } from './admin/AdminGlobalSearch';
+import { AdminOverview, type AdminSectionId } from './admin/AdminOverview';
+import { AdminSuggestionsInbox } from './admin/AdminSuggestionsInbox';
+import { IosSheet } from './IosSheet';
 import { PushToggleButton } from './PushToggleButton';
 import { InPlaceAuthModal } from './InPlaceAuthModal';
+import { FloatingTopBar } from './ui/FloatingTopBar';
+import { IosSwitch } from './ui/IosSwitch';
+import { MobileBottomBar, type MobileBottomNavItem } from './ui/MobileBottomBar';
+import { SegmentedTabs } from './ui/SegmentedTabs';
+import { StudioSidebar, type StudioSidebarItem } from './ui/StudioSidebar';
+import { ThemeSwitch } from './ui/ThemeSwitch';
+import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropModal';
 
 interface WorkspaceData {
   restaurant: Restaurant;
   orders: Order[];
+  tableRequests?: TableRequest[];
   tables: CafeTable[];
   categories: Category[];
   menuItems: MenuItem[];
   staff: StaffUser[];
+  feedbacks?: GuestFeedback[];
 }
 
 interface QrPreviewData {
@@ -75,9 +105,11 @@ interface RestaurantAdminProps {
   onNavigate: (path: string) => void;
   onLogout: () => void;
   onRefreshSession: (email: string, password: string) => Promise<AuthSession>;
+  theme: ThemePreference;
+  onToggleTheme: (next: ThemePreference) => void;
 }
 
-type AdminSection = 'overview' | 'menu' | 'tables' | 'orders' | 'settings';
+type AdminSection = AdminSectionId;
 
 const PHOTO_CHOICES = [
   { label: 'No Photo (Clean Card)', value: '' },
@@ -112,8 +144,13 @@ export function RestaurantAdmin({
   onNavigate,
   onLogout,
   onRefreshSession,
+  theme,
+  onToggleTheme,
 }: RestaurantAdminProps) {
   const [section, setSection] = useState<AdminSection>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [storeCloseConfirmOpen, setStoreCloseConfirmOpen] = useState(false);
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusNotice, setStatusNotice] = useState<StatusNotice | null>(null);
@@ -126,6 +163,21 @@ export function RestaurantAdmin({
   // Category & Menu creation
   const [newCatName, setNewCatName] = useState('');
   const [newCatSi, setNewCatSi] = useState('');
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [editCatName, setEditCatName] = useState('');
+  const [editCatSi, setEditCatSi] = useState('');
+  const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
+  const [editItemForm, setEditItemForm] = useState({
+    name: '',
+    nameSi: '',
+    categoryId: '',
+    price: '850',
+    prepMinutes: '8',
+    imageUrl: '',
+    description: '',
+    ingredients: '',
+    dietaryTags: '',
+  });
   const [itemFormOpen, setItemFormOpen] = useState(false);
   const [newItemName, setNewItemName] = useState('');
   const [newItemSi, setNewItemSi] = useState('');
@@ -161,14 +213,87 @@ export function RestaurantAdmin({
     contactPhone: '',
     contactEmail: '',
     openingHours: '',
+    googleReviewUrl: '',
     logoColor: '#2563EB',
     logoInitials: '',
+    logoUrl: '',
   });
+  const [pfpEditorSrc, setPfpEditorSrc] = useState<string | null>(null);
+  const [pfpOriginalSrc, setPfpOriginalSrc] = useState<string | null>(null);
+  const [pfpCropRect, setPfpCropRect] = useState<CropRect | null>(null);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [pendingNavSection, setPendingNavSection] = useState<AdminSection | null>(null);
   const [staffName, setStaffName] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
   const [staffRole, setStaffRole] = useState<UserRole>('kitchen');
   const [staffScope, setStaffScope] = useState<StaffServiceScope>('both');
+  const [gameStandings, setGameStandings] = useState<
+    Array<{
+      tableNumber: string;
+      locationType: ServiceLocationType;
+      totalPoints: number;
+      wins: number;
+      lastPlayer: string;
+    }>
+  >([]);
+  const [gameRecent, setGameRecent] = useState<GameScoreEntry[]>([]);
+  const [gamesBusy, setGamesBusy] = useState(false);
+
+  const loadGameLeaderboard = useCallback(async (slug: string) => {
+    try {
+      const res = await apiRequest<{
+        standings?: typeof gameStandings;
+        recent?: GameScoreEntry[];
+      }>(`/api/public/games/leaderboard/${encodeURIComponent(slug)}`);
+      setGameStandings(Array.isArray(res?.standings) ? res.standings : []);
+      setGameRecent(Array.isArray(res?.recent) ? res.recent : []);
+    } catch {
+      // Ignore transient leaderboard load error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (data?.restaurant.slug && section === 'settings') {
+      void loadGameLeaderboard(data.restaurant.slug);
+    }
+  }, [data?.restaurant.slug, section, loadGameLeaderboard]);
+
+  const handleToggleGames = async (next: boolean) => {
+    setGamesBusy(true);
+    try {
+      const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+        method: 'PATCH',
+        token: session.token,
+        body: { gamesEnabled: next },
+      });
+      setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+      setStatusNotice({
+        message: next ? 'Table Games enabled in Guest Table Hub.' : 'Table Games hidden from Guest Table Hub.',
+      });
+    } catch (err) {
+      handleApiError(err, 'Could not update Table Games setting.');
+    } finally {
+      setGamesBusy(false);
+    }
+  };
+
+  const handleResetGameLeaderboard = async () => {
+    setGamesBusy(true);
+    try {
+      await apiRequest('/api/tenant/games/leaderboard', {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setGameStandings([]);
+      setGameRecent([]);
+      setStatusNotice({ message: 'Table Games scoreboard cleared.' });
+    } catch (err) {
+      handleApiError(err, 'Could not reset Table Games scoreboard.');
+    } finally {
+      setGamesBusy(false);
+    }
+  };
 
   const handleApiError = useCallback((err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -202,8 +327,10 @@ export function RestaurantAdmin({
           contactPhone: res.restaurant.contactPhone,
           contactEmail: res.restaurant.contactEmail,
           openingHours: res.restaurant.openingHours,
+          googleReviewUrl: res.restaurant.googleReviewUrl ?? '',
           logoColor: res.restaurant.logoColor,
           logoInitials: res.restaurant.logoInitials,
+          logoUrl: res.restaurant.logoUrl ?? '',
         });
       }
       setSessionExpired(false);
@@ -224,6 +351,65 @@ export function RestaurantAdmin({
     }
     void loadWorkspace();
   }, [session.user.restaurantId, loadWorkspace]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && !window.history.state?.adminSection) {
+      window.history.replaceState({ adminSection: 'overview' }, '');
+    }
+    const onPopState = (e: PopStateEvent) => {
+      const next = (e.state as { adminSection?: AdminSection } | null)?.adminSection;
+      if (next) {
+        setSection(next);
+      } else {
+        setSection('overview');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const isProfileDirty = Boolean(
+    data &&
+      isEditingProfile &&
+      (settingsForm.name !== data.restaurant.name ||
+        settingsForm.nameSi !== data.restaurant.nameSi ||
+        settingsForm.tagline !== data.restaurant.tagline ||
+        settingsForm.address !== data.restaurant.address ||
+        settingsForm.contactPhone !== data.restaurant.contactPhone ||
+        settingsForm.openingHours !== data.restaurant.openingHours ||
+        settingsForm.googleReviewUrl !== (data.restaurant.googleReviewUrl ?? '') ||
+        settingsForm.logoUrl !== (data.restaurant.logoUrl ?? '')),
+  );
+
+  const performNavigateSection = useCallback(
+    (next: AdminSection) => {
+      if (next === section) return;
+      if (typeof window !== 'undefined') {
+        if (next === 'overview') {
+          window.history.replaceState({ adminSection: 'overview' }, '');
+        } else if (section === 'overview') {
+          window.history.pushState({ adminSection: next }, '');
+        } else {
+          window.history.replaceState({ adminSection: next }, '');
+        }
+      }
+      setSection(next);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [section],
+  );
+
+  const navigateSection = useCallback(
+    (next: AdminSection) => {
+      if (next === section) return;
+      if (isProfileDirty) {
+        setPendingNavSection(next);
+        return;
+      }
+      performNavigateSection(next);
+    },
+    [section, isProfileDirty, performNavigateSection],
+  );
 
   const handleWsEvent = useCallback((event: WsEvent) => {
     if (event.type === 'order:created') {
@@ -246,6 +432,50 @@ export function RestaurantAdmin({
       setData((prev) =>
         prev ? { ...prev, restaurant: event.payload.restaurant } : prev,
       );
+    } else if (event.type === 'table_request:created') {
+      setData((prev) => {
+        if (!prev) return prev;
+        const list = prev.tableRequests ?? [];
+        if (list.some((r) => r.id === event.payload.request.id)) return prev;
+        return { ...prev, tableRequests: [event.payload.request, ...list] };
+      });
+    } else if (event.type === 'table_request:resolved') {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          tableRequests: (prev.tableRequests ?? []).map((r) =>
+            r.id === event.payload.request.id ? event.payload.request : r,
+          ),
+        };
+      });
+    } else if (event.type === 'feedback:created') {
+      setData((prev) => {
+        if (!prev) return prev;
+        const list = prev.feedbacks ?? [];
+        if (list.some((f) => f.id === event.payload.feedback.id)) return prev;
+        return { ...prev, feedbacks: [event.payload.feedback, ...list] };
+      });
+    } else if (event.type === 'feedback:updated') {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          feedbacks: (prev.feedbacks ?? []).map((f) =>
+            f.id === event.payload.feedback.id ? event.payload.feedback : f,
+          ),
+        };
+      });
+    } else if (event.type === 'feedback:deleted') {
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          feedbacks: (prev.feedbacks ?? []).filter(
+            (f) => f.id !== event.payload.feedbackId,
+          ),
+        };
+      });
     }
   }, []);
 
@@ -264,10 +494,17 @@ export function RestaurantAdmin({
     }
   };
 
-  const toggleOpenSwitch = async () => {
+  const toggleOpenSwitch = async (skipConfirm = false) => {
     if (!data) return;
     const prevOpen = data.restaurant.isOpen;
     const nextOpen = !prevOpen;
+    const activeCount = data.orders.filter(
+      (o) => o.status !== 'served' && o.status !== 'cancelled',
+    ).length;
+    if (!skipConfirm && !nextOpen && activeCount > 0) {
+      setStoreCloseConfirmOpen(true);
+      return;
+    }
     try {
       const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
         method: 'PATCH',
@@ -319,6 +556,137 @@ export function RestaurantAdmin({
       setStatusNotice({ message: `Category "${res.category.name}" added.` });
     } catch (err) {
       handleApiError(err, 'Could not add category.');
+    }
+  };
+
+  const openEditCategory = (cat: Category) => {
+    setEditingCategory(cat);
+    setEditCatName(cat.name);
+    setEditCatSi(cat.nameSi ?? '');
+  };
+
+  const handleSaveEditCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingCategory) return;
+    try {
+      const res = await apiRequest<{ category: Category }>(
+        `/api/tenant/categories/${encodeURIComponent(editingCategory.id)}`,
+        {
+          method: 'PATCH',
+          token: session.token,
+          body: { name: editCatName, nameSi: editCatSi },
+        },
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              categories: prev.categories.map((c) =>
+                c.id === res.category.id ? res.category : c,
+              ),
+            }
+          : prev,
+      );
+      setEditingCategory(null);
+      setStatusNotice({ message: `Category "${res.category.name}" updated.` });
+    } catch (err) {
+      handleApiError(err, 'Could not update category.');
+    }
+  };
+
+  const handleDeleteCategory = async (cat: Category) => {
+    try {
+      await apiRequest(`/api/tenant/categories/${encodeURIComponent(cat.id)}`, {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev
+          ? { ...prev, categories: prev.categories.filter((c) => c.id !== cat.id) }
+          : prev,
+      );
+      setEditingCategory(null);
+      setStatusNotice({ message: `Category "${cat.name}" deleted.` });
+    } catch (err) {
+      handleApiError(err, 'Could not delete category.');
+    }
+  };
+
+  const handleReorderCategories = (nextCategories: Category[]) => {
+    setData((prev) => (prev ? { ...prev, categories: nextCategories } : prev));
+    void apiRequest('/api/tenant/categories/reorder', {
+      method: 'PUT',
+      token: session.token,
+      body: { orderedIds: nextCategories.map((c) => c.id) },
+    }).catch(() => {});
+  };
+
+  const handleReorderItems = (nextItems: MenuItem[]) => {
+    setData((prev) => (prev ? { ...prev, menuItems: nextItems } : prev));
+    void apiRequest('/api/tenant/menu-items/reorder', {
+      method: 'PUT',
+      token: session.token,
+      body: { orderedIds: nextItems.map((m) => m.id) },
+    }).catch(() => {});
+  };
+
+  const openEditItem = (item: MenuItem) => {
+    setEditingItem(item);
+    setEditItemForm({
+      name: item.name,
+      nameSi: item.nameSi ?? '',
+      categoryId: item.categoryId,
+      price: String(item.price),
+      prepMinutes: String(item.prepMinutes),
+      imageUrl: item.imageUrl ?? '',
+      description: item.description ?? '',
+      ingredients: (item.ingredients ?? []).join(', '),
+      dietaryTags: (item.dietaryTags ?? []).join(', '),
+    });
+  };
+
+  const handleSaveEditItem = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    try {
+      const res = await apiRequest<{ item: MenuItem }>(
+        `/api/tenant/menu-items/${encodeURIComponent(editingItem.id)}`,
+        {
+          method: 'PATCH',
+          token: session.token,
+          body: {
+            name: editItemForm.name,
+            nameSi: editItemForm.nameSi || undefined,
+            categoryId: editItemForm.categoryId,
+            price: Number(editItemForm.price),
+            prepMinutes: Number(editItemForm.prepMinutes),
+            imageUrl: editItemForm.imageUrl || undefined,
+            description: editItemForm.description,
+            ingredients: editItemForm.ingredients
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+            dietaryTags: editItemForm.dietaryTags
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+          },
+        },
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              menuItems: prev.menuItems.map((m) =>
+                m.id === res.item.id ? res.item : m,
+              ),
+            }
+          : prev,
+      );
+      setEditingItem(null);
+      setStatusNotice({ message: `Updated "${res.item.name}".` });
+    } catch (err) {
+      handleApiError(err, 'Could not update menu item.');
     }
   };
 
@@ -615,6 +983,7 @@ export function RestaurantAdmin({
         body: settingsForm,
       });
       setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+      setIsEditingProfile(false);
       setStatusNotice({ message: 'Restaurant settings updated.' });
     } catch (err) {
       handleApiError(err, 'Could not save settings.');
@@ -786,6 +1155,75 @@ export function RestaurantAdmin({
       ? 'room'
       : newLocationType;
 
+  const handleUpdateFeedbackStatus = async (id: string, status: FeedbackStatus) => {
+    try {
+      const res = await apiRequest<{ feedback: GuestFeedback }>(
+        `/api/tenant/feedbacks/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          token: session.token,
+          body: { status },
+        },
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              feedbacks: (prev.feedbacks ?? []).map((f) =>
+                f.id === id ? res.feedback : f,
+              ),
+            }
+          : prev,
+      );
+    } catch (err) {
+      handleApiError(err, 'Unable to update suggestion.');
+    }
+  };
+
+  const handleResolveAllFeedback = async () => {
+    try {
+      await apiRequest<{ resolvedCount: number }>('/api/tenant/feedbacks/resolve-all', {
+        method: 'POST',
+        token: session.token,
+      });
+      const nowIso = new Date().toISOString();
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              feedbacks: (prev.feedbacks ?? []).map((f) => ({
+                ...f,
+                status: 'resolved',
+                resolvedAt: f.resolvedAt ?? nowIso,
+              })),
+            }
+          : prev,
+      );
+      setStatusNotice({ message: 'All guest suggestions marked as resolved.' });
+    } catch (err) {
+      handleApiError(err, 'Unable to resolve suggestions.');
+    }
+  };
+
+  const handleDeleteFeedback = async (id: string) => {
+    try {
+      await apiRequest(`/api/tenant/feedbacks/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              feedbacks: (prev.feedbacks ?? []).filter((f) => f.id !== id),
+            }
+          : prev,
+      );
+    } catch (err) {
+      handleApiError(err, 'Unable to delete suggestion.');
+    }
+  };
+
   const activeOrders = data.orders.filter(
     (o) => o.status !== 'served' && o.status !== 'cancelled',
   );
@@ -794,11 +1232,25 @@ export function RestaurantAdmin({
   const visibleRoomsList = roomsAllowed ? locationSplit.rooms : [];
   const visibleAllLocations = [...visibleTablesList, ...visibleRoomsList];
 
-  const activeLocationKeys = new Set(
-    activeOrders.map(
-      (o) => `${normalizeLocationType(o.locationType, o.tableNumber)}:${o.tableNumber}`,
-    ),
+  const activeTableNumbers = new Set(
+    activeOrders
+      .filter((o) => normalizeLocationType(o.locationType, o.tableNumber) === 'table')
+      .map((o) => o.tableNumber),
   );
+  const activeRoomNumbers = new Set(
+    activeOrders
+      .filter((o) => normalizeLocationType(o.locationType, o.tableNumber) === 'room')
+      .map((o) => o.tableNumber),
+  );
+  const activeTablesCount = tablesAllowed ? activeTableNumbers.size : 0;
+  const activeRoomsCount = roomsAllowed ? activeRoomNumbers.size : 0;
+
+  const openRequests = (data.tableRequests ?? []).filter((r) => r.status === 'open');
+  const feedbacks = data.feedbacks ?? [];
+  const unresolvedFeedbackCount = feedbacks.filter(
+    (f) => (f.status ?? 'new') !== 'resolved',
+  ).length;
+
   const todayRevenue = data.orders
     .filter((o) => o.status !== 'cancelled')
     .reduce((sum, o) => sum + o.subtotal, 0);
@@ -826,117 +1278,207 @@ export function RestaurantAdmin({
         ? 'Hotel Rooms'
         : 'Tables & Rooms';
 
-  const navItems: Array<{ id: AdminSection; label: string; icon: typeof LayoutDashboard }> = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'menu', label: 'Menu & Prices', icon: UtensilsCrossed },
-    { id: 'tables', label: locationsNavLabel, icon: QrCode },
-    { id: 'orders', label: 'Order History', icon: ClipboardList },
-    { id: 'settings', label: 'Settings & Staff', icon: Settings },
+  const sectionTitleMap: Record<AdminSection, string> = {
+    overview: 'Overview',
+    analytics: 'Analytics',
+    menu: 'Menu & Prices',
+    tables: locationsNavLabel,
+    orders: 'Order History',
+    suggestions: 'Suggestions',
+    settings: 'Settings & Staff',
+  };
+
+  const sidebarItems: StudioSidebarItem<AdminSection>[] = [
+    { id: 'overview', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
+    { id: 'menu', label: 'Menu & Prices', icon: <UtensilsCrossed className="w-4 h-4" /> },
+    { id: 'tables', label: locationsNavLabel, icon: <QrCode className="w-4 h-4" /> },
+    {
+      id: 'orders',
+      label: 'Orders',
+      icon: <ClipboardList className="w-4 h-4" />,
+      badge: activeOrders.length,
+      badgeTone: 'amber',
+    },
+    {
+      id: 'suggestions',
+      label: 'Suggestions',
+      icon: <MessageSquareHeart className="w-4 h-4" />,
+      badge: unresolvedFeedbackCount,
+      badgeTone: 'red',
+    },
+    { id: 'settings', label: 'Settings & Staff', icon: <Settings className="w-4 h-4" /> },
+  ];
+
+  const mobileBottomItems: MobileBottomNavItem<AdminSection>[] = [
+    { id: 'overview', label: 'Home', icon: <Home className="w-4 h-4" /> },
+    {
+      id: 'orders',
+      label: 'Orders',
+      icon: <ClipboardList className="w-4 h-4" />,
+      badge: activeOrders.length,
+    },
+    {
+      id: 'suggestions',
+      label: 'Inbox',
+      icon: <MessageSquareHeart className="w-4 h-4" />,
+      badge: unresolvedFeedbackCount,
+    },
   ];
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex">
-      {/* Left iOS Translucent Sidebar (256px) */}
-      <aside className="w-64 sticky top-0 h-screen ios-glass border-r-[0.5px] border-[#C6C6C8] hidden lg:flex flex-col justify-between shrink-0 no-print">
-        <div>
-          <div className="h-16 px-5 border-b-[0.5px] border-[#C6C6C8]/80 flex items-center justify-between">
-            <span className="text-[15px] font-bold tracking-[-0.01em] text-black truncate">
-              {data.restaurant.name}
-            </span>
-          </div>
+      {/* Desktop YouTube Studio Collapsible Sidebar */}
+      <StudioSidebar
+        title={data.restaurant.name}
+        subtitle={data.restaurant.isOpen ? 'Store Open' : 'Store Closed'}
+        items={sidebarItems}
+        activeId={section}
+        onSelect={navigateSection}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigate('/kitchen')}
+              title="Open Kitchen Display"
+              className="w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black flex items-center justify-center lg:justify-start gap-2 cursor-pointer ios-press"
+            >
+              <span className="truncate">{sidebarCollapsed ? 'KDS' : 'Open Kitchen Display'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/waiter')}
+              title="Open Waiter & Runner"
+              className="w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black flex items-center justify-center lg:justify-start gap-2 cursor-pointer ios-press"
+            >
+              <span className="truncate">{sidebarCollapsed ? 'Waiter' : 'Open Waiter & Runner'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Sign Out"
+              className="w-full h-9 px-3 rounded-[10px] border border-black/10 hover:bg-black/5 text-xs font-medium text-[#3C3C43] flex items-center justify-center lg:justify-start cursor-pointer"
+            >
+              <span className="truncate">{sidebarCollapsed ? 'Exit' : 'Sign Out'}</span>
+            </button>
+          </>
+        }
+      />
 
-          <nav className="p-3 space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSection(item.id)}
-                  className={`w-full h-10 px-3 rounded-[10px] text-[14px] font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ios-press ${
-                    active
-                      ? 'bg-[#007AFF]/12 text-[#007AFF]'
-                      : 'text-[#3C3C43] hover:bg-[#767680]/10 hover:text-black'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="p-4 border-t-[0.5px] border-[#C6C6C8]/80 space-y-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('/kitchen')}
-            className="w-full h-9 px-3 rounded-[10px] bg-[#767680]/10 hover:bg-[#767680]/18 text-xs font-semibold text-black text-left cursor-pointer ios-press"
-          >
-            Open Kitchen Display
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('/waiter')}
-            className="w-full h-9 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 text-left cursor-pointer"
-          >
-            Open Waiter &amp; Runner
-          </button>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="w-full h-9 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-600 text-left cursor-pointer"
-          >
-            Sign Out
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-20 no-print">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      {/* Mobile Floating Top Bar (Notion Hub + Sub-page Back) */}
+      <FloatingTopBar
+        visibilityClass="lg:hidden"
+        blurTint="rgba(242, 242, 247, 0.78)"
+        left={
+          section === 'overview' ? (
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              aria-label="Back to portal"
-              className="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+              className="h-9 pl-2 pr-3 rounded-full ios-glass-pill flex items-center gap-2 text-xs font-bold text-black cursor-pointer ios-press"
             >
-              <Home className="w-4 h-4" />
+              <span className="w-6 h-6 rounded-full bg-[#007AFF] text-white text-[10px] font-bold flex items-center justify-center">
+                {data.restaurant.logoInitials || 'TZ'}
+              </span>
+              <span>Home</span>
             </button>
-            <div className="text-sm text-slate-500 truncate">
-              <span>{data.restaurant.name}</span>
-              <span className="mx-1.5">/</span>
-              <span className="font-semibold text-slate-950 capitalize">{section}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigateSection('overview')}
+              className="h-9 pl-2 pr-3.5 rounded-full ios-glass-pill flex items-center gap-1 text-xs font-bold text-black cursor-pointer ios-press"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>{sectionTitleMap[section]}</span>
+            </button>
+          )
+        }
+        right={
+          <div className="flex items-center gap-1.5">
+            <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
             <PushToggleButton
               mode={{ kind: 'staff', token: session.token, staffRole: 'restaurant_owner' }}
               compact
             />
+            {sessionExpired && (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="h-9 px-2.5 rounded-full bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer ios-press"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Re-auth</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setAuthModalOpen(true)}
-              aria-label="Open authentication popup"
-              className={`h-9 px-2.5 sm:px-3 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                sessionExpired
-                  ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+              onClick={() => void toggleOpenSwitch()}
+              className={`h-9 px-3 rounded-full text-xs font-bold inline-flex items-center cursor-pointer ios-press ${
+                data.restaurant.isOpen
+                  ? 'bg-[#34C759]/18 text-[#15803D] ios-glass-pill'
+                  : 'bg-[#FF3B30]/15 text-[#FF3B30] ios-glass-pill'
               }`}
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>{sessionExpired ? 'Re-auth' : 'Auth'}</span>
+              {data.restaurant.isOpen ? 'Open' : 'Closed'}
             </button>
+          </div>
+        }
+      />
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Desktop Fixed Header (YouTube Studio Style) */}
+        <header className="hidden lg:flex h-16 bg-white/85 backdrop-blur-md border-b border-black/8 px-6 items-center justify-between gap-4 sticky top-0 z-20 no-print">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={toggleOpenSwitch}
-              className={`h-9 px-2.5 sm:px-3.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+              onClick={() => onNavigate('/')}
+              aria-label="Back to portal"
+              className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer shrink-0 ios-press"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+            <div className="text-sm text-[#3C3C43]/70 truncate">
+              <span>{data.restaurant.name}</span>
+              <span className="mx-1.5">/</span>
+              <span className="font-semibold text-black">{sectionTitleMap[section]}</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="flex-1 max-w-md h-9 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs text-[#3C3C43]/65 flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <Search className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Search dishes, tables, orders, suggestions...</span>
+          </button>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
+            <PushToggleButton
+              mode={{ kind: 'staff', token: session.token, staffRole: 'restaurant_owner' }}
+              compact
+            />
+            {sessionExpired && (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                aria-label="Re-authenticate session"
+                className="h-9 px-3 rounded-full text-xs font-semibold bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Re-auth</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void toggleOpenSwitch()}
+              className={`h-9 px-3.5 rounded-full text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ios-press ${
                 data.restaurant.isOpen
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                  : 'bg-red-50 border-red-300 text-red-800 hover:bg-red-100'
+                  ? 'bg-[#34C759]/12 border-[#34C759]/30 text-[#15803D] hover:bg-[#34C759]/20'
+                  : 'bg-[#FF3B30]/10 border-[#FF3B30]/30 text-[#FF3B30] hover:bg-[#FF3B30]/18'
               }`}
             >
               {data.restaurant.isOpen ? 'Store Open' : 'Store Closed'}
@@ -947,34 +1489,15 @@ export function RestaurantAdmin({
               onClick={() =>
                 previewTargetCode && onNavigate(`/menu/${data.restaurant.slug}/${previewTargetCode}`)
               }
-              className="h-9 px-2.5 sm:px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="h-9 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ios-press"
             >
-              <span className="hidden sm:inline">Preview Guest Menu</span>
-              <span className="sm:hidden">Guest Menu</span>
+              <span>Preview Guest Menu</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
           </div>
         </header>
 
-        {/* Mobile/Tablet Section Tabs */}
-        <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center gap-2 overflow-x-auto no-print">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSection(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                section === item.id
-                  ? 'bg-slate-950 text-white'
-                  : 'bg-slate-100 text-slate-700'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <main className="p-6 max-w-6xl w-full mx-auto space-y-6 no-print">
+        <main className="px-4 pt-20 pb-28 lg:p-6 max-w-6xl w-full mx-auto space-y-6 no-print">
           {statusNotice && (
             <div
               role="status"
@@ -1033,125 +1556,128 @@ export function RestaurantAdmin({
             </div>
           )}
 
-          {/* OVERVIEW */}
+          {/* OVERVIEW (YouTube Studio 3-Col Desktop + Notion Hub Mobile) */}
           {section === 'overview' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs font-medium text-slate-500">Total Orders</div>
-                  <div className="font-mono text-2xl font-bold text-slate-950 mt-1 tabular-nums">
-                    {data.orders.length}
-                  </div>
-                </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs font-medium text-slate-500">
-                    {activeMode === 'tables'
-                      ? 'Active Dining Tables'
-                      : activeMode === 'rooms'
-                        ? 'Active Hotel Rooms'
-                        : 'Active Tables & Rooms'}
-                  </div>
-                  <div className="font-mono text-2xl font-bold text-blue-600 mt-1 tabular-nums">
-                    {activeLocationKeys.size} / {visibleAllLocations.length}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1 tabular-nums">
-                    {activeMode === 'tables'
-                      ? `${visibleTablesList.length} tables · Mode: Tables Only`
-                      : activeMode === 'rooms'
-                        ? `${visibleRoomsList.length} rooms · Mode: Rooms Only`
-                        : `${visibleTablesList.length} tables · ${visibleRoomsList.length} rooms`}
-                  </div>
-                </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs font-medium text-slate-500">In Kitchen</div>
-                  <div className="font-mono text-2xl font-bold text-amber-600 mt-1 tabular-nums">
-                    {activeOrders.length}
-                  </div>
-                </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-5">
-                  <div className="text-xs font-medium text-slate-500">Order Volume</div>
-                  <div className="font-mono text-2xl font-bold text-slate-950 mt-1 tabular-nums">
-                    {formatLkr(todayRevenue)}
-                  </div>
-                </div>
-              </div>
-
-              <AdminSalesAnalytics
+              <AdminOverview
+                activeMode={activeMode}
                 orders={data.orders}
-                menuItems={data.menuItems}
-                categories={data.categories}
-                activeServiceMode={activeMode}
-                onSwitchToOrders={() => setSection('orders')}
+                activeOrdersCount={activeOrders.length}
+                todayRevenue={todayRevenue}
+                visibleTablesList={visibleTablesList}
+                visibleRoomsList={visibleRoomsList}
+                activeTablesCount={activeTablesCount}
+                activeRoomsCount={activeRoomsCount}
+                openRequests={openRequests}
+                feedbacks={feedbacks}
+                menuItemsCount={data.menuItems.length}
+                isStoreOpen={data.restaurant.isOpen}
+                onSelectSection={navigateSection}
+                onNavigateExternal={onNavigate}
+                onResolveFeedback={handleUpdateFeedbackStatus}
               />
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-slate-950">Recent Orders</h2>
-                  <button
-                    type="button"
-                    onClick={() => setSection('orders')}
-                    className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    View all orders
-                  </button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
-                      <tr>
-                        <th className="py-3 px-4 font-semibold">Order</th>
-                        <th className="py-3 px-4 font-semibold">Location</th>
-                        <th className="py-3 px-4 font-semibold">Items</th>
-                        <th className="py-3 px-4 font-semibold">Status</th>
-                        <th className="py-3 px-4 font-semibold text-right">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {data.orders.slice(0, 6).map((order) => {
-                        const isRoom =
-                          normalizeLocationType(order.locationType, order.tableNumber) ===
-                          'room';
-                        return (
-                          <tr key={order.id} className="hover:bg-slate-50">
-                            <td className="py-3 px-4 font-mono text-xs font-bold tabular-nums">
-                              {order.orderNumber}
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="font-semibold text-slate-950 tabular-nums">
-                                {formatLocationTitle(order.locationType, order.tableNumber)}
-                              </div>
-                              <div
-                                className={`text-[11px] ${
-                                  isRoom ? 'text-sky-700' : 'text-slate-500'
-                                }`}
-                              >
-                                {isRoom ? 'Room service' : 'Dining table'}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4 text-xs text-slate-600">
-                              {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
-                            </td>
-                            <td className="py-3 px-4 text-xs font-semibold capitalize">
-                              {order.status}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono text-xs font-bold tabular-nums">
-                              {formatLkr(order.subtotal)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+              <div className="hidden lg:block space-y-6">
+                <AdminSalesAnalytics
+                  orders={data.orders}
+                  menuItems={data.menuItems}
+                  categories={data.categories}
+                  activeServiceMode={activeMode}
+                  onSwitchToOrders={() => navigateSection('orders')}
+                  compact
+                  onOpenFullAnalytics={() => navigateSection('analytics')}
+                />
+
+                <div className="bg-white border border-black/8 rounded-2xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-black/6 flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-slate-950">Recent Orders</h2>
+                    <button
+                      type="button"
+                      onClick={() => navigateSection('orders')}
+                      className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      View all orders
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                        <tr>
+                          <th className="py-3 px-4 font-semibold">Order</th>
+                          <th className="py-3 px-4 font-semibold">Location</th>
+                          <th className="py-3 px-4 font-semibold">Items</th>
+                          <th className="py-3 px-4 font-semibold">Status</th>
+                          <th className="py-3 px-4 font-semibold text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {data.orders.slice(0, 6).map((order) => {
+                          const isRoom =
+                            normalizeLocationType(order.locationType, order.tableNumber) ===
+                            'room';
+                          return (
+                            <tr key={order.id} className="hover:bg-slate-50">
+                              <td className="py-3 px-4 font-mono text-xs font-bold tabular-nums">
+                                {order.orderNumber}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-semibold text-slate-950 tabular-nums">
+                                  {formatLocationTitle(order.locationType, order.tableNumber)}
+                                </div>
+                                <div
+                                  className={`text-[11px] ${
+                                    isRoom ? 'text-[#9333EA]' : 'text-[#007AFF]'
+                                  }`}
+                                >
+                                  {isRoom ? 'Room service' : 'Dining table'}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-xs text-slate-600">
+                                {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                              </td>
+                              <td className="py-3 px-4 text-xs font-semibold capitalize">
+                                {order.status}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono text-xs font-bold tabular-nums">
+                                {formatLkr(order.subtotal)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </>
           )}
 
+          {/* ANALYTICS */}
+          {section === 'analytics' && (
+            <AdminSalesAnalytics
+              orders={data.orders}
+              menuItems={data.menuItems}
+              categories={data.categories}
+              activeServiceMode={activeMode}
+              onSwitchToOrders={() => navigateSection('orders')}
+            />
+          )}
+
+          {/* SUGGESTIONS INBOX */}
+          {section === 'suggestions' && (
+            <AdminSuggestionsInbox
+              feedbacks={feedbacks}
+              onUpdateStatus={handleUpdateFeedbackStatus}
+              onResolveAll={handleResolveAllFeedback}
+              onDelete={handleDeleteFeedback}
+            />
+          )}
+
           {/* MENU & CATEGORIES */}
           {section === 'menu' && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
-                <h2 className="text-sm font-bold text-slate-950 mb-3">
+              <div className="bg-white border border-black/8 rounded-2xl p-5">
+                <h2 className="text-sm font-bold text-black mb-3">
                   Menu Categories
                 </h2>
                 <form onSubmit={handleAddCategory} className="flex flex-wrap gap-3 mb-4">
@@ -1161,47 +1687,62 @@ export function RestaurantAdmin({
                     value={newCatName}
                     onChange={(e) => setNewCatName(e.target.value)}
                     placeholder="Category name (English)"
-                    className="h-10 px-3 rounded-lg border border-slate-300 text-sm flex-1 min-w-[180px]"
+                    className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm flex-1 min-w-[180px] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                   <input
                     type="text"
                     value={newCatSi}
                     onChange={(e) => setNewCatSi(e.target.value)}
                     placeholder="සිංහල නම (Optional)"
-                    className="h-10 px-3 rounded-lg border border-slate-300 text-sm flex-1 min-w-[180px]"
+                    className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm flex-1 min-w-[180px] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                   <button
                     type="submit"
-                    className="h-10 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                    className="h-10 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
                   >
                     Add Category
                   </button>
                 </form>
 
-                <div className="flex flex-wrap gap-2">
+                <Reorder.Group
+                  axis="x"
+                  values={data.categories}
+                  onReorder={handleReorderCategories}
+                  className="flex flex-wrap gap-2"
+                >
                   {data.categories.map((cat) => (
-                    <div
+                    <Reorder.Item
                       key={cat.id}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-medium text-slate-800 flex items-center gap-2"
+                      value={cat}
+                      className="px-3 py-1.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1.5 cursor-grab active:cursor-grabbing touch-none select-none"
                     >
+                      <GripVertical className="w-3.5 h-3.5 text-[#3C3C43]/45 shrink-0" />
                       <span>{cat.name}</span>
                       {cat.nameSi && (
-                        <span className="text-slate-500">· {cat.nameSi}</span>
+                        <span className="text-[#3C3C43]/65 font-normal">· {cat.nameSi}</span>
                       )}
-                    </div>
+                      <button
+                        type="button"
+                        onClick={() => openEditCategory(cat)}
+                        aria-label={`Edit ${cat.name}`}
+                        className="p-0.5 rounded-full hover:bg-black/8 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3 text-[#3C3C43]/65" />
+                      </button>
+                    </Reorder.Item>
                   ))}
-                </div>
+                </Reorder.Group>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-                  <h2 className="text-sm font-bold text-slate-950">
+              <div className="bg-white border border-black/8 rounded-2xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-black/6 flex items-center justify-between gap-4">
+                  <h2 className="text-sm font-bold text-black">
                     Menu Items ({data.menuItems.length})
                   </h2>
                   <button
                     type="button"
                     onClick={() => setItemFormOpen((v) => !v)}
-                    className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
                   >
                     <Plus className="w-4 h-4" />
                     Add Menu Item
@@ -1209,212 +1750,91 @@ export function RestaurantAdmin({
                 </div>
 
                 {itemFormOpen && (
-                  <form
-                    onSubmit={handleAddItem}
-                    className="p-5 bg-slate-50 border-b border-slate-200 grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
-                  >
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Item Name (English)
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={newItemName}
-                        onChange={(e) => setNewItemName(e.target.value)}
-                        placeholder="e.g. Iced King Coconut Espresso"
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Sinhala Name (සිංහල)
-                      </label>
-                      <input
-                        type="text"
-                        value={newItemSi}
-                        onChange={(e) => setNewItemSi(e.target.value)}
-                        placeholder="තැඹිලි එස්ප්‍රෙසෝ"
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Category
-                      </label>
-                      <select
-                        value={newItemCatId}
-                        onChange={(e) => setNewItemCatId(e.target.value)}
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
-                      >
-                        {data.categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Price (LKR)
-                      </label>
-                      <input
-                        type="number"
-                        min={50}
-                        required
-                        value={newItemPrice}
-                        onChange={(e) => setNewItemPrice(e.target.value)}
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Prep Minutes
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={60}
-                        value={newItemPrep}
-                        onChange={(e) => setNewItemPrep(e.target.value)}
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Dish Photo
-                      </label>
-                      <select
-                        value={newItemImage}
-                        onChange={(e) => setNewItemImage(e.target.value)}
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
-                      >
-                        {PHOTO_CHOICES.map((p) => (
-                          <option key={p.label} value={p.value}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="sm:col-span-2 lg:col-span-3">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Description
-                      </label>
-                      <input
-                        type="text"
-                        value={newItemDesc}
-                        onChange={(e) => setNewItemDesc(e.target.value)}
-                        placeholder="Short description shown on Guest menu"
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Key Ingredients (Optional — comma-separated, leave blank to hide)
-                      </label>
-                      <input
-                        type="text"
-                        value={newItemIngredients}
-                        onChange={(e) => setNewItemIngredients(e.target.value)}
-                        placeholder="e.g. Alba Cinnamon, Double Espresso, Oat Milk"
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Tags (Optional — comma-separated)
-                      </label>
-                      <input
-                        type="text"
-                        value={newItemTags}
-                        onChange={(e) => setNewItemTags(e.target.value)}
-                        placeholder="e.g. Vegetarian, Spicy, Chef Pick"
-                        className="w-full h-10 px-3 rounded-lg bg-white border border-slate-300 text-sm"
-                      />
-                    </div>
-                    <div className="sm:col-span-2 lg:col-span-3 flex items-center gap-2">
-                      <input
-                        id="new-item-featured"
-                        type="checkbox"
-                        checked={newItemFeatured}
-                        onChange={(e) => setNewItemFeatured(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 accent-[#007AFF]"
-                      />
-                      <label
-                        htmlFor="new-item-featured"
-                        className="text-xs font-semibold text-slate-700 cursor-pointer"
-                      >
-                        Feature in &ldquo;Most Liked&rdquo; horizontal row at top of menu
-                      </label>
-                    </div>
-                    <div className="sm:col-span-2 lg:col-span-3 flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setItemFormOpen(false)}
-                        className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-600 cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-4 py-2 rounded-lg bg-slate-950 text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Save Menu Item
-                      </button>
-                    </div>
-                  </form>
+                  <div className="px-5 py-3 bg-[#F2F2F7]/60 border-b border-black/6 text-xs text-[#3C3C43]">
+                    Adding new menu item...
+                  </div>
                 )}
 
-                <div className="divide-y divide-slate-100">
-                  {data.menuItems.map((item) => {
-                    const cat = data.categories.find((c) => c.id === item.categoryId);
-                    return (
-                      <div
-                        key={item.id}
-                        className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-slate-950">
-                            {item.name}
-                            {item.nameSi && (
-                              <span className="font-normal text-slate-500 ml-2">
-                                · {item.nameSi}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-500 mt-0.5">
-                            {cat?.name ?? 'Menu'} ·{' '}
-                            <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                              {formatLkr(item.price)}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleSoldOut(item)}
-                            className={`h-9 px-3 rounded-lg text-xs font-semibold border cursor-pointer ${
-                              item.soldOut
-                                ? 'bg-red-50 border-red-200 text-red-700'
-                                : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                            }`}
-                          >
-                            {item.soldOut ? 'Sold Out (Tap to Restock)' : 'In Stock'}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete ${item.name}`}
-                            onClick={() => handleDeleteItem(item)}
-                            className="w-9 h-9 rounded-lg border border-slate-200 hover:bg-red-50 hover:text-red-600 flex items-center justify-center text-slate-500 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
+                <Reorder.Group
+                  axis="y"
+                  values={data.menuItems}
+                  onReorder={handleReorderItems}
+                  className="divide-y divide-black/6"
+                >
+                  {(() => {
+                    const smartFeaturedIds = resolveSmartFeaturedItemIds(
+                      data.orders,
+                      data.menuItems,
                     );
-                  })}
-                </div>
+                    return data.menuItems.map((item) => {
+                      const cat = data.categories.find((c) => c.id === item.categoryId);
+                      const isAutoFeatured = smartFeaturedIds.has(item.id);
+                      return (
+                        <Reorder.Item
+                          key={item.id}
+                          value={item}
+                          className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white hover:bg-[#F2F2F7]/50 transition-colors cursor-grab active:cursor-grabbing"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <GripVertical className="w-4 h-4 text-[#3C3C43]/40 shrink-0 touch-none" />
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-black flex items-center gap-2 flex-wrap">
+                                <span>{item.name}</span>
+                                {item.nameSi && (
+                                  <span className="font-normal text-[#3C3C43]/65">
+                                    · {item.nameSi}
+                                  </span>
+                                )}
+                                {isAutoFeatured && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                                    Auto Featured
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-[#3C3C43]/70 mt-0.5">
+                                {cat?.name ?? 'Menu'} ·{' '}
+                                <span className="font-mono font-semibold text-black tabular-nums">
+                                  {formatLkr(item.price)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span
+                              className={`text-xs font-semibold ${
+                                item.soldOut ? 'text-[#FF3B30]' : 'text-[#15803D]'
+                              }`}
+                            >
+                              {item.soldOut ? 'Sold Out' : 'In Stock'}
+                            </span>
+                            <IosSwitch
+                              checked={!item.soldOut}
+                              onToggle={() => void handleToggleSoldOut(item)}
+                              ariaLabel={`Toggle availability for ${item.name}`}
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Edit ${item.name}`}
+                              onClick={() => openEditItem(item)}
+                              className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${item.name}`}
+                              onClick={() => handleDeleteItem(item)}
+                              className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#FF3B30]/12 hover:text-[#FF3B30] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </Reorder.Item>
+                      );
+                    });
+                  })()}
+                </Reorder.Group>
               </div>
             </div>
           )}
@@ -1422,16 +1842,16 @@ export function RestaurantAdmin({
           {/* TABLES & ROOMS QR CODE GENERATOR */}
           {section === 'tables' && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <div className="bg-white border border-black/8 rounded-2xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                  <h2 className="text-sm font-bold text-slate-950">
+                  <h2 className="text-sm font-bold text-black">
                     {activeMode === 'tables'
                       ? 'Add Dining Table & Generate QR Code'
                       : activeMode === 'rooms'
                         ? 'Add Hotel Room & Generate QR Code'
                         : 'Add Table or Room & Generate QR Code'}
                   </h2>
-                  <span className="text-xs font-medium text-slate-500">
+                  <span className="text-xs font-medium text-[#3C3C43]/70">
                     Active Mode: {formatServiceModeLabel(activeMode)}
                     {!canSwitchMode ? ' (Locked)' : ''}
                   </span>
@@ -1458,17 +1878,17 @@ export function RestaurantAdmin({
                           setNewTableSeats('4');
                         }
                       }}
-                      className="h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-900"
+                      className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm font-medium text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                     >
                       <option value="table">Dining Table</option>
                       <option value="room">Hotel Room</option>
                     </select>
                   ) : (
-                    <div className="h-10 px-3 rounded-lg border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700 inline-flex items-center gap-1.5">
+                    <div className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm font-semibold text-black inline-flex items-center gap-1.5">
                       {effectiveNewLocationType === 'room' ? (
-                        <BedDouble className="w-4 h-4 text-sky-700" />
+                        <BedDouble className="w-4 h-4 text-[#9333EA]" />
                       ) : (
-                        <UtensilsCrossed className="w-4 h-4 text-blue-700" />
+                        <UtensilsCrossed className="w-4 h-4 text-[#007AFF]" />
                       )}
                       <span>
                         {effectiveNewLocationType === 'room' ? 'Hotel Room' : 'Dining Table'}
@@ -1485,7 +1905,7 @@ export function RestaurantAdmin({
                         ? 'Code (e.g. R202)'
                         : 'Code (e.g. T07)'
                     }
-                    className="h-10 px-3 rounded-lg border border-slate-300 text-sm w-40 uppercase"
+                    className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm w-40 uppercase focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                   <input
                     type="text"
@@ -1496,7 +1916,7 @@ export function RestaurantAdmin({
                         ? 'Room label (e.g. Deluxe Balcony)'
                         : 'Area label (e.g. Rooftop 07)'
                     }
-                    className="h-10 px-3 rounded-lg border border-slate-300 text-sm flex-1 min-w-[180px]"
+                    className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm flex-1 min-w-[180px] focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                   <input
                     type="number"
@@ -1508,7 +1928,7 @@ export function RestaurantAdmin({
                     aria-label={
                       effectiveNewLocationType === 'room' ? 'Guest capacity' : 'Table seats'
                     }
-                    className="h-10 px-3 rounded-lg border border-slate-300 text-sm w-24 tabular-nums"
+                    className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm w-24 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                   <button
                     type="submit"
@@ -1517,7 +1937,7 @@ export function RestaurantAdmin({
                         setNewLocationType(effectiveNewLocationType);
                       }
                     }}
-                    className="h-10 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                    className="h-10 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold cursor-pointer ios-press"
                   >
                     {effectiveNewLocationType === 'room' ? 'Create Room' : 'Create Table'}
                   </button>
@@ -1526,33 +1946,16 @@ export function RestaurantAdmin({
 
               {activeMode === 'tables_rooms' && (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div
-                    role="group"
-                    aria-label="Filter dining tables and hotel rooms"
-                    className="inline-flex items-center p-1 bg-slate-200/70 rounded-lg"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: `Separated Zones (${visibleAllLocations.length})` },
-                        { id: 'table', label: `Dining Tables (${visibleTablesList.length})` },
-                        { id: 'room', label: `Hotel Rooms (${visibleRoomsList.length})` },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setLocationFilter(opt.id)}
-                        className={`h-8 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                          locationFilter === opt.id
-                            ? 'bg-white text-slate-950 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-950'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                  <span className="text-xs text-slate-500">
+                  <SegmentedTabs
+                    tabs={[
+                      { id: 'all', label: `Separated Zones (${visibleAllLocations.length})` },
+                      { id: 'table', label: `Dining Tables (${visibleTablesList.length})` },
+                      { id: 'room', label: `Hotel Rooms (${visibleRoomsList.length})` },
+                    ]}
+                    activeTab={locationFilter}
+                    onSelect={setLocationFilter}
+                  />
+                  <span className="text-xs text-[#3C3C43]/65">
                     Tables and rooms are managed in separate operational zones
                   </span>
                 </div>
@@ -1562,18 +1965,18 @@ export function RestaurantAdmin({
               {tablesAllowed && (locationFilter === 'all' || locationFilter === 'table') && (
                 <section
                   aria-label="Dining Tables Zone"
-                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+                  className="bg-white border border-black/8 rounded-2xl p-5 space-y-4"
                 >
-                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-black/6">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-xl bg-[#007AFF]/10 text-[#007AFF] flex items-center justify-center shrink-0">
                         <UtensilsCrossed className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-slate-950">
+                        <h3 className="text-sm font-bold text-black">
                           Restaurant Floor · Dining Tables ({visibleTablesList.length})
                         </h3>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-[#3C3C43]/65">
                           Served by dining waiters &amp; floor kitchen station
                         </p>
                       </div>
@@ -1581,7 +1984,7 @@ export function RestaurantAdmin({
                   </div>
 
                   {visibleTablesList.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-4">
+                    <p className="text-xs text-[#3C3C43]/65 py-4">
                       No dining tables added yet.
                     </p>
                   ) : (
@@ -1591,28 +1994,28 @@ export function RestaurantAdmin({
                         return (
                           <div
                             key={table.id}
-                            className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 flex flex-col justify-between"
+                            className="bg-[#F2F2F7]/70 border border-black/6 rounded-2xl p-4 flex flex-col justify-between"
                           >
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-base font-extrabold text-slate-950 tabular-nums">
+                                <span className="text-base font-extrabold text-black tabular-nums">
                                   {title}
                                 </span>
-                                <span className="text-xs text-slate-500 tabular-nums">
+                                <span className="px-2 py-0.5 rounded-full bg-white text-[11px] font-semibold text-[#3C3C43] tabular-nums border border-black/5">
                                   {table.seats} seats
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-600 mt-1">{table.label}</p>
-                              <p className="font-mono text-[11px] text-slate-400 mt-2 truncate">
+                              <p className="text-xs text-[#3C3C43] mt-1">{table.label}</p>
+                              <p className="font-mono text-[11px] text-[#3C3C43]/55 mt-2 truncate">
                                 /menu/{data.restaurant.slug}/{table.qrCodeToken}
                               </p>
                             </div>
 
-                            <div className="mt-4 pt-3 border-t border-slate-200/80 flex items-center gap-2">
+                            <div className="mt-4 pt-3 border-t border-black/6 flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => handleOpenQr(table.id)}
-                                className="flex-1 h-9 px-3 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                className="flex-1 h-9 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press"
                               >
                                 <QrCode className="w-3.5 h-3.5" />
                                 View / Print QR
@@ -1623,7 +2026,7 @@ export function RestaurantAdmin({
                                   onNavigate(`/menu/${data.restaurant.slug}/${table.qrCodeToken}`)
                                 }
                                 aria-label={`Open Guest Menu for ${title}`}
-                                className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
                               >
                                 <ExternalLink className="w-4 h-4" />
                               </button>
@@ -1631,7 +2034,7 @@ export function RestaurantAdmin({
                                 type="button"
                                 onClick={() => handleDeleteTable(table)}
                                 aria-label={`Delete ${title}`}
-                                className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:text-red-600 flex items-center justify-center text-slate-500 cursor-pointer"
+                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#FF3B30]/12 hover:text-[#FF3B30] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1648,18 +2051,18 @@ export function RestaurantAdmin({
               {roomsAllowed && (locationFilter === 'all' || locationFilter === 'room') && (
                 <section
                   aria-label="Hotel Rooms Zone"
-                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+                  className="bg-white border border-black/8 rounded-2xl p-5 space-y-4"
                 >
-                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-black/6">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                      <div className="w-8 h-8 rounded-xl bg-[#9333EA]/10 text-[#9333EA] flex items-center justify-center shrink-0">
                         <BedDouble className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-slate-950">
+                        <h3 className="text-sm font-bold text-black">
                           Hotel Wing · Rooms &amp; Suites ({visibleRoomsList.length})
                         </h3>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-[#3C3C43]/65">
                           Delivered by room service runners &amp; in-room kitchen station
                         </p>
                       </div>
@@ -1667,7 +2070,7 @@ export function RestaurantAdmin({
                   </div>
 
                   {visibleRoomsList.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-4">
+                    <p className="text-xs text-[#3C3C43]/65 py-4">
                       No hotel rooms added yet.
                     </p>
                   ) : (
@@ -1677,28 +2080,28 @@ export function RestaurantAdmin({
                         return (
                           <div
                             key={room.id}
-                            className="bg-sky-50/40 border border-sky-200/80 rounded-xl p-4 flex flex-col justify-between"
+                            className="bg-[#9333EA]/5 border border-[#9333EA]/18 rounded-2xl p-4 flex flex-col justify-between"
                           >
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-base font-extrabold text-slate-950 tabular-nums">
+                                <span className="text-base font-extrabold text-black tabular-nums">
                                   {title}
                                 </span>
-                                <span className="text-xs text-slate-500 tabular-nums">
+                                <span className="px-2 py-0.5 rounded-full bg-white text-[11px] font-semibold text-[#9333EA] tabular-nums border border-[#9333EA]/15">
                                   {room.seats} guests
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-600 mt-1">{room.label}</p>
-                              <p className="font-mono text-[11px] text-slate-400 mt-2 truncate">
+                              <p className="text-xs text-[#3C3C43] mt-1">{room.label}</p>
+                              <p className="font-mono text-[11px] text-[#3C3C43]/55 mt-2 truncate">
                                 /menu/{data.restaurant.slug}/{room.qrCodeToken}
                               </p>
                             </div>
 
-                            <div className="mt-4 pt-3 border-t border-sky-200/60 flex items-center gap-2">
+                            <div className="mt-4 pt-3 border-t border-[#9333EA]/12 flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => handleOpenQr(room.id)}
-                                className="flex-1 h-9 px-3 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                className="flex-1 h-9 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press"
                               >
                                 <QrCode className="w-3.5 h-3.5" />
                                 View / Print QR
@@ -1709,7 +2112,7 @@ export function RestaurantAdmin({
                                   onNavigate(`/menu/${data.restaurant.slug}/${room.qrCodeToken}`)
                                 }
                                 aria-label={`Open Guest Menu for ${title}`}
-                                className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
                               >
                                 <ExternalLink className="w-4 h-4" />
                               </button>
@@ -1717,7 +2120,7 @@ export function RestaurantAdmin({
                                 type="button"
                                 onClick={() => handleDeleteTable(room)}
                                 aria-label={`Delete ${title}`}
-                                className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:text-red-600 flex items-center justify-center text-slate-500 cursor-pointer"
+                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#FF3B30]/12 hover:text-[#FF3B30] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1736,17 +2139,17 @@ export function RestaurantAdmin({
           {section === 'orders' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
                   {(['all', 'received', 'preparing', 'ready', 'served', 'cancelled'] as const).map(
                     (st) => (
                       <button
                         key={st}
                         type="button"
                         onClick={() => setOrderFilter(st)}
-                        className={`h-9 px-3.5 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
+                        className={`h-8 px-3.5 rounded-full text-xs font-semibold capitalize transition-colors whitespace-nowrap cursor-pointer ios-press ${
                           orderFilter === st
-                            ? 'bg-slate-950 text-white'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                            ? 'bg-black text-white'
+                            : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
                         }`}
                       >
                         {st}
@@ -1756,39 +2159,22 @@ export function RestaurantAdmin({
                 </div>
 
                 {activeMode === 'tables_rooms' && (
-                  <div
-                    role="group"
-                    aria-label="Filter order history by channel"
-                    className="inline-flex items-center p-1 bg-slate-200/70 rounded-lg"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: 'All Channels' },
-                        { id: 'table', label: 'Dining Tables' },
-                        { id: 'room', label: 'Hotel Rooms' },
-                      ] as const
-                    ).map((ch) => (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => setOrderChannelFilter(ch.id)}
-                        className={`h-7 px-3 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                          orderChannelFilter === ch.id
-                            ? 'bg-white text-slate-950 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-950'
-                        }`}
-                      >
-                        {ch.label}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedTabs
+                    tabs={[
+                      { id: 'all', label: 'All Channels' },
+                      { id: 'table', label: 'Dining Tables' },
+                      { id: 'room', label: 'Hotel Rooms' },
+                    ]}
+                    activeTab={orderChannelFilter}
+                    onSelect={setOrderChannelFilter}
+                  />
                 )}
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="bg-white border border-black/8 rounded-2xl overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                    <thead className="bg-[#F2F2F7]/70 text-xs text-[#3C3C43]/75 border-b border-black/6">
                       <tr>
                         <th className="py-3 px-4 font-semibold">Order</th>
                         <th className="py-3 px-4 font-semibold">Location</th>
@@ -1798,59 +2184,59 @@ export function RestaurantAdmin({
                         <th className="py-3 px-4 font-semibold text-right">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-black/6">
                       {filteredOrders.map((order) => {
                         const isRoom =
                           normalizeLocationType(order.locationType, order.tableNumber) ===
                           'room';
                         return (
-                          <tr key={order.id} className="hover:bg-slate-50">
+                          <tr key={order.id} className="hover:bg-[#F2F2F7]/50 transition-colors">
                             <td className="py-3 px-4 font-mono text-xs font-bold tabular-nums">
                               {order.orderNumber}
                             </td>
                             <td className="py-3 px-4">
-                              <div className="font-semibold text-slate-950 tabular-nums">
+                              <div className="font-semibold text-black tabular-nums">
                                 {formatLocationTitle(order.locationType, order.tableNumber)}
                               </div>
                               <div
-                                className={`text-[11px] ${
-                                  isRoom ? 'text-sky-700' : 'text-slate-500'
+                                className={`text-[11px] font-medium ${
+                                  isRoom ? 'text-[#9333EA]' : 'text-[#007AFF]'
                                 }`}
                               >
                                 {isRoom ? 'Room service' : 'Dining table'}
                               </div>
                             </td>
-                            <td className="py-3 px-4 text-xs text-slate-700">
+                            <td className="py-3 px-4 text-xs text-[#3C3C43]">
                               <div>
                                 {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
                               </div>
                               {order.cancelReason && (
-                                <div className="text-red-600 mt-0.5">
+                                <div className="text-[#FF3B30] mt-0.5 font-medium">
                                   Cancelled: {order.cancelReason}
                                 </div>
                               )}
                             </td>
-                          <td className="py-3 px-4 text-xs font-semibold capitalize">
-                            {order.status}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono text-xs font-bold tabular-nums">
-                            {formatLkr(order.subtotal)}
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            {order.status !== 'served' && order.status !== 'cancelled' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCancelTarget(order);
-                                  setCancelReason('');
-                                }}
-                                className="text-xs font-semibold text-red-600 hover:underline cursor-pointer"
-                              >
-                                Cancel Order
-                              </button>
-                            )}
-                          </td>
-                        </tr>
+                            <td className="py-3 px-4 text-xs font-semibold capitalize">
+                              {order.status}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono text-xs font-bold tabular-nums">
+                              {formatLkr(order.subtotal)}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              {order.status !== 'served' && order.status !== 'cancelled' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCancelTarget(order);
+                                    setCancelReason('');
+                                  }}
+                                  className="h-7 px-3 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/18 text-xs font-semibold text-[#FF3B30] cursor-pointer ios-press"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </td>
+                          </tr>
                         );
                       })}
                     </tbody>
@@ -1864,20 +2250,20 @@ export function RestaurantAdmin({
           {section === 'settings' && (
             <div className="space-y-6">
               {/* Property Service Channels Mode Control */}
-              <div className="bg-white border border-slate-200 rounded-xl p-6">
+              <div className="bg-white border border-black/8 rounded-2xl p-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                   <div>
-                    <h2 className="text-base font-bold text-slate-950 flex items-center gap-2">
+                    <h2 className="text-base font-bold text-black flex items-center gap-2">
                       {!canSwitchMode && <Lock className="w-4 h-4 text-amber-600" />}
                       Property Service Channels (Tables vs Rooms)
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-[#3C3C43]/70 mt-0.5">
                       {canSwitchMode
                         ? 'Your property plan supports both Dining Tables and Hotel Rooms. Choose which channels are active right now.'
                         : `Locked to ${formatServiceModeLabel(provisionedMode)} by TheZeroes Super Admin. Contact platform support to change property type.`}
                     </p>
                   </div>
-                  <span className="text-xs font-semibold text-slate-700 shrink-0">
+                  <span className="px-3 py-1 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black shrink-0 self-start sm:self-auto">
                     Active: {formatServiceModeLabel(activeMode)}
                   </span>
                 </div>
@@ -1914,21 +2300,21 @@ export function RestaurantAdmin({
                         type="button"
                         disabled={disabled}
                         onClick={() => void handleUpdateServiceMode(modeOpt.id)}
-                        className={`text-left p-3.5 rounded-lg border transition-colors ${
+                        className={`text-left p-4 rounded-2xl border transition-colors ${
                           selected
-                            ? 'bg-blue-50 border-blue-600 text-slate-950'
-                            : 'bg-slate-50 border-slate-200 text-slate-700'
+                            ? 'bg-[#007AFF]/8 border-[#007AFF] text-black'
+                            : 'bg-[#F2F2F7]/70 border-black/6 text-[#3C3C43]'
                         } ${
                           disabled
                             ? 'opacity-70 cursor-not-allowed'
-                            : 'hover:bg-slate-100 cursor-pointer'
+                            : 'hover:bg-[#E5E5EA]/70 cursor-pointer ios-press'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold">{modeOpt.title}</span>
-                          {disabled && !selected && <Lock className="w-3.5 h-3.5 text-slate-400" />}
+                          <span className="text-xs font-bold text-black">{modeOpt.title}</span>
+                          {disabled && !selected && <Lock className="w-3.5 h-3.5 text-[#3C3C43]/50" />}
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-1">{modeOpt.desc}</div>
+                        <div className="text-[11px] text-[#3C3C43]/75 mt-1">{modeOpt.desc}</div>
                       </button>
                     );
                   })}
@@ -1938,110 +2324,251 @@ export function RestaurantAdmin({
               <div className="grid lg:grid-cols-12 gap-6">
                 <form
                   onSubmit={handleSaveSettings}
-                  className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+                  className="lg:col-span-6 bg-white border border-black/8 rounded-2xl p-6 space-y-4"
                 >
-                  <h2 className="text-base font-bold text-slate-950">
-                    Property Profile &amp; Hours
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-black">
+                      Property Profile &amp; Hours
+                    </h2>
+                    {!isEditingProfile && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingProfile(true)}
+                        className="h-8 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Profile Picture (PFP) with NULL initials state + YouTube Studio Editor */}
+                  <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-[#F2F2F7]/70 border border-black/6">
+                    {settingsForm.logoUrl ? (
+                      <img
+                        src={settingsForm.logoUrl}
+                        alt={settingsForm.name}
+                        className="w-16 h-16 rounded-full object-cover border border-black/10 shrink-0"
+                      />
+                    ) : (
+                      <div
+                        style={{ backgroundColor: settingsForm.logoColor || '#007AFF' }}
+                        className="w-16 h-16 rounded-full text-white text-lg font-extrabold flex items-center justify-center shrink-0"
+                      >
+                        {(settingsForm.logoInitials || data.restaurant.logoInitials || 'TZ').slice(0, 3)}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="text-xs font-bold text-black">Profile Picture</div>
+                      <div className="text-[11px] text-[#3C3C43]/65">
+                        Auto-converted to WebP (max 5 MB). Leave empty for initials.
+                      </div>
+                      {isEditingProfile && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <label className="h-8 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{settingsForm.logoUrl ? 'Change' : 'Upload PFP'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                const dataUrl = await processImageToDataUrl(file, { maxDim: 600 });
+                                setPfpOriginalSrc(dataUrl);
+                                setPfpCropRect(null);
+                                setPfpEditorSrc(dataUrl);
+                              } catch (err) {
+                                setErrorBanner(err instanceof Error ? err.message : 'Invalid image.');
+                              }
+                            }}
+                          />
+                        </label>
+                        {settingsForm.logoUrl && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPfpEditorSrc(pfpOriginalSrc || settingsForm.logoUrl);
+                              }}
+                              className="h-8 px-3 rounded-full bg-white border border-black/10 text-xs font-semibold text-black cursor-pointer ios-press"
+                            >
+                              Crop / Zoom
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSettingsForm((s) => ({ ...s, logoUrl: '' }))}
+                              className="h-8 px-3 rounded-full bg-[#FF3B30]/12 text-xs font-semibold text-[#FF3B30] cursor-pointer ios-press"
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      )}
+                    </div>
+                  </div>
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Hotel / Restaurant Name
                       </label>
                       <input
                         type="text"
                         required
+                        disabled={!isEditingProfile}
                         value={settingsForm.name}
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, name: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Sinhala Name
                       </label>
                       <input
                         type="text"
+                        disabled={!isEditingProfile}
                         value={settingsForm.nameSi}
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, nameSi: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Tagline
                       </label>
                       <input
                         type="text"
+                        disabled={!isEditingProfile}
                         value={settingsForm.tagline}
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, tagline: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Contact Phone
                       </label>
                       <input
                         type="text"
+                        disabled={!isEditingProfile}
                         value={settingsForm.contactPhone}
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, contactPhone: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Opening Hours
                       </label>
                       <input
                         type="text"
+                        disabled={!isEditingProfile}
                         value={settingsForm.openingHours}
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, openingHours: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Address
                       </label>
                       <input
                         type="text"
+                        disabled={!isEditingProfile}
                         value={settingsForm.address}
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, address: e.target.value }))
                         }
-                        className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                        Google Review Link (Optional)
+                      </label>
+                      <input
+                        type="url"
+                        disabled={!isEditingProfile}
+                        value={settingsForm.googleReviewUrl}
+                        onChange={(e) =>
+                          setSettingsForm((s) => ({ ...s, googleReviewUrl: e.target.value }))
+                        }
+                        placeholder="https://g.page/r/.../review"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
                   </div>
-                  <button
-                    type="submit"
-                    className="h-10 px-5 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Save Settings
-                  </button>
+                  {isEditingProfile && (() => {
+                    const isDirty =
+                      settingsForm.name !== data.restaurant.name ||
+                      settingsForm.nameSi !== data.restaurant.nameSi ||
+                      settingsForm.tagline !== data.restaurant.tagline ||
+                      settingsForm.address !== data.restaurant.address ||
+                      settingsForm.contactPhone !== data.restaurant.contactPhone ||
+                      settingsForm.openingHours !== data.restaurant.openingHours ||
+                      settingsForm.googleReviewUrl !== (data.restaurant.googleReviewUrl ?? '') ||
+                      settingsForm.logoUrl !== (data.restaurant.logoUrl ?? '');
+                    return (
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSettingsForm({
+                              name: data.restaurant.name,
+                              nameSi: data.restaurant.nameSi,
+                              tagline: data.restaurant.tagline,
+                              address: data.restaurant.address,
+                              contactPhone: data.restaurant.contactPhone,
+                              contactEmail: data.restaurant.contactEmail,
+                              openingHours: data.restaurant.openingHours,
+                              googleReviewUrl: data.restaurant.googleReviewUrl ?? '',
+                              logoColor: data.restaurant.logoColor,
+                              logoInitials: data.restaurant.logoInitials,
+                              logoUrl: data.restaurant.logoUrl ?? '',
+                            });
+                            setIsEditingProfile(false);
+                          }}
+                          className="h-10 px-5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer ios-press"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={!isDirty}
+                          className="h-10 px-5 rounded-full bg-black hover:bg-black/85 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer ios-press"
+                        >
+                          Save Settings
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </form>
 
-                <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                <div className="lg:col-span-6 bg-white border border-black/8 rounded-2xl p-6 space-y-4">
                   <div>
-                    <h2 className="text-base font-bold text-slate-950">
+                    <h2 className="text-base font-bold text-black">
                       Staff Accounts &amp; Channel Assignment ({data.staff.length})
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
+                    <p className="text-xs text-[#3C3C43]/70 mt-0.5">
                       Assign chefs and waiters exclusively to Dining Tables, Hotel Rooms, or Both so staff queues never mix.
                     </p>
                   </div>
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-black/6">
                     {data.staff.map((member) => {
                       const memberScope = normalizeStaffServiceScope(member.serviceScope);
                       return (
@@ -2050,19 +2577,19 @@ export function RestaurantAdmin({
                           className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-950 truncate">
+                            <div className="font-semibold text-black truncate">
                               {member.name}
                             </div>
-                            <div className="font-mono text-slate-500 truncate">
+                            <div className="font-mono text-[#3C3C43]/70 truncate">
                               {member.email} ·{' '}
-                              <span className="capitalize text-blue-700 font-sans font-semibold">
+                              <span className="capitalize text-[#007AFF] font-sans font-semibold">
                                 {member.role.replace('_', ' ')}
                               </span>
                             </div>
                           </div>
 
                           {member.role === 'restaurant_owner' ? (
-                            <span className="text-[11px] font-semibold text-slate-600 shrink-0">
+                            <span className="px-2.5 py-1 rounded-full bg-[#F2F2F7] text-[11px] font-semibold text-[#3C3C43] shrink-0 self-start sm:self-auto">
                               All Active Channels
                             </span>
                           ) : (
@@ -2082,7 +2609,7 @@ export function RestaurantAdmin({
                                   e.target.value as StaffServiceScope,
                                 )
                               }
-                              className="h-8 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 shrink-0"
+                              className="h-8 px-3 rounded-full border border-black/8 bg-[#F2F2F7] text-xs font-semibold text-black disabled:opacity-60 shrink-0"
                             >
                               <option value="tables">Dining Tables Only</option>
                               <option value="rooms">Hotel Rooms Only</option>
@@ -2094,15 +2621,15 @@ export function RestaurantAdmin({
                     })}
                   </div>
 
-                  <form onSubmit={handleAddStaff} className="pt-4 border-t border-slate-200 space-y-3">
-                    <h3 className="text-xs font-bold text-slate-800">Add Kitchen / Waiter User</h3>
+                  <form onSubmit={handleAddStaff} className="pt-4 border-t border-black/6 space-y-3">
+                    <h3 className="text-xs font-bold text-black">Add Kitchen / Waiter User</h3>
                     <input
                       type="text"
                       required
                       value={staffName}
                       onChange={(e) => setStaffName(e.target.value)}
                       placeholder="Staff full name"
-                      className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                      className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                     />
                     <input
                       type="email"
@@ -2110,7 +2637,7 @@ export function RestaurantAdmin({
                       value={staffEmail}
                       onChange={(e) => setStaffEmail(e.target.value)}
                       placeholder="staff@hotel.lk"
-                      className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                      className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                     />
                     <div className="grid sm:grid-cols-2 gap-2">
                       <input
@@ -2120,13 +2647,13 @@ export function RestaurantAdmin({
                         value={staffPassword}
                         onChange={(e) => setStaffPassword(e.target.value)}
                         placeholder="Password (6+)"
-                        className="h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                       <select
                         aria-label="New staff role"
                         value={staffRole}
                         onChange={(e) => setStaffRole(e.target.value as UserRole)}
-                        className="h-10 px-3 rounded-lg border border-slate-300 text-sm"
+                        className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       >
                         <option value="kitchen">Kitchen Staff</option>
                         <option value="waiter">Waiter / Runner</option>
@@ -2145,7 +2672,7 @@ export function RestaurantAdmin({
                                 : staffScope
                         }
                         onChange={(e) => setStaffScope(e.target.value as StaffServiceScope)}
-                        className="sm:col-span-2 h-10 px-3 rounded-lg border border-slate-300 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+                        className="sm:col-span-2 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       >
                         <option value="both">Both Channels (Tables &amp; Rooms)</option>
                         <option value="tables">Dining Tables Only</option>
@@ -2154,11 +2681,102 @@ export function RestaurantAdmin({
                     </div>
                     <button
                       type="submit"
-                      className="w-full h-10 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                      className="w-full h-10 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold cursor-pointer ios-press"
                     >
                       Create Staff Login
                     </button>
                   </form>
+                </div>
+              </div>
+
+              {/* Table Games & Live Scoreboard Controls */}
+              <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="w-10 h-10 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+                      <Gamepad2 className="w-5 h-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-bold text-black">
+                        Table Games &amp; Scoreboard
+                      </h2>
+                      <p className="text-xs text-[#3C3C43]/70">
+                        Let guests play Tic-Tac-Toe, Memory Match &amp; Quick Reflex in Table Hub while waiting.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 self-start sm:self-auto">
+                    <span className="text-xs font-semibold text-[#3C3C43]">
+                      {data.restaurant.gamesEnabled !== false ? 'Enabled' : 'Disabled'}
+                    </span>
+                    <IosSwitch
+                      checked={data.restaurant.gamesEnabled !== false}
+                      disabled={gamesBusy}
+                      ariaLabel="Toggle Table Games in Guest Menu"
+                      onToggle={() => void handleToggleGames(data.restaurant.gamesEnabled === false)}
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-black/6 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-black inline-flex items-center gap-1.5">
+                      <Trophy className="w-4 h-4 text-[#FF9500]" />
+                      Current Leaderboard ({gameStandings.length})
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={gamesBusy}
+                        onClick={() => void loadGameLeaderboard(data.restaurant.slug)}
+                        className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1 cursor-pointer ios-press"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Refresh
+                      </button>
+                      <button
+                        type="button"
+                        disabled={gamesBusy || (gameStandings.length === 0 && gameRecent.length === 0)}
+                        onClick={() => void handleResetGameLeaderboard()}
+                        className="h-8 px-3 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-[#FF3B30] inline-flex items-center gap-1 cursor-pointer ios-press"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Reset Scoreboard
+                      </button>
+                    </div>
+                  </div>
+
+                  {gameStandings.length === 0 ? (
+                    <p className="text-xs text-[#3C3C43]/65 py-2">
+                      No game scores recorded yet. Guests can open Table Hub &rarr; Table Games &amp; Scoreboard to play.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-black/6">
+                      {gameStandings.slice(0, 8).map((row, idx) => (
+                        <div
+                          key={`${row.locationType}:${row.tableNumber}`}
+                          className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-full bg-[#F2F2F7] text-[11px] font-bold text-black flex items-center justify-center shrink-0 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-black truncate">
+                                {formatLocationTitle(row.locationType, row.tableNumber)}
+                              </div>
+                              <div className="text-[11px] text-[#3C3C43]/65 truncate">
+                                {row.wins} {row.wins === 1 ? 'win' : 'wins'} &middot; Last player: {row.lastPlayer}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-extrabold text-black tabular-nums shrink-0">
+                            {row.totalPoints} pts
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2166,23 +2784,90 @@ export function RestaurantAdmin({
         </main>
       </div>
 
-      {/* QR Code Preview & Printable Card Modal */}
-      {qrPreview && (() => {
-        const qrTitle = formatLocationTitle(
-          qrPreview.table.locationType,
-          qrPreview.table.number,
-        );
-        const isRoomQr =
-          normalizeLocationType(qrPreview.table.locationType, qrPreview.table.number) ===
-          'room';
-        return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`QR Code for ${qrTitle}`}
-            className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+      {/* Mobile Floating Bottom Bar (Notion Hub + Search & Quick Action) */}
+      <MobileBottomBar
+        visibilityClass="lg:hidden"
+        layoutId="admin-mobile-nav-pill"
+        items={mobileBottomItems}
+        activeId={section}
+        onSelect={navigateSection}
+        trailingActions={
+          <button
+            type="button"
+            aria-label="Search admin"
+            onClick={() => setSearchOpen(true)}
+            className="w-12 h-12 rounded-full ios-glass-pill flex items-center justify-center text-black cursor-pointer pointer-events-auto ios-press"
           >
-            <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-6 text-center">
+            <Search className="w-4 h-4" />
+          </button>
+        }
+      />
+
+      {/* Global Search Sheet */}
+      <AdminGlobalSearch
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        menuItems={data.menuItems}
+        tables={data.tables}
+        orders={data.orders}
+        feedbacks={feedbacks}
+        onJump={navigateSection}
+      />
+
+      {/* Store Close Confirmation Sheet (prevents accidental tap during active service) */}
+      <IosSheet
+        open={storeCloseConfirmOpen}
+        onClose={() => setStoreCloseConfirmOpen(false)}
+        ariaLabel="Close Store Confirmation"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="p-5 safe-bottom space-y-4">
+          <h2 className="text-lg font-bold text-black">Close Store Now?</h2>
+          <p className="text-sm text-[#3C3C43]">
+            There {activeOrders.length === 1 ? 'is' : 'are'}{' '}
+            <strong className="text-black">{activeOrders.length} active</strong>{' '}
+            {activeOrders.length === 1 ? 'order' : 'orders'} still in the kitchen. Guests won&apos;t be
+            able to place new orders while the store is closed.
+          </p>
+          <div className="flex items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setStoreCloseConfirmOpen(false)}
+              className="flex-1 h-11 rounded-full bg-[#F2F2F7] text-sm font-semibold text-black cursor-pointer ios-press"
+            >
+              Keep Open
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStoreCloseConfirmOpen(false);
+                void toggleOpenSwitch(true);
+              }}
+              className="flex-1 h-11 rounded-full bg-[#FF3B30] text-sm font-semibold text-white cursor-pointer ios-press"
+            >
+              Close Store
+            </button>
+          </div>
+        </div>
+      </IosSheet>
+
+      {/* QR Code Preview & Printable Card Sheet */}
+      <IosSheet
+        open={Boolean(qrPreview)}
+        onClose={() => setQrPreview(null)}
+        ariaLabel="QR Code Preview"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {qrPreview && (() => {
+          const qrTitle = formatLocationTitle(
+            qrPreview.table.locationType,
+            qrPreview.table.number,
+          );
+          const isRoomQr =
+            normalizeLocationType(qrPreview.table.locationType, qrPreview.table.number) ===
+            'room';
+          return (
+            <div className="p-6 safe-bottom text-center">
               <div className="flex items-center justify-between mb-3 no-print">
                 <span className="text-xs font-semibold text-slate-500">
                   {isRoomQr ? 'In-Room QR Card' : 'Table QR Tent'}
@@ -2191,7 +2876,7 @@ export function RestaurantAdmin({
                   type="button"
                   aria-label="Close QR modal"
                   onClick={() => setQrPreview(null)}
-                  className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2227,7 +2912,7 @@ export function RestaurantAdmin({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="w-full h-10 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="w-full h-11 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ios-press"
                 >
                   <Printer className="w-4 h-4 shrink-0" />
                   Print QR Card
@@ -2236,7 +2921,7 @@ export function RestaurantAdmin({
                   <button
                     type="button"
                     onClick={() => void handleRegenerateQr(qrPreview.table.id)}
-                    className="h-10 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="h-10 px-3 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black hover:bg-[#E5E5EA] inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ios-press"
                   >
                     <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                     Regenerate UID
@@ -2249,45 +2934,47 @@ export function RestaurantAdmin({
                         `/menu/${data.restaurant.slug}/${qrPreview.table.qrCodeToken}`,
                       );
                     }}
-                    className="h-10 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                    className="h-10 px-3 rounded-full bg-[#007AFF]/12 text-xs font-semibold text-[#007AFF] hover:bg-[#007AFF]/20 whitespace-nowrap cursor-pointer ios-press"
                   >
                     Test Scan
                   </button>
                 </div>
               </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
+      </IosSheet>
 
-      {/* Cancel Order Reason Modal */}
-      {cancelTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Cancel order"
-          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6">
-            <h2 className="text-base font-bold text-slate-950 mb-2">
+      {/* Cancel Order Reason Sheet */}
+      <IosSheet
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        ariaLabel="Cancel order"
+        maxWidthClass="sm:max-w-md"
+      >
+        {cancelTarget && (
+          <div className="p-5 sm:p-6 safe-bottom space-y-4">
+            <h2 className="text-base font-bold text-black">
               Cancel Order {cancelTarget.orderNumber} (
               {formatLocationTitle(cancelTarget.locationType, cancelTarget.tableNumber)})
             </h2>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Cancellation Reason
-            </label>
-            <input
-              type="text"
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="e.g. Guest changed table or kitchen out of stock"
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm mb-4"
-            />
-            <div className="flex justify-end gap-2">
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1.5">
+                Cancellation Reason
+              </label>
+              <input
+                type="text"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g. Guest changed table or kitchen out of stock"
+                className="w-full h-11 px-3.5 rounded-xl bg-[#F2F2F7] text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div className="flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setCancelTarget(null)}
-                className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-600 cursor-pointer"
+                className="flex-1 h-11 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer ios-press"
               >
                 Keep Order
               </button>
@@ -2295,14 +2982,554 @@ export function RestaurantAdmin({
                 type="button"
                 disabled={cancelReason.trim().length < 3}
                 onClick={handleCancelOrder}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                className="flex-1 h-11 rounded-full bg-[#FF3B30] hover:bg-[#E0352B] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer ios-press"
               >
                 Confirm Cancel
               </button>
             </div>
           </div>
+        )}
+      </IosSheet>
+
+      {/* Edit Category Sheet */}
+      <IosSheet
+        open={Boolean(editingCategory)}
+        onClose={() => setEditingCategory(null)}
+        ariaLabel="Edit Category"
+        maxWidthClass="sm:max-w-md"
+      >
+        {editingCategory && (
+          <form onSubmit={handleSaveEditCategory} className="p-5 sm:p-6 safe-bottom space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-black">Edit Category</h2>
+              <button
+                type="button"
+                onClick={() => setEditingCategory(null)}
+                aria-label="Close edit category"
+                className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Category Name (English)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editCatName}
+                  onChange={(e) => setEditCatName(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Sinhala Name (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={editCatSi}
+                  onChange={(e) => setEditCatSi(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleDeleteCategory(editingCategory)}
+                className="h-11 px-4 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] text-xs font-semibold cursor-pointer ios-press"
+              >
+                Delete
+              </button>
+              <button
+                type="submit"
+                className="flex-1 h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
+              >
+                Save Category
+              </button>
+            </div>
+          </form>
+        )}
+      </IosSheet>
+
+      {/* Edit Menu Item Sheet */}
+      <IosSheet
+        open={Boolean(editingItem)}
+        onClose={() => setEditingItem(null)}
+        ariaLabel="Edit Menu Item"
+        maxWidthClass="sm:max-w-lg"
+      >
+        {editingItem && (
+          <form onSubmit={handleSaveEditItem} className="p-5 sm:p-6 safe-bottom space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-black">Edit Menu Item</h2>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                aria-label="Close edit item"
+                className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3 max-h-[62vh] overflow-y-auto pr-0.5">
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Item Name (English)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editItemForm.name}
+                  onChange={(e) => setEditItemForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Sinhala Name
+                </label>
+                <input
+                  type="text"
+                  value={editItemForm.nameSi}
+                  onChange={(e) => setEditItemForm((f) => ({ ...f, nameSi: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Category
+                </label>
+                <select
+                  value={editItemForm.categoryId}
+                  onChange={(e) =>
+                    setEditItemForm((f) => ({ ...f, categoryId: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                >
+                  {data.categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Price (LKR)
+                </label>
+                <input
+                  type="number"
+                  min={50}
+                  required
+                  value={editItemForm.price}
+                  onChange={(e) => setEditItemForm((f) => ({ ...f, price: e.target.value }))}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Prep Minutes
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={editItemForm.prepMinutes}
+                  onChange={(e) =>
+                    setEditItemForm((f) => ({ ...f, prepMinutes: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Dish Photo (Demo or Upload WebP/AVIF)
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={PHOTO_CHOICES.some((p) => p.value === editItemForm.imageUrl) ? editItemForm.imageUrl : ''}
+                    onChange={(e) =>
+                      setEditItemForm((f) => ({ ...f, imageUrl: e.target.value }))
+                    }
+                    className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  >
+                    {PHOTO_CHOICES.map((p) => (
+                      <option key={p.label} value={p.value}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="h-10 px-3 rounded-xl bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ios-press">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const dataUrl = await processImageToDataUrl(file, { maxDim: 900 });
+                          setEditItemForm((f) => ({ ...f, imageUrl: dataUrl }));
+                        } catch (err) {
+                          setErrorBanner(err instanceof Error ? err.message : 'Upload failed.');
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {editItemForm.imageUrl && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <img
+                      src={editItemForm.imageUrl}
+                      alt="Preview"
+                      className="w-10 h-10 rounded-lg object-cover border border-black/10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditItemForm((f) => ({ ...f, imageUrl: '' }))}
+                      className="text-[11px] font-semibold text-[#FF3B30] cursor-pointer"
+                    >
+                      Clear photo
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Description
+                </label>
+                <input
+                  type="text"
+                  value={editItemForm.description}
+                  onChange={(e) =>
+                    setEditItemForm((f) => ({ ...f, description: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Key Ingredients (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={editItemForm.ingredients}
+                  onChange={(e) =>
+                    setEditItemForm((f) => ({ ...f, ingredients: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Tags (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={editItemForm.dietaryTags}
+                  onChange={(e) =>
+                    setEditItemForm((f) => ({ ...f, dietaryTags: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+            </div>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="flex-1 h-11 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer ios-press"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        )}
+      </IosSheet>
+
+      {/* Add Menu Item Sheet (matches Edit Menu Item UI) */}
+      <IosSheet
+        open={itemFormOpen}
+        onClose={() => setItemFormOpen(false)}
+        ariaLabel="Add Menu Item"
+        maxWidthClass="sm:max-w-lg"
+      >
+        <form onSubmit={handleAddItem} className="p-5 sm:p-6 safe-bottom space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-black">Add Menu Item</h2>
+            <button
+              type="button"
+              onClick={() => setItemFormOpen(false)}
+              aria-label="Close add item"
+              className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3 max-h-[62vh] overflow-y-auto pr-0.5">
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Item Name (English)
+              </label>
+              <input
+                type="text"
+                required
+                value={newItemName}
+                onChange={(e) => setNewItemName(e.target.value)}
+                placeholder="e.g. Iced King Coconut Espresso"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Sinhala Name (සිංහල)
+              </label>
+              <input
+                type="text"
+                value={newItemSi}
+                onChange={(e) => setNewItemSi(e.target.value)}
+                placeholder="තැඹිලි එස්ප්‍රෙසෝ"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Category
+              </label>
+              <select
+                value={newItemCatId}
+                onChange={(e) => setNewItemCatId(e.target.value)}
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              >
+                {data.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Price (LKR)
+              </label>
+              <input
+                type="number"
+                min={50}
+                required
+                value={newItemPrice}
+                onChange={(e) => setNewItemPrice(e.target.value)}
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Prep Minutes
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={60}
+                value={newItemPrep}
+                onChange={(e) => setNewItemPrep(e.target.value)}
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Dish Photo (Demo or Upload)
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={PHOTO_CHOICES.some((p) => p.value === newItemImage) ? newItemImage : ''}
+                  onChange={(e) => setNewItemImage(e.target.value)}
+                  className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                >
+                  {PHOTO_CHOICES.map((p) => (
+                    <option key={p.label} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <label className="h-10 px-3 rounded-xl bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ios-press">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Upload</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      try {
+                        const dataUrl = await processImageToDataUrl(file, { maxDim: 900 });
+                        setNewItemImage(dataUrl);
+                      } catch (err) {
+                        setErrorBanner(err instanceof Error ? err.message : 'Upload failed.');
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              {newItemImage && (
+                <div className="mt-2 flex items-center gap-2">
+                  <img
+                    src={newItemImage}
+                    alt="Preview"
+                    className="w-10 h-10 rounded-lg object-cover border border-black/10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setNewItemImage('')}
+                    className="text-[11px] font-semibold text-[#FF3B30] cursor-pointer"
+                  >
+                    Clear photo
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Description
+              </label>
+              <input
+                type="text"
+                value={newItemDesc}
+                onChange={(e) => setNewItemDesc(e.target.value)}
+                placeholder="Short description shown on Guest menu"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Key Ingredients (Optional — comma-separated)
+              </label>
+              <input
+                type="text"
+                value={newItemIngredients}
+                onChange={(e) => setNewItemIngredients(e.target.value)}
+                placeholder="e.g. Alba Cinnamon, Double Espresso, Oat Milk"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Tags (Optional — comma-separated)
+              </label>
+              <input
+                type="text"
+                value={newItemTags}
+                onChange={(e) => setNewItemTags(e.target.value)}
+                placeholder="e.g. Vegetarian, Spicy, Chef Pick"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setItemFormOpen(false)}
+              className="flex-1 h-11 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer ios-press"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="flex-1 h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
+            >
+              Save Menu Item
+            </button>
+          </div>
+        </form>
+      </IosSheet>
+
+      {/* YouTube Studio-Style Profile Picture Cropper */}
+      <YoutubeStudioCropModal
+        src={pfpEditorSrc}
+        initialCrop={pfpCropRect}
+        onClose={() => setPfpEditorSrc(null)}
+        onDone={(cropped, cropRect) => {
+          setPfpCropRect(cropRect);
+          setSettingsForm((s) => ({ ...s, logoUrl: cropped }));
+          setPfpEditorSrc(null);
+        }}
+      />
+
+      {/* Unsaved Profile Changes Prompt */}
+      <IosSheet
+        open={Boolean(pendingNavSection)}
+        onClose={() => setPendingNavSection(null)}
+        ariaLabel="Unsaved Changes"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="p-5 sm:p-6 safe-bottom space-y-4">
+          <h2 className="text-base font-bold text-black">Unsaved Profile Changes</h2>
+          <p className="text-xs text-[#3C3C43] leading-relaxed">
+            You have unsaved edits in <strong>Property Profile &amp; Hours</strong>. Would you like
+            to save them before leaving?
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setPendingNavSection(null)}
+              className="h-10 px-4 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer ios-press"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = pendingNavSection;
+                setSettingsForm({
+                  name: data.restaurant.name,
+                  nameSi: data.restaurant.nameSi,
+                  tagline: data.restaurant.tagline,
+                  address: data.restaurant.address,
+                  contactPhone: data.restaurant.contactPhone,
+                  contactEmail: data.restaurant.contactEmail,
+                  openingHours: data.restaurant.openingHours,
+                  googleReviewUrl: data.restaurant.googleReviewUrl ?? '',
+                  logoColor: data.restaurant.logoColor,
+                  logoInitials: data.restaurant.logoInitials,
+                  logoUrl: data.restaurant.logoUrl ?? '',
+                });
+                setIsEditingProfile(false);
+                setPendingNavSection(null);
+                if (next) performNavigateSection(next);
+              }}
+              className="h-10 px-4 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] text-xs font-semibold cursor-pointer ios-press"
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const next = pendingNavSection;
+                setIsEditingProfile(false);
+                setPendingNavSection(null);
+                await handleSaveSettings({ preventDefault: () => {} } as FormEvent);
+                if (next) performNavigateSection(next);
+              }}
+              className="flex-1 h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
+            >
+              Save &amp; Leave
+            </button>
+          </div>
         </div>
-      )}
+      </IosSheet>
 
       <InPlaceAuthModal
         open={authModalOpen}
