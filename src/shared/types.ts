@@ -127,6 +127,7 @@ export interface Order {
   customerNotes: string;
   subtotal: number;
   cancelReason?: string;
+  cancelledByRole?: 'guest' | 'kitchen' | 'restaurant_owner' | 'waiter';
   idempotencyKey: string;
   isSandbox?: boolean;
   createdAt: string;

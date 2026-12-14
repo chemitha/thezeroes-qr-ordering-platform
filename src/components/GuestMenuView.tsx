@@ -370,10 +370,13 @@ export function GuestMenuView({
               : [updated, ...prev.orders],
           };
         });
-        if (
+        const isKitchenRejected =
           updated.status === 'cancelled' &&
-          updated.cancelReason !== 'Cancelled by guest before preparation'
-        ) {
+          (updated.cancelledByRole
+            ? updated.cancelledByRole === 'kitchen'
+            : updated.cancelReason !== 'Cancelled by guest before preparation' &&
+              !/^guest request$/i.test(updated.cancelReason ?? ''));
+        if (isKitchenRejected) {
           setRejectedOrderAlert(updated);
           setToastChip(`Order ${updated.orderNumber} rejected — waiter notified`);
           window.setTimeout(() => setToastChip(null), 4000);
@@ -1941,12 +1944,20 @@ export function GuestMenuView({
                   {data.orders.map((order) => {
                   if (order.status === 'cancelled') {
                     const isGuestCancelled =
+                      order.cancelledByRole === 'guest' ||
                       order.cancelReason === 'Cancelled by guest before preparation';
+                    const isAdminCancelled =
+                      !isGuestCancelled &&
+                      (order.cancelledByRole === 'restaurant_owner' ||
+                        order.cancelledByRole === 'waiter' ||
+                        /^guest request$/i.test(order.cancelReason ?? ''));
                     return (
                       <div
                         key={order.id}
                         className={`bg-white border-2 ${
-                          isGuestCancelled ? 'border-slate-200' : 'border-[#FF3B30]/40'
+                          isGuestCancelled || isAdminCancelled
+                            ? 'border-slate-200'
+                            : 'border-[#FF3B30]/40'
                         } rounded-xl p-5 space-y-3`}
                       >
                         <div className="flex items-center justify-between gap-3">
@@ -1963,16 +1974,20 @@ export function GuestMenuView({
                           </div>
                           <span
                             className={`text-xs font-bold px-2.5 py-1 rounded-md ${
-                              isGuestCancelled
+                              isGuestCancelled || isAdminCancelled
                                 ? 'bg-slate-100 text-slate-700'
                                 : 'bg-[#FF3B30]/12 text-[#FF3B30]'
                             }`}
                           >
-                            {isGuestCancelled ? 'Cancelled by You' : 'Rejected by Kitchen'}
+                            {isGuestCancelled
+                              ? 'Cancelled by You'
+                              : isAdminCancelled
+                                ? 'Order Cancelled'
+                                : 'Rejected by Kitchen'}
                           </span>
                         </div>
 
-                        {!isGuestCancelled ? (
+                        {!isGuestCancelled && !isAdminCancelled ? (
                           <>
                             <div className="p-3 rounded-xl bg-[#FF3B30]/8 border border-[#FF3B30]/20 text-[13px] text-[#B42318] font-medium">
                               {order.cancelReason
@@ -1989,7 +2004,11 @@ export function GuestMenuView({
                           </>
                         ) : (
                           <div className="p-3 rounded-xl bg-[#F2F2F7] text-[12px] text-slate-600 font-medium">
-                            Cancelled before kitchen preparation. No charges applied.
+                            {isGuestCancelled
+                              ? 'Cancelled before kitchen preparation. No charges applied.'
+                              : order.cancelReason
+                                ? `Cancelled (${order.cancelReason}). No charges applied.`
+                                : 'Order cancelled by the restaurant. No charges applied.'}
                           </div>
                         )}
 

@@ -1027,18 +1027,35 @@ export function KitchenDashboard({
 
                         {col.key === 'preparing' &&
                           (canControlKitchen ? (
-                            <button
-                              type="button"
-                              disabled={busyOrderId === order.id}
-                              onClick={() => updateOrderStatus(order.id, 'ready')}
-                              className={`w-full h-12 px-4 rounded-full text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press ${
-                                isLight
-                                  ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
-                                  : 'bg-[#30D158] hover:bg-[#4CD964] text-black'
-                              }`}
-                            >
-                              Mark Ready · Alert Waiter
-                            </button>
+                            <div className="flex items-center gap-2.5">
+                              <button
+                                type="button"
+                                disabled={busyOrderId === order.id}
+                                onClick={() => updateOrderStatus(order.id, 'ready')}
+                                className={`flex-1 h-12 px-4 rounded-full text-[14px] font-extrabold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press ${
+                                  isLight
+                                    ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
+                                    : 'bg-[#30D158] hover:bg-[#4CD964] text-black'
+                                }`}
+                              >
+                                Mark Ready · Alert Waiter
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyOrderId === order.id}
+                                onClick={() => {
+                                  setRejectTarget(order);
+                                  setRejectReason('');
+                                }}
+                                className={`h-12 px-5 rounded-full border text-[14px] font-bold inline-flex items-center justify-center cursor-pointer disabled:opacity-60 ios-press ${
+                                  isLight
+                                    ? 'bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 border-[#FF3B30]/35 text-[#C81E1E]'
+                                    : 'bg-[#FF453A]/20 hover:bg-[#FF453A]/30 border-[#FF453A]/50 text-[#FF6961]'
+                                }`}
+                              >
+                                Reject
+                              </button>
+                            </div>
                           ) : (
                             <div
                               className={`w-full h-12 px-4 rounded-full border text-[13px] font-semibold inline-flex items-center justify-center ${

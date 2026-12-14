@@ -1704,6 +1704,7 @@ ${compactItems}`;
 
     order.status = 'cancelled';
     order.cancelReason = 'Cancelled by guest before preparation';
+    order.cancelledByRole = 'guest';
     order.updatedAt = new Date().toISOString();
     saveDb(db);
 
@@ -3493,6 +3494,17 @@ ${compactItems}`;
         return;
       }
 
+      if (
+        status === 'cancelled' &&
+        req.authUser?.role === 'kitchen' &&
+        (order.status === 'ready' || order.status === 'served')
+      ) {
+        res.status(403).json({
+          error: 'Ready or served orders can only be cancelled by Admin.',
+        });
+        return;
+      }
+
       let dispatchedWaiterCall: TableRequest | null = null;
       if (status === 'cancelled') {
         const reasonCheck = validateCancelReason(cancelReason);
@@ -3501,23 +3513,31 @@ ${compactItems}`;
           return;
         }
         order.cancelReason = reasonCheck.cleaned;
+        order.cancelledByRole =
+          req.authUser?.role === 'kitchen'
+            ? 'kitchen'
+            : req.authUser?.role === 'waiter'
+              ? 'waiter'
+              : 'restaurant_owner';
 
-        const locationType = normalizeLocationType(order.locationType, order.tableNumber);
-        const callNote = `Order ${order.orderNumber} rejected (${reasonCheck.cleaned}) — assist guest & suggest another dish`;
-        dispatchedWaiterCall = {
-          id: `req-${crypto.randomBytes(5).toString('hex')}`,
-          restaurantId: restaurant.id,
-          restaurantSlug: restaurant.slug,
-          tableId: order.tableId,
-          tableNumber: order.tableNumber,
-          locationType,
-          type: 'call_waiter',
-          status: 'open',
-          note: callNote,
-          ...(order.isSandbox ? { isSandbox: true } : {}),
-          createdAt: new Date().toISOString(),
-        };
-        db.tableRequests.unshift(dispatchedWaiterCall);
+        if (order.cancelledByRole === 'kitchen') {
+          const locationType = normalizeLocationType(order.locationType, order.tableNumber);
+          const callNote = `Order ${order.orderNumber} rejected (${reasonCheck.cleaned}) — assist guest & suggest another dish`;
+          dispatchedWaiterCall = {
+            id: `req-${crypto.randomBytes(5).toString('hex')}`,
+            restaurantId: restaurant.id,
+            restaurantSlug: restaurant.slug,
+            tableId: order.tableId,
+            tableNumber: order.tableNumber,
+            locationType,
+            type: 'call_waiter',
+            status: 'open',
+            note: callNote,
+            ...(order.isSandbox ? { isSandbox: true } : {}),
+            createdAt: new Date().toISOString(),
+          };
+          db.tableRequests.unshift(dispatchedWaiterCall);
+        }
       }
 
       order.status = status;
