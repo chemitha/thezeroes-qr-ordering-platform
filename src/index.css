@@ -282,6 +282,24 @@ html.dark .dark-banner-error {
   color: #FECACA !important;
 }
 
+.password-eye-btn {
+  color: #64748B;
+}
+
+.password-eye-btn:hover {
+  color: #0F172A;
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+html.dark .password-eye-btn {
+  color: #A1A1AA;
+}
+
+html.dark .password-eye-btn:hover {
+  color: #FFFFFF;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--sb-thumb) transparent;

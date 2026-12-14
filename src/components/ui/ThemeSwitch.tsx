@@ -31,7 +31,7 @@ export function ThemeSwitch({
       {isDark ? (
         <Sun className="w-4 h-4 text-[#FF9500]" />
       ) : (
-        <Moon className="w-4 h-4 text-[#3C3C43]" />
+        <Moon className="w-4 h-4 text-current opacity-85" />
       )}
       {!compact && <span>{isDark ? 'Light' : 'Dark'}</span>}
     </button>
