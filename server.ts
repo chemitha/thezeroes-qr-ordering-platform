@@ -1781,7 +1781,7 @@ ${compactItems}`;
   const issueEmailToken = (
     db: ReturnType<typeof loadDb>,
     userId: string,
-    kind: 'verify_email' | 'reset_password',
+    kind: 'verify_email' | 'reset_password' | 'unlock_property',
     ttlMs: number,
   ): string => {
     const token = crypto.randomBytes(24).toString('hex');
@@ -1914,9 +1914,24 @@ ${compactItems}`;
       return;
     }
 
-    const restaurant = user.restaurantId
+    const managedIds = Array.from(
+      new Set([
+        ...(user.restaurantId ? [user.restaurantId] : []),
+        ...(user.managedRestaurantIds ?? []),
+      ]),
+    );
+    const preferredLocked = db.restaurants.find(
+      (r) => managedIds.includes(r.id) && isRestaurantAccessible(r) && r.onboardingCompleted === false,
+    );
+    const primaryRest = user.restaurantId
       ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
       : null;
+    const fallbackActive = db.restaurants.find(
+      (r) => managedIds.includes(r.id) && isRestaurantAccessible(r),
+    ) ?? null;
+    const restaurant =
+      preferredLocked ??
+      (primaryRest && isRestaurantAccessible(primaryRest) ? primaryRest : fallbackActive ?? primaryRest);
 
     if (restaurant && !isRestaurantAccessible(restaurant)) {
       res.status(403).json({
@@ -1925,17 +1940,40 @@ ${compactItems}`;
       return;
     }
 
+    const activeRestaurantId = restaurant?.id ?? user.restaurantId;
     const token = signToken({
       userId: user.id,
-      restaurantId: user.restaurantId,
+      restaurantId: activeRestaurantId,
       role: user.role,
     });
 
     res.json({
       token,
-      user: toPublicUser(user),
+      user: { ...toPublicUser(user), restaurantId: activeRestaurantId },
       restaurant,
     });
+  });
+
+  app.get('/api/auth/unlock-info', (req, res) => {
+    const cleanToken = String(req.query.token ?? '').trim();
+    if (!cleanToken) {
+      res.status(404).json({ error: 'Invalid or expired unlock link.' });
+      return;
+    }
+    const db = loadDb();
+    const record = (db.authTokens ?? []).find(
+      (t) => t.token === cleanToken && t.kind === 'unlock_property',
+    );
+    if (!record || Date.parse(record.expiresAt) < Date.now()) {
+      res.status(404).json({ error: 'Invalid or expired unlock link.' });
+      return;
+    }
+    const user = db.users.find((u) => u.id === record.userId && u.active);
+    if (!user) {
+      res.status(404).json({ error: 'Unlock account not found.' });
+      return;
+    }
+    res.json({ ok: true, email: user.email, name: user.name });
   });
 
   app.post('/api/auth/verify-email', async (req, res) => {
@@ -2122,21 +2160,32 @@ ${compactItems}`;
           });
         }
       }
-      const restaurant = user.restaurantId
+      const managedIds = Array.from(
+        new Set([
+          ...(user.restaurantId ? [user.restaurantId] : []),
+          ...(user.managedRestaurantIds ?? []),
+        ]),
+      );
+      const primaryRest = user.restaurantId
         ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
         : null;
+      const fallbackActive =
+        db.restaurants.find((r) => managedIds.includes(r.id) && isRestaurantAccessible(r)) ?? null;
+      const restaurant =
+        primaryRest && isRestaurantAccessible(primaryRest) ? primaryRest : fallbackActive ?? primaryRest;
       if (restaurant && !isRestaurantAccessible(restaurant)) {
         res.status(403).json({
           error: 'This restaurant subscription is paused or expired. Contact TheZeroes support.',
         });
         return;
       }
+      const activeRestaurantId = restaurant?.id ?? user.restaurantId;
       const token = signToken({
         userId: user.id,
-        restaurantId: user.restaurantId,
+        restaurantId: activeRestaurantId,
         role: user.role,
       });
-      res.json({ token, user: toPublicUser(user), restaurant });
+      res.json({ token, user: { ...toPublicUser(user), restaurantId: activeRestaurantId }, restaurant });
     } catch {
       res.status(502).json({ error: 'Could not verify Google sign-in right now.' });
     }
@@ -4220,7 +4269,10 @@ ${compactItems}`;
       db.orderSeqByRestaurant[restaurantId] = 100;
       saveDb(db);
 
-      const unlockUrl = `${getBaseOrigin(req)}/login?unlockEmail=${encodeURIComponent(cleanOwnerEmail)}`;
+      const unlockToken = finalOwner
+        ? issueEmailToken(db, finalOwner.id, 'unlock_property', 72 * 60 * 60 * 1000)
+        : '';
+      const unlockUrl = `${getBaseOrigin(req)}/login?unlockToken=${encodeURIComponent(unlockToken)}`;
       const emailResult = await sendPlatformEmail({
         to: cleanOwnerEmail,
         subject: `Unlock & Activate ${restaurant.name} on TheZeroes`,
@@ -4441,7 +4493,11 @@ ${compactItems}`;
         res.status(400).json({ error: 'No valid owner email found for this property.' });
         return;
       }
-      const unlockUrl = `${getBaseOrigin(req)}/login?unlockEmail=${encodeURIComponent(targetEmail)}`;
+      const unlockToken = owner
+        ? issueEmailToken(db, owner.id, 'unlock_property', 72 * 60 * 60 * 1000)
+        : '';
+      saveDb(db);
+      const unlockUrl = `${getBaseOrigin(req)}/login?unlockToken=${encodeURIComponent(unlockToken)}`;
       const emailResult = await sendPlatformEmail({
         to: targetEmail,
         subject: `Unlock & Activate ${restaurant.name} on TheZeroes`,

@@ -64,15 +64,18 @@ export function LoginModal({
   onNavigate,
   demoMode = true,
 }: LoginModalProps) {
-  const unlockEmailParam =
+  const unlockTokenParam =
     typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('unlockEmail')?.trim() || ''
+      ? new URLSearchParams(window.location.search).get('unlockToken')?.trim() || ''
       : '';
   const [email, setEmail] = useState(
-    unlockEmailParam || (demoMode ? 'owner@ceylonroast.lk' : ''),
+    unlockTokenParam ? '' : demoMode ? 'owner@ceylonroast.lk' : '',
   );
   const [password, setPassword] = useState(
-    unlockEmailParam ? '' : demoMode ? 'demo-owner' : '',
+    unlockTokenParam ? '' : demoMode ? 'demo-owner' : '',
+  );
+  const [unlockStatus, setUnlockStatus] = useState<'none' | 'checking' | 'valid' | 'invalid'>(
+    unlockTokenParam ? 'checking' : 'none',
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +90,28 @@ export function LoginModal({
   const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || '';
 
   useEffect(() => {
-    if (!googleClientId || !onGoogleSuccess || forgotMode) return;
+    if (!unlockTokenParam) return;
+    let active = true;
+    apiRequest<{ ok: boolean; email: string }>(
+      `/api/auth/unlock-info?token=${encodeURIComponent(unlockTokenParam)}`,
+    )
+      .then((res) => {
+        if (!active) return;
+        setEmail(res.email);
+        setPassword('');
+        setUnlockStatus('valid');
+      })
+      .catch(() => {
+        if (!active) return;
+        setUnlockStatus('invalid');
+      });
+    return () => {
+      active = false;
+    };
+  }, [unlockTokenParam]);
+
+  useEffect(() => {
+    if (!googleClientId || !onGoogleSuccess || forgotMode || unlockTokenParam) return;
     let cancelled = false;
     const initGsi = () => {
       const g = (window as unknown as {
@@ -103,7 +127,7 @@ export function LoginModal({
           };
         };
       }).google;
-      if (cancelled || !g?.accounts?.id || !googleBtnRef.current) return;
+      if (cancelled || !g?.accounts?.id || !googleBtnRef.current) return false;
       g.accounts.id.initialize({
         client_id: googleClientId,
         callback: async (resp) => {
@@ -130,24 +154,36 @@ export function LoginModal({
         width: '100%',
         text: 'continue_with',
       });
+      return true;
     };
 
-    const existingScript = document.getElementById('google-gsi-script') as HTMLScriptElement | null;
-    if (existingScript) {
-      initGsi();
-    } else {
-      const script = document.createElement('script');
-      script.id = 'google-gsi-script';
-      script.src = 'https://accounts.google.com/gsi/client';
-      script.async = true;
-      script.defer = true;
-      script.onload = initGsi;
-      document.head.appendChild(script);
+    if (!initGsi()) {
+      const existingScript = document.getElementById('google-gsi-script') as HTMLScriptElement | null;
+      if (existingScript) {
+        existingScript.addEventListener('load', initGsi, { once: true });
+      } else {
+        const script = document.createElement('script');
+        script.id = 'google-gsi-script';
+        script.src = 'https://accounts.google.com/gsi/client';
+        script.async = true;
+        script.defer = true;
+        script.onload = () => {
+          initGsi();
+        };
+        document.head.appendChild(script);
+      }
+      const pollId = window.setInterval(() => {
+        if (initGsi()) window.clearInterval(pollId);
+      }, 250);
+      return () => {
+        cancelled = true;
+        window.clearInterval(pollId);
+      };
     }
     return () => {
       cancelled = true;
     };
-  }, [googleClientId, onGoogleSuccess, forgotMode]);
+  }, [googleClientId, onGoogleSuccess, forgotMode, unlockTokenParam]);
 
   const handleForgotSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -247,9 +283,34 @@ export function LoginModal({
               Access your isolated restaurant dashboard, kitchen tablet, waiter screen, or platform super admin console.
             </p>
 
-            {unlockEmailParam && (
+            {unlockStatus === 'checking' && (
+              <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-slate-100 text-xs text-slate-600">
+                Verifying property unlock link...
+              </div>
+            )}
+
+            {unlockStatus === 'valid' && (
               <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
                 Sign in with the temporary password provided by your Super Admin to set your own password and unlock your property.
+              </div>
+            )}
+
+            {unlockStatus === 'invalid' && (
+              <div className="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 space-y-2">
+                <div className="text-xs font-bold text-red-700">404 · Invalid or Expired Unlock Link</div>
+                <p className="text-xs text-red-600">
+                  This property unlock link is invalid or has expired. Ask your Super Admin to resend the unlock email.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.history.replaceState({}, '', '/login');
+                    setUnlockStatus('none');
+                  }}
+                  className="text-xs font-semibold text-red-700 underline cursor-pointer"
+                >
+                  Continue to standard Sign In
+                </button>
               </div>
             )}
 
@@ -371,20 +432,22 @@ export function LoginModal({
               </form>
             )}
 
-            <div className="mt-5 pt-4 border-t border-slate-200">
-              {googleClientId ? (
-                <div ref={googleBtnRef} className="w-full flex justify-center" />
-              ) : (
-                <div className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-center">
-                  <p className="text-xs font-medium text-slate-700">
-                    Google Sign-In ready
-                  </p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Add <span className="font-mono">VITE_GOOGLE_CLIENT_ID</span> to <span className="font-mono">.env</span> to enable one-tap Google login for verified staff emails.
-                  </p>
-                </div>
-              )}
-            </div>
+            {!unlockTokenParam && (
+              <div className="mt-5 pt-4 border-t border-slate-200">
+                {googleClientId ? (
+                  <div ref={googleBtnRef} className="w-full flex justify-center" />
+                ) : (
+                  <div className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-center">
+                    <p className="text-xs font-medium text-slate-700">
+                      Google Sign-In ready
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Add <span className="font-mono">VITE_GOOGLE_CLIENT_ID</span> to <span className="font-mono">.env</span> to enable one-tap Google login for verified staff emails.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             {onNavigate && (
               <p className="mt-4 text-[11px] text-slate-500 text-center leading-relaxed">
