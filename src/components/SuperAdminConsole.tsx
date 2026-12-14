@@ -1777,7 +1777,7 @@ export function SuperAdminConsole({
                           : `No ${privacyFilter === 'open' ? 'pending' : 'resolved'} requests.`}
                       </p>
                     ) : (
-                      <div className="max-h-[420px] overflow-y-auto pr-1 divide-y divide-black/6">
+                      <div className="max-h-[420px] overflow-y-auto overflow-x-hidden pr-1 divide-y divide-black/6">
                         {filteredReqs.map((item) => (
                           <div
                             key={item.id}
@@ -1790,7 +1790,7 @@ export function SuperAdminConsole({
                                 setSelectedPrivacyRequest(item);
                               }
                             }}
-                            className="py-3 px-2 -mx-2 rounded-xl hover:bg-[#F2F2F7]/70 transition-colors flex items-start justify-between gap-3 text-xs cursor-pointer"
+                            className="py-3 px-2 rounded-xl hover:bg-[#F2F2F7]/70 transition-colors flex items-start justify-between gap-3 text-xs cursor-pointer"
                           >
                             <div className="min-w-0 space-y-1 flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
