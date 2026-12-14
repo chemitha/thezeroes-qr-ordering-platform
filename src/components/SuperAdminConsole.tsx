@@ -42,6 +42,7 @@ import { ThemeSwitch } from './ui/ThemeSwitch';
 import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
+import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
 
 interface SuperRestaurantRow extends Restaurant {
   stats: {
@@ -1843,11 +1844,11 @@ export function SuperAdminConsole({
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                   Opening Hours
                 </label>
-                <input
-                  type="text"
+                <OpeningHoursPicker
                   value={editForm.openingHours}
-                  onChange={(e) => setEditForm((f) => ({ ...f, openingHours: e.target.value }))}
-                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                  onChange={(nextHours) =>
+                    setEditForm((f) => ({ ...f, openingHours: nextHours }))
+                  }
                 />
               </div>
               <div>

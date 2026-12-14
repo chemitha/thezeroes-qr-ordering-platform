@@ -83,6 +83,7 @@ import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropMod
 import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
+import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
 
 interface WorkspaceData {
   restaurant: Restaurant;
@@ -2584,14 +2585,12 @@ export function RestaurantAdmin({
                       <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Opening Hours
                       </label>
-                      <input
-                        type="text"
+                      <OpeningHoursPicker
                         disabled={!isEditingProfile}
                         value={settingsForm.openingHours}
-                        onChange={(e) =>
-                          setSettingsForm((s) => ({ ...s, openingHours: e.target.value }))
+                        onChange={(nextHours) =>
+                          setSettingsForm((s) => ({ ...s, openingHours: nextHours }))
                         }
-                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
                     <div className="sm:col-span-2">
@@ -3838,11 +3837,11 @@ export function RestaurantAdmin({
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                   Opening Hours
                 </label>
-                <input
-                  type="text"
+                <OpeningHoursPicker
                   value={settingsForm.openingHours}
-                  onChange={(e) => setSettingsForm((s) => ({ ...s, openingHours: e.target.value }))}
-                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                  onChange={(nextHours) =>
+                    setSettingsForm((s) => ({ ...s, openingHours: nextHours }))
+                  }
                 />
               </div>
               <div className="sm:col-span-2">
