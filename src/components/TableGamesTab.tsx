@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Dices, Gamepad2, Pencil, RotateCcw, Sparkles, Trophy, UserCheck, Users, Zap } from 'lucide-react';
+import { Bot, Dices, Gamepad2, Pencil, RotateCcw, Sparkles, Trophy, UserCheck, Users, X, Zap } from 'lucide-react';
 import { formatLocationTitle } from '../shared/orderLogic';
 import type { GameId, GameScoreEntry, ServiceLocationType } from '../shared/types';
 import { apiRequest } from '../utils/api';
+import { IosSheet } from './IosSheet';
 
 interface TableGamesTabProps {
   slug: string;
@@ -149,6 +150,13 @@ export function TableGamesTab({
     }
   });
   const [nicknameError, setNicknameError] = useState<string | null>(null);
+  const [nicknameModalOpen, setNicknameModalOpen] = useState<boolean>(() => {
+    try {
+      return !Boolean((window.sessionStorage.getItem(nicknameStorageKey) ?? '').trim());
+    } catch {
+      return true;
+    }
+  });
   const [standings, setStandings] = useState<StandingRow[]>([]);
   const [recent, setRecent] = useState<GameScoreEntry[]>([]);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
@@ -208,6 +216,7 @@ export function TableGamesTab({
     }
     setPlayerName(clean);
     setNicknameConfirmed(true);
+    setNicknameModalOpen(false);
     setNicknameError(null);
     try {
       window.sessionStorage.setItem(nicknameStorageKey, clean);
@@ -380,8 +389,8 @@ export function TableGamesTab({
           {nicknameConfirmed ? (
             <button
               type="button"
-              onClick={() => setNicknameConfirmed(false)}
-              className="h-9 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              onClick={() => setNicknameModalOpen(true)}
+              className="h-9 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
               title="Change player nickname"
             >
               <UserCheck className="w-3.5 h-3.5 text-[#34C759]" />
@@ -389,9 +398,14 @@ export function TableGamesTab({
               <Pencil className="w-3 h-3 opacity-55" />
             </button>
           ) : (
-            <span className="px-3 py-1.5 rounded-full bg-[#FF9500]/15 text-[#B45309] text-[11px] font-bold shrink-0">
-              Pick a Nickname to Play
-            </span>
+            <button
+              type="button"
+              onClick={() => setNicknameModalOpen(true)}
+              className="h-9 px-3.5 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Set Nickname</span>
+            </button>
           )}
         </div>
 
@@ -407,7 +421,12 @@ export function TableGamesTab({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setView(tab.id)}
+              onClick={() => {
+                setView(tab.id);
+                if (tab.id !== 'scoreboard' && !nicknameConfirmed) {
+                  setNicknameModalOpen(true);
+                }
+              }}
               className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ios-press ${
                 view === tab.id
                   ? 'bg-black text-white'
@@ -432,79 +451,8 @@ export function TableGamesTab({
         )}
       </div>
 
-      {/* NICKNAME GATE (shown before playing any game; scoreboard stays viewable) */}
-      {!nicknameConfirmed && view !== 'scoreboard' ? (
-        <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-black">Choose Your Player Nickname</h3>
-              <p className="text-xs text-[#3C3C43]/75 mt-0.5">
-                Required to track your wins on the live {defaultName} scoreboard — roll the dice or jump in as Guest.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              maxLength={24}
-              value={playerName}
-              onChange={(e) => {
-                setPlayerName(e.target.value);
-                setNicknameError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  confirmNickname(playerName);
-                }
-              }}
-              placeholder="Enter nickname (e.g. Spicy Hopper)"
-              className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm font-semibold text-black placeholder:text-[#3C3C43]/45 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const rolled = rollFunNickname();
-                setPlayerName(rolled);
-                setNicknameError(null);
-              }}
-              title="Roll a random cool nickname"
-              className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ios-press"
-            >
-              <Dices className="w-4 h-4 text-[#007AFF]" />
-              <span>Roll</span>
-            </button>
-          </div>
-
-          {nicknameError && (
-            <p className="text-xs font-semibold text-[#FF3B30]">{nicknameError}</p>
-          )}
-
-          <div className="flex flex-col sm:flex-row gap-2">
-            <button
-              type="button"
-              onClick={() => confirmNickname(playerName)}
-              className="flex-1 h-10 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold cursor-pointer ios-press"
-            >
-              Start Playing
-            </button>
-            <button
-              type="button"
-              onClick={() => confirmNickname(makeGuestNickname(tableNumber))}
-              className="h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-xs font-semibold cursor-pointer ios-press"
-            >
-              Play as Guest ({tableNumber})
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       {/* GAME 1: TIC-TAC-TOE */}
-      {nicknameConfirmed && view === 'tictactoe' && (
+      {view === 'tictactoe' && (
         <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex p-1 rounded-full bg-[#F2F2F7]">
@@ -574,7 +522,7 @@ export function TableGamesTab({
       )}
 
       {/* GAME 2: MEMORY MATCH */}
-      {nicknameConfirmed && view === 'memory' && (
+      {view === 'memory' && (
         <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#3C3C43] tabular-nums">
@@ -616,7 +564,7 @@ export function TableGamesTab({
       )}
 
       {/* GAME 3: QUICK REFLEX */}
-      {nicknameConfirmed && view === 'reflex' && (
+      {view === 'reflex' && (
         <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#3C3C43] inline-flex items-center gap-1.5">
@@ -726,6 +674,94 @@ export function TableGamesTab({
           </div>
         )}
       </div>
+
+      {/* Nested Nickname Popup Over Table Games */}
+      <IosSheet
+        open={nicknameModalOpen}
+        onClose={() => {
+          if (nicknameConfirmed) setNicknameModalOpen(false);
+        }}
+        ariaLabel="Player Nickname"
+        maxWidthClass="sm:max-w-sm"
+      >
+        <div className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-black">Player Nickname</h3>
+                <p className="text-xs text-[#3C3C43]/75">Pick a name to start playing.</p>
+              </div>
+            </div>
+            {nicknameConfirmed && (
+              <button
+                type="button"
+                onClick={() => setNicknameModalOpen(false)}
+                aria-label="Close"
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center text-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={24}
+              value={playerName}
+              onChange={(e) => {
+                setPlayerName(e.target.value);
+                setNicknameError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  confirmNickname(playerName);
+                }
+              }}
+              placeholder="Enter nickname"
+              className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm font-semibold text-black placeholder:text-[#3C3C43]/45 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const rolled = rollFunNickname();
+                setPlayerName(rolled);
+                setNicknameError(null);
+              }}
+              title="Roll a random cool nickname"
+              className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ios-press"
+            >
+              <Dices className="w-4 h-4 text-[#007AFF]" />
+              <span>Roll</span>
+            </button>
+          </div>
+
+          {nicknameError && (
+            <p className="text-xs font-semibold text-[#FF3B30]">{nicknameError}</p>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => confirmNickname(playerName)}
+              className="w-full sm:flex-1 h-11 shrink-0 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold cursor-pointer ios-press"
+            >
+              Start Playing
+            </button>
+            <button
+              type="button"
+              onClick={() => confirmNickname(makeGuestNickname(tableNumber))}
+              className="w-full sm:w-auto h-11 shrink-0 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-xs font-semibold cursor-pointer ios-press"
+            >
+              Play as Guest ({tableNumber})
+            </button>
+          </div>
+        </div>
+      </IosSheet>
     </div>
   );
 }
