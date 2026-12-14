@@ -394,11 +394,16 @@ export function WaiterScreen({
     return true;
   });
 
-  const readyOrders = scopedOrders.filter((o) => o.status === 'ready');
+  const readyOrders = scopedOrders
+    .filter((o) => o.status === 'ready')
+    .sort(
+      (a, b) =>
+        Date.parse(a.updatedAt || a.createdAt) - Date.parse(b.updatedAt || b.createdAt),
+    );
   const openRequests = scopedRequests.filter((r) => r.status === 'open');
-  const preparingOrders = scopedOrders.filter(
-    (o) => o.status === 'received' || o.status === 'preparing',
-  );
+  const preparingOrders = scopedOrders
+    .filter((o) => o.status === 'received' || o.status === 'preparing')
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 
   const pendingAccessRequests = accessRequests.filter((r) => {
     if (r.status !== 'pending') return false;
