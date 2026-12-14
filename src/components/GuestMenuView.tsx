@@ -1225,7 +1225,7 @@ export function GuestMenuView({
                     Share this PIN with your waiter
                   </div>
                   <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
-                    Like Uber — tell your waiter these 4 digits to activate {locationText}.
+                    Tell your waiter these 4 digits to activate {locationText}.
                   </p>
                 </div>
               </div>
