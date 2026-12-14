@@ -1560,20 +1560,20 @@ export function SuperAdminConsole({
               </button>
             </form>
 
-            <div className="lg:col-span-7 bg-white dark:bg-[#1C1C1E] border border-black/8 dark:border-white/10 rounded-[22px] p-6 space-y-4">
+            <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-black dark:text-white">
+                  <h2 className="text-base font-bold text-black">
                     Data &amp; Grievance Requests ({data?.privacyRequests?.length ?? 0})
                   </h2>
-                  <p className="text-xs text-[#3C3C43]/70 dark:text-[#EBEBF5]/65">
+                  <p className="text-xs text-[#3C3C43]/70">
                     PDPA data export, deletion, correction, and CAA consumer grievance requests.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('/privacy')}
-                  className="h-8 px-3 rounded-full bg-[#F2F2F7] dark:bg-white/10 text-xs font-semibold text-black dark:text-white cursor-pointer shrink-0"
+                  className="h-8 px-3 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer shrink-0"
                 >
                   View Legal Pages
                 </button>
@@ -1587,7 +1587,7 @@ export function SuperAdminConsole({
                 );
                 return (
                   <>
-                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F2F2F7] dark:bg-white/8">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F2F2F7]">
                       {(
                         [
                           { id: 'all', label: `All (${allReqs.length})` },
@@ -1603,8 +1603,8 @@ export function SuperAdminConsole({
                             onClick={() => setPrivacyFilter(t.id)}
                             className={`h-7 px-3 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                               active
-                                ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
-                                : 'text-[#3C3C43]/75 dark:text-[#EBEBF5]/70 hover:text-black dark:hover:text-white'
+                                ? 'bg-black text-white shadow-xs'
+                                : 'text-[#3C3C43]/75 hover:text-black'
                             }`}
                           >
                             {t.label}
@@ -1613,13 +1613,13 @@ export function SuperAdminConsole({
                       })}
                     </div>
                     {filteredReqs.length === 0 ? (
-                      <p className="text-xs text-[#3C3C43]/70 dark:text-[#EBEBF5]/60 py-6 text-center">
+                      <p className="text-xs text-[#3C3C43]/70 py-6 text-center">
                         {allReqs.length === 0
                           ? 'No privacy or grievance requests submitted yet.'
                           : `No ${privacyFilter === 'open' ? 'pending' : 'resolved'} requests.`}
                       </p>
                     ) : (
-                      <div className="max-h-[420px] overflow-y-auto pr-1 divide-y divide-black/6 dark:divide-white/8">
+                      <div className="max-h-[420px] overflow-y-auto pr-1 divide-y divide-black/6">
                         {filteredReqs.map((item) => (
                           <div
                             key={item.id}
@@ -1632,11 +1632,11 @@ export function SuperAdminConsole({
                                 setSelectedPrivacyRequest(item);
                               }
                             }}
-                            className="py-3 px-2 -mx-2 rounded-xl hover:bg-[#F2F2F7]/70 dark:hover:bg-white/5 transition-colors flex items-start justify-between gap-3 text-xs cursor-pointer"
+                            className="py-3 px-2 -mx-2 rounded-xl hover:bg-[#F2F2F7]/70 transition-colors flex items-start justify-between gap-3 text-xs cursor-pointer"
                           >
                             <div className="min-w-0 space-y-1 flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-bold text-black dark:text-white">
+                                <span className="font-bold text-black">
                                   {item.requesterName}
                                 </span>
                                 <span className="px-2 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[10px] font-bold uppercase">
@@ -1645,17 +1645,17 @@ export function SuperAdminConsole({
                                 <span
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                     item.status === 'completed'
-                                      ? 'bg-[#34C759]/15 text-[#15803D] dark:text-[#4ADE80]'
+                                      ? 'bg-[#34C759]/15 text-[#15803D]'
                                       : 'bg-[#FF9500]/15 text-[#FF9500]'
                                   }`}
                                 >
                                   {item.status === 'completed' ? 'Resolved' : 'Pending'}
                                 </span>
                               </div>
-                              <div className="font-mono text-[#3C3C43]/70 dark:text-[#EBEBF5]/60 truncate">
+                              <div className="font-mono text-[#3C3C43]/70 truncate">
                                 {item.requesterEmail}
                               </div>
-                              <p className="text-[#3C3C43]/85 dark:text-[#EBEBF5]/75 leading-relaxed line-clamp-2 break-words">
+                              <p className="text-[#3C3C43]/85 leading-relaxed line-clamp-2 break-words">
                                 {item.details}
                               </p>
                             </div>
@@ -1665,7 +1665,7 @@ export function SuperAdminConsole({
                                 e.stopPropagation();
                                 void handleTogglePrivacyRequest(item);
                               }}
-                              className="h-7 px-3 rounded-full bg-[#F2F2F7] dark:bg-white/10 hover:bg-[#E5E5EA] dark:hover:bg-white/20 text-[11px] font-semibold text-black dark:text-white shrink-0 cursor-pointer"
+                              className="h-7 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[11px] font-semibold text-black shrink-0 cursor-pointer"
                             >
                               {item.status === 'open' ? 'Mark Done' : 'Reopen'}
                             </button>
@@ -2361,13 +2361,13 @@ export function SuperAdminConsole({
         {selectedPrivacyRequest && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-black dark:text-white truncate">
+              <h3 className="text-base font-bold text-black truncate">
                 {selectedPrivacyRequest.requesterName} · Request Details
               </h3>
               <button
                 type="button"
                 onClick={() => setSelectedPrivacyRequest(null)}
-                className="w-8 h-8 rounded-full bg-[#F2F2F7] dark:bg-white/10 hover:bg-[#E5E5EA] dark:hover:bg-white/20 flex items-center justify-center text-black dark:text-white cursor-pointer shrink-0"
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2379,30 +2379,30 @@ export function SuperAdminConsole({
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                   selectedPrivacyRequest.status === 'completed'
-                    ? 'bg-[#34C759]/15 text-[#15803D] dark:text-[#4ADE80]'
+                    ? 'bg-[#34C759]/15 text-[#15803D]'
                     : 'bg-[#FF9500]/15 text-[#FF9500]'
                 }`}
               >
                 {selectedPrivacyRequest.status === 'completed' ? 'Resolved' : 'Pending'}
               </span>
               {selectedPrivacyRequest.createdAt && (
-                <span className="text-[11px] text-[#3C3C43]/65 dark:text-[#EBEBF5]/60 ml-auto">
+                <span className="text-[11px] text-[#3C3C43]/65 ml-auto">
                   {new Date(selectedPrivacyRequest.createdAt).toLocaleString()}
                 </span>
               )}
             </div>
 
-            <div className="rounded-2xl bg-[#F2F2F7]/80 dark:bg-white/6 border border-black/6 dark:border-white/10 p-3.5 space-y-1 text-xs">
-              <div className="font-semibold text-black dark:text-white">
+            <div className="rounded-2xl bg-[#F2F2F7]/80 border border-black/6 p-3.5 space-y-1 text-xs">
+              <div className="font-semibold text-black">
                 {selectedPrivacyRequest.requesterName}
               </div>
-              <div className="font-mono text-[#3C3C43]/75 dark:text-[#EBEBF5]/70">
+              <div className="font-mono text-[#3C3C43]/75">
                 {selectedPrivacyRequest.requesterEmail}
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#F2F2F7]/60 dark:bg-white/5 border border-black/6 dark:border-white/10 p-4 max-h-[45vh] overflow-y-auto">
-              <p className="text-xs leading-relaxed text-[#3C3C43] dark:text-[#EBEBF5]/90 whitespace-pre-wrap break-words">
+            <div className="rounded-2xl bg-[#F2F2F7]/60 border border-black/6 p-4 max-h-[45vh] overflow-y-auto">
+              <p className="text-xs leading-relaxed text-[#3C3C43] whitespace-pre-wrap break-words">
                 {selectedPrivacyRequest.details}
               </p>
             </div>
@@ -2411,7 +2411,7 @@ export function SuperAdminConsole({
               <button
                 type="button"
                 onClick={() => setSelectedPrivacyRequest(null)}
-                className="h-10 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black dark:text-white text-xs font-semibold cursor-pointer ios-press"
+                className="h-10 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-xs font-semibold cursor-pointer ios-press"
               >
                 Close
               </button>
@@ -2445,10 +2445,10 @@ export function SuperAdminConsole({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.96 }}
             transition={{ duration: 0.2 }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-full bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-md border border-black/10 dark:border-white/15 shadow-lg px-4 py-2 text-xs"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-full bg-white/95 backdrop-blur-md border border-black/10 shadow-lg px-4 py-2 text-xs"
           >
             <Lock className="w-3.5 h-3.5 text-[#FF9500] shrink-0" />
-            <span className="font-medium text-black dark:text-white whitespace-nowrap">
+            <span className="font-medium text-black whitespace-nowrap">
               Security check in 0:{String(passkeyWarningSeconds).padStart(2, '0')}
             </span>
             <button
