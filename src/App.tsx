@@ -317,6 +317,7 @@ export default function App() {
         <GuestMenuView
           slug={slug}
           tableCode={tableCode}
+          demoMode={platformStatus.demoMode}
           sandboxAuthToken={session?.token}
           sandboxPreviewToken={previewTokenParam}
           sandboxLocationType={sandboxLocationType}

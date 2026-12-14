@@ -133,6 +133,7 @@ interface GuestMenuViewProps {
   slug: string;
   tableCode: string;
   onExit: () => void;
+  demoMode?: boolean;
   theme: ThemePreference;
   onToggleTheme: (next: ThemePreference) => void;
   onSyncTheme?: (next: ThemePreference) => void;
@@ -172,6 +173,7 @@ export function GuestMenuView({
   slug,
   tableCode,
   onExit,
+  demoMode = true,
   theme,
   onToggleTheme,
   onSyncTheme,
@@ -813,13 +815,34 @@ export function GuestMenuView({
             Table / Room QR Unavailable
           </h1>
           <p className="text-sm text-slate-600 mb-5">{error ?? 'Menu could not be loaded.'}</p>
-          <button
-            type="button"
-            onClick={onExit}
-            className="px-4 py-2.5 bg-slate-950 text-white text-sm font-medium rounded-lg cursor-pointer"
-          >
-            Back to Portal
-          </button>
+          {isSandboxPreview ? (
+            <button
+              type="button"
+              onClick={onExit}
+              className="px-4 py-2.5 bg-slate-950 text-white text-sm font-medium rounded-lg cursor-pointer"
+            >
+              Back to Admin
+            </button>
+          ) : demoMode ? (
+            <button
+              type="button"
+              onClick={onExit}
+              className="px-4 py-2.5 bg-slate-950 text-white text-sm font-medium rounded-lg cursor-pointer"
+            >
+              Back to Portal
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                void loadMenu();
+              }}
+              className="px-4 py-2.5 bg-slate-950 text-white text-sm font-medium rounded-lg cursor-pointer"
+            >
+              Try Again
+            </button>
+          )}
         </div>
       </div>
     );
@@ -904,14 +927,16 @@ export function GuestMenuView({
           {/* Pinned Global FloatingTopBar with GradualBlur */}
           <FloatingTopBar
             left={
-              <button
-                type="button"
-                onClick={onExit}
-                aria-label="Back to portal"
-                className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer ios-press"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
+              !embeddedInSandbox && (demoMode || isSandboxPreview) ? (
+                <button
+                  type="button"
+                  onClick={onExit}
+                  aria-label={isSandboxPreview ? 'Back to Admin' : 'Back to portal'}
+                  className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer ios-press"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              ) : undefined
             }
             right={
               <>
