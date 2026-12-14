@@ -4456,9 +4456,10 @@ ${compactItems}`;
         res.status(403).json({ error: 'Only the Primary Super Admin can switch Platform Mode.' });
         return;
       }
-      const { demoMode, deactivateDemoData } = req.body as {
+      const { demoMode, deactivateDemoData, deactivateRestaurantIds } = req.body as {
         demoMode?: boolean;
         deactivateDemoData?: boolean;
+        deactivateRestaurantIds?: string[];
       };
       if (typeof demoMode !== 'boolean') {
         res.status(400).json({ error: 'demoMode boolean is required.' });
@@ -4474,23 +4475,50 @@ ${compactItems}`;
         demoMode,
         demoEndedAt: demoMode ? undefined : new Date().toISOString(),
       };
-      if (!demoMode && deactivateDemoData) {
-        for (const r of db.restaurants) {
-          if (r.id === 'rest-ceylon-roast' || r.id === 'rest-kandy-spice') {
-            r.isActive = false;
+
+      const ceylonEmails = new Set([
+        'owner@ceylonroast.lk',
+        'kitchen@ceylonroast.lk',
+        'room.chef@ceylonroast.lk',
+        'waiter@ceylonroast.lk',
+        'room.runner@ceylonroast.lk',
+      ]);
+
+      if (!demoMode) {
+        const targetIds = new Set(
+          Array.isArray(deactivateRestaurantIds)
+            ? deactivateRestaurantIds
+            : deactivateDemoData
+              ? ['rest-ceylon-roast', 'rest-kandy-spice']
+              : [],
+        );
+        if (targetIds.size > 0) {
+          for (const r of db.restaurants) {
+            if (targetIds.has(r.id)) {
+              r.isActive = false;
+            }
+          }
+          for (const u of db.users) {
+            const email = u.email.toLowerCase();
+            if (targetIds.has('rest-ceylon-roast') && ceylonEmails.has(email)) {
+              u.active = false;
+            }
+            if (targetIds.has('rest-kandy-spice') && email === 'owner@kandyspice.lk') {
+              u.active = false;
+            }
           }
         }
-        const demoEmails = new Set([
-          'owner@ceylonroast.lk',
-          'kitchen@ceylonroast.lk',
-          'room.chef@ceylonroast.lk',
-          'waiter@ceylonroast.lk',
-          'room.runner@ceylonroast.lk',
-          'owner@kandyspice.lk',
-        ]);
+      } else {
+        // Switching back to Demo Mode restores built-in sample tenants & demo-* logins cleanly
+        for (const r of db.restaurants) {
+          if (r.id === 'rest-ceylon-roast' || r.id === 'rest-kandy-spice') {
+            r.isActive = true;
+          }
+        }
         for (const u of db.users) {
-          if (demoEmails.has(u.email.toLowerCase())) {
-            u.active = false;
+          const email = u.email.toLowerCase();
+          if (ceylonEmails.has(email) || email === 'owner@kandyspice.lk') {
+            u.active = true;
           }
         }
       }

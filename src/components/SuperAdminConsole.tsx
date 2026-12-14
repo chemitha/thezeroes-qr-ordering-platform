@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   DatabaseBackup,
   Download,
   Lock,
@@ -86,6 +87,11 @@ export function SuperAdminConsole({
   const [tab, setTab] = useState<'tenants' | 'admins' | 'backups' | 'logs' | 'legal'>('tenants');
   const [demoSheetOpen, setDemoSheetOpen] = useState(false);
   const [deactivateDemoData, setDeactivateDemoData] = useState(true);
+  const [demoTenantsExpanded, setDemoTenantsExpanded] = useState(false);
+  const [selectedDeactivateIds, setSelectedDeactivateIds] = useState<string[]>([
+    'rest-ceylon-roast',
+    'rest-kandy-spice',
+  ]);
   const [demoBusy, setDemoBusy] = useState(false);
   const [bizForm, setBizForm] = useState({
     businessName: '',
@@ -234,6 +240,8 @@ export function SuperAdminConsole({
         body: {
           demoMode: nextDemoMode,
           deactivateDemoData: !nextDemoMode && deactivateDemoData,
+          deactivateRestaurantIds:
+            !nextDemoMode && deactivateDemoData ? selectedDeactivateIds : [],
         },
       });
       setDemoSheetOpen(false);
@@ -1994,24 +2002,97 @@ export function SuperAdminConsole({
             </p>
           </div>
           {data?.platformConfig?.demoMode !== false && (
-            <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#F2F2F7] text-xs text-[#3C3C43] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={deactivateDemoData}
-                onChange={(e) => setDeactivateDemoData(e.target.checked)}
-                className="mt-0.5 rounded"
-              />
-              <span>
-                Also deactivate sample demo tenants (<strong>Ceylon Roast</strong>, <strong>Kandy Spice</strong>) and <span className="font-mono">demo-*</span> staff logins.
-              </span>
-            </label>
+            <div className="rounded-2xl bg-[#F2F2F7] overflow-hidden">
+              <div className="flex items-center justify-between gap-2 p-3">
+                <label className="flex items-start gap-2.5 text-xs text-[#3C3C43] cursor-pointer flex-1 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={deactivateDemoData && selectedDeactivateIds.length > 0}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setDeactivateDemoData(checked);
+                      if (checked && selectedDeactivateIds.length === 0) {
+                        setSelectedDeactivateIds(['rest-ceylon-roast', 'rest-kandy-spice']);
+                      }
+                    }}
+                    className="mt-0.5 rounded accent-[#007AFF] cursor-pointer"
+                  />
+                  <span>
+                    Also deactivate sample/demo tenants (
+                    <strong>{deactivateDemoData ? selectedDeactivateIds.length : 0}</strong>{' '}
+                    selected) and <span className="font-mono">demo-*</span> logins.
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setDemoTenantsExpanded((v) => !v)}
+                  aria-label="Choose which properties to deactivate"
+                  className="w-7 h-7 rounded-full hover:bg-black/8 flex items-center justify-center text-[#3C3C43] shrink-0 cursor-pointer transition-transform"
+                >
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      demoTenantsExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {demoTenantsExpanded && (
+                <div className="border-t border-black/8 px-3 py-2.5 space-y-1.5 max-h-48 overflow-y-auto">
+                  {(data?.restaurants ?? [])
+                    .filter((r) => r.isActive)
+                    .map((r) => {
+                      const isDemoSeed =
+                        r.id === 'rest-ceylon-roast' || r.id === 'rest-kandy-spice';
+                      const checked =
+                        deactivateDemoData && selectedDeactivateIds.includes(r.id);
+                      return (
+                        <label
+                          key={r.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-black/5 cursor-pointer text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const on = e.target.checked;
+                                setSelectedDeactivateIds((prev) => {
+                                  const next = on
+                                    ? Array.from(new Set([...prev, r.id]))
+                                    : prev.filter((id) => id !== r.id);
+                                  setDeactivateDemoData(next.length > 0);
+                                  return next;
+                                });
+                              }}
+                              className="rounded accent-[#007AFF] cursor-pointer"
+                            />
+                            <span className="font-semibold text-black truncate">
+                              {r.name}
+                            </span>
+                          </div>
+                          {isDemoSeed ? (
+                            <span className="px-2 py-0.5 rounded-full bg-[#FF9500]/15 text-[#B45309] text-[10px] font-bold shrink-0">
+                              Demo
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-[#3C3C43]/60 shrink-0">
+                              {checked ? 'Deactivate' : 'Keep'}
+                            </span>
+                          )}
+                        </label>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
           )}
-          <div className="flex items-center justify-end gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               disabled={demoBusy}
               onClick={() => setDemoSheetOpen(false)}
-              className="h-9 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer"
+              className="w-full h-11 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer ios-press"
             >
               Cancel
             </button>
@@ -2019,7 +2100,7 @@ export function SuperAdminConsole({
               type="button"
               disabled={demoBusy}
               onClick={() => void handleToggleDemoMode()}
-              className={`h-9 px-5 rounded-full text-white text-xs font-semibold cursor-pointer ios-press disabled:opacity-50 ${
+              className={`w-full h-11 rounded-full text-white text-xs font-semibold cursor-pointer ios-press disabled:opacity-50 ${
                 data?.platformConfig?.demoMode === false
                   ? 'bg-[#FF9500] hover:bg-[#E08600]'
                   : 'bg-[#34C759] hover:bg-[#28B34C]'
