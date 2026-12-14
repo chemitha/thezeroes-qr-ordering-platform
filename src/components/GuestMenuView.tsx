@@ -1097,29 +1097,25 @@ export function GuestMenuView({
         </div>
 
         <main className="max-w-3xl mx-auto px-4">
-        {isSandboxPreview && (
-          <div className="mb-4 px-4 py-3 rounded-2xl bg-[#007AFF]/10 border border-[#007AFF]/25 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <span className="px-2 py-0.5 rounded-full bg-[#007AFF] text-white text-[10px] font-bold uppercase tracking-wider shrink-0 mt-0.5">
-                Sandbox Preview
+        {isSandboxPreview && (!embeddedInSandbox || !data.restaurant.isOpen) && (
+          <div className="mb-4 px-3.5 py-2 rounded-full bg-[#007AFF]/12 border border-[#007AFF]/25 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="px-2 py-0.5 rounded-full bg-[#007AFF] text-white text-[10px] font-bold uppercase tracking-wider shrink-0">
+                Sandbox
               </span>
-              <div className="text-xs text-[#1C1C1E] leading-relaxed">
-                Previewing <span className="font-bold">{data.restaurant.name}</span> without a live table.
-                Orders placed here are marked <span className="font-semibold">TEST</span>, hidden from real staff, and excluded from revenue &amp; analytics.
-                {!data.restaurant.isOpen && (
-                  <span className="ml-1 font-semibold text-amber-700">
-                    (Store is currently Closed to real guests — Preview remains active.)
-                  </span>
-                )}
-              </div>
+              <span className="text-xs font-medium text-black truncate">
+                {!data.restaurant.isOpen
+                  ? 'Store Closed to real guests · Preview active'
+                  : 'Test mode · Hidden from real staff & sales'}
+              </span>
             </div>
             {!embeddedInSandbox && (
               <button
                 type="button"
                 onClick={onExit}
-                className="h-8 px-3 rounded-full bg-black text-white text-xs font-semibold cursor-pointer shrink-0"
+                className="h-7 px-3 rounded-full bg-black text-white text-[11px] font-semibold cursor-pointer shrink-0"
               >
-                Back to Admin
+                Admin
               </button>
             )}
           </div>

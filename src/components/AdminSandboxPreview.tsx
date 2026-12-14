@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   BedDouble,
   Bell,
   Check,
@@ -10,6 +11,7 @@ import {
   Plus,
   QrCode,
   Search,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Trash2,
@@ -33,6 +35,7 @@ import type {
   WsEvent,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
+import { applyThemeClass } from '../utils/theme';
 import { GuestMenuView } from './GuestMenuView';
 import { IosSheet } from './IosSheet';
 import { KitchenDashboard } from './KitchenDashboard';
@@ -97,6 +100,17 @@ export function AdminSandboxPreview({
     },
   ]);
   const [activeTabId, setActiveTabId] = useState<string>('guest-preview');
+  const [tabThemes, setTabThemes] = useState<Record<string, ThemePreference>>({
+    'guest-preview': 'light',
+  });
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tz_sandbox_welcome_dismissed') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [dontShowAgain, setDontShowAgain] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [clearing, setClearing] = useState(false);
@@ -419,6 +433,25 @@ export function AdminSandboxPreview({
   }, [staffOptions, searchQuery]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const currentTabTheme: ThemePreference =
+    tabThemes[activeTab.id] ?? (activeTab.kind === 'kitchen' ? 'dark' : 'light');
+
+  // Isolate theme per Sandbox tab like independent browser tabs/iframes
+  useEffect(() => {
+    applyThemeClass(currentTabTheme);
+  }, [currentTabTheme]);
+
+  // Restore outer app theme when leaving Sandbox
+  useEffect(() => {
+    return () => {
+      applyThemeClass(theme);
+    };
+  }, [theme]);
+
+  const handleToggleActiveTabTheme = (next: ThemePreference) => {
+    setTabThemes((prev) => ({ ...prev, [activeTab.id]: next }));
+  };
+
   const restaurantSlug = workspace?.restaurant?.slug ?? session.restaurant?.slug ?? '';
   const restaurantName = workspace?.restaurant?.name ?? session.restaurant?.name ?? 'Property';
 
@@ -825,9 +858,9 @@ export function AdminSandboxPreview({
             }}
             onExit={() => onNavigate('/admin')}
             onNavigate={onNavigate}
-            theme={theme}
-            onToggleTheme={onToggleTheme}
-            onSyncTheme={onSyncTheme}
+            theme={currentTabTheme}
+            onToggleTheme={handleToggleActiveTabTheme}
+            onSyncTheme={handleToggleActiveTabTheme}
           />
         )}
 
@@ -837,8 +870,8 @@ export function AdminSandboxPreview({
             session={session}
             onNavigate={onNavigate}
             onLogout={onLogout}
-            theme={theme}
-            onToggleTheme={onToggleTheme}
+            theme={currentTabTheme}
+            onToggleTheme={handleToggleActiveTabTheme}
             embeddedInSandbox
             previewStaff={activeTab.staff}
             onSandboxOrderReady={() => wakeBackgroundTab('waiter', locationType)}
@@ -851,8 +884,8 @@ export function AdminSandboxPreview({
             session={session}
             onNavigate={onNavigate}
             onLogout={onLogout}
-            theme={theme}
-            onToggleTheme={onToggleTheme}
+            theme={currentTabTheme}
+            onToggleTheme={handleToggleActiveTabTheme}
             embeddedInSandbox
             previewStaff={activeTab.staff}
           />
@@ -961,6 +994,100 @@ export function AdminSandboxPreview({
           ) : (
             <div className="text-xs text-[#FF3B30]">Could not generate preview QR.</div>
           )}
+        </div>
+      </IosSheet>
+
+      {/* Brief Visual Sandbox Welcome Sheet */}
+      <IosSheet
+        open={welcomeOpen}
+        onClose={() => {
+          if (dontShowAgain) {
+            try {
+              window.localStorage.setItem('tz_sandbox_welcome_dismissed', '1');
+            } catch {
+              // ignore
+            }
+          }
+          setWelcomeOpen(false);
+        }}
+        ariaLabel="Sandbox Mode Overview"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#007AFF] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                Sandbox Mode
+              </span>
+              <h2 className="text-base font-bold text-black">Test Safely Before Going Live</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWelcomeOpen(false)}
+              aria-label="Close"
+              className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center text-black cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-3 rounded-2xl bg-[#F2F2F7] space-y-1.5">
+              <div className="w-9 h-9 rounded-xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center mx-auto">
+                <Smartphone className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold text-black">1. Order</div>
+              <div className="text-[11px] text-[#3C3C43]/75 leading-tight">
+                No tables or QRs needed
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-[#F2F2F7] space-y-1.5">
+              <div className="w-9 h-9 rounded-xl bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center mx-auto">
+                <ChefHat className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold text-black">2. Tabs Wake</div>
+              <div className="text-[11px] text-[#3C3C43]/75 leading-tight">
+                Waiter &amp; KDS open above
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-[#F2F2F7] space-y-1.5">
+              <div className="w-9 h-9 rounded-xl bg-[#34C759]/15 text-[#15803D] flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold text-black">3. Isolated</div>
+              <div className="text-[11px] text-[#3C3C43]/75 leading-tight">
+                Zero effect on real staff &amp; sales
+              </div>
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-[#3C3C43] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={dontShowAgain}
+              onChange={(e) => setDontShowAgain(e.target.checked)}
+              className="w-4 h-4 rounded accent-[#007AFF] cursor-pointer"
+            />
+            <span>Don&apos;t show me again</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (dontShowAgain) {
+                try {
+                  window.localStorage.setItem('tz_sandbox_welcome_dismissed', '1');
+                } catch {
+                  // ignore
+                }
+              }
+              setWelcomeOpen(false);
+            }}
+            className="w-full h-10 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <span>Start Previewing</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </IosSheet>
     </div>
