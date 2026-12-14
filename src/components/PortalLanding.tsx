@@ -240,13 +240,7 @@ export function PortalLanding({
             </button>
             <button
               type="button"
-              onClick={() =>
-                session?.user.role === 'super_admin'
-                  ? onNavigate('/superadmin')
-                  : demoMode
-                    ? handleLaunchRole('nav-super', 'admin@thezeroes.lk', 'demo-super', '/superadmin')
-                    : onNavigate('/superadmin')
-              }
+              onClick={() => onNavigate('/superadmin')}
               className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Super Admin
@@ -581,14 +575,10 @@ export function PortalLanding({
               <button
                 type="button"
                 disabled={busyRole !== null}
-                onClick={() =>
-                  demoMode
-                    ? handleLaunchRole('card-super', 'admin@thezeroes.lk', 'demo-super', '/superadmin')
-                    : onNavigate('/superadmin')
-                }
+                onClick={() => onNavigate('/superadmin')}
                 className="mt-6 w-full h-11 px-4 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
               >
-                {busyRole === 'card-super' ? 'Opening...' : demoMode ? 'Open Super Admin' : 'Sign In to Super Admin'}
+                {session?.user.role === 'super_admin' ? 'Open Super Admin' : 'Sign In to Super Admin'}
               </button>
             </div>
           </div>

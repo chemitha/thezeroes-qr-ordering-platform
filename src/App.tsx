@@ -196,7 +196,7 @@ export default function App() {
     demoMode: boolean;
     business: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
   }>({
-    demoMode: true,
+    demoMode: false,
     business: {
       businessName: 'TheZeroes Hospitality Systems',
       registrationNo: '',
@@ -324,10 +324,21 @@ export default function App() {
   );
 
   const performLogin = useCallback(
-    async (email: string, password: string, redirectPath?: string, unlockToken?: string) => {
+    async (
+      email: string,
+      password: string,
+      redirectPath?: string,
+      unlockToken?: string,
+      passkey?: string,
+    ) => {
       const authRes = await apiRequest<AuthSession>('/api/auth/login', {
         method: 'POST',
-        body: { email, password, ...(unlockToken ? { unlockToken } : {}) },
+        body: {
+          email,
+          password,
+          ...(unlockToken ? { unlockToken } : {}),
+          ...(passkey ? { passkey } : {}),
+        },
       });
       setSession(authRes);
       redirectByRole(authRes, redirectPath);
@@ -438,7 +449,9 @@ export default function App() {
       return (
         <LoginModal
           demoMode={platformStatus.demoMode}
-          onLogin={(email, password, unlockToken) => performLogin(email, password, undefined, unlockToken)}
+          onLogin={(email, password, unlockToken, passkey) =>
+            performLogin(email, password, undefined, unlockToken, passkey)
+          }
           onGoogleSuccess={(authRes) => {
             setSession(authRes);
             redirectByRole(authRes);
@@ -536,7 +549,10 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
-            onLogin={(email, password, unlockToken) => performLogin(email, password, '/superadmin', unlockToken)}
+            requirePasskey
+            onLogin={(email, password, unlockToken, passkey) =>
+              performLogin(email, password, '/superadmin', unlockToken, passkey)
+            }
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/superadmin');
@@ -549,6 +565,7 @@ export default function App() {
       return (
         <SuperAdminConsole
           session={session}
+          onUpdateSession={(next) => setSession(next)}
           onNavigate={navigate}
           onLogout={handleLogout}
           theme={theme}

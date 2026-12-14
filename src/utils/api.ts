@@ -3,9 +3,11 @@ import type { WsEvent } from '../shared/types';
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  data?: Record<string, unknown>;
+  constructor(message: string, status: number, data?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -51,6 +53,7 @@ export async function apiRequest<T>(
           ? data.error
           : `Request failed (${response.status})`,
       response.status,
+      isHtmlResponse ? undefined : data,
     );
   }
 

@@ -68,14 +68,18 @@ interface SuperOverviewResponse {
 
 interface SuperAdminConsoleProps {
   session: AuthSession;
+  onUpdateSession?: (next: AuthSession) => void;
   onNavigate: (path: string) => void;
   onLogout: () => void;
   theme?: ThemePreference;
   onToggleTheme?: (next: ThemePreference) => void;
 }
 
+const SA_PASSKEY_TTL_MS = 15 * 60 * 1000;
+
 export function SuperAdminConsole({
   session,
+  onUpdateSession,
   onNavigate,
   onLogout,
   theme = 'light',
@@ -151,8 +155,54 @@ export function SuperAdminConsole({
   const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [resendUnlockBusy, setResendUnlockBusy] = useState(false);
+  const [passkeyRequired, setPasskeyRequired] = useState<boolean>(
+    () => !session.saPasskeyVerifiedAt || Date.now() - session.saPasskeyVerifiedAt > SA_PASSKEY_TTL_MS,
+  );
+  const [passkeyInput, setPasskeyInput] = useState('');
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+  const [passkeyLockedUntil, setPasskeyLockedUntil] = useState<number | null>(null);
+  const [passkeyBlocked, setPasskeyBlocked] = useState(false);
+  const [, setPasskeyTick] = useState(0);
+
+  useEffect(() => {
+    const verifiedAt = session.saPasskeyVerifiedAt;
+    if (!verifiedAt) {
+      setPasskeyRequired(true);
+      return;
+    }
+    const remaining = SA_PASSKEY_TTL_MS - (Date.now() - verifiedAt);
+    if (remaining <= 0) {
+      setPasskeyRequired(true);
+      setData(null);
+      return;
+    }
+    setPasskeyRequired(false);
+    const timeoutId = window.setTimeout(() => {
+      setPasskeyRequired(true);
+      setData(null);
+    }, remaining);
+    return () => window.clearTimeout(timeoutId);
+  }, [session.saPasskeyVerifiedAt]);
+
+  useEffect(() => {
+    if (!passkeyLockedUntil) return;
+    const id = window.setInterval(() => {
+      if (Date.now() >= passkeyLockedUntil) {
+        setPasskeyLockedUntil(null);
+        setPasskeyError(null);
+      } else {
+        setPasskeyTick((t) => t + 1);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [passkeyLockedUntil]);
 
   const loadOverview = useCallback(async () => {
+    if (passkeyRequired) {
+      setLoading(false);
+      return;
+    }
     try {
       const res = await apiRequest<SuperOverviewResponse>('/api/super/overview', {
         token: session.token,
@@ -179,7 +229,16 @@ export function SuperAdminConsole({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load platform overview.';
-      if (
+      if (err instanceof ApiError && (err.status === 423 || err.data?.blocked)) {
+        setData(null);
+        setPasskeyBlocked(true);
+        setPasskeyRequired(true);
+        setPasskeyError(msg);
+      } else if (err instanceof ApiError && err.data?.requiresPasskey) {
+        setData(null);
+        setPasskeyRequired(true);
+        setPasskeyError(null);
+      } else if (
         (err instanceof ApiError && (err.status === 401 || err.status === 403)) ||
         msg.toLowerCase().includes('inactive or missing')
       ) {
@@ -197,7 +256,43 @@ export function SuperAdminConsole({
     } finally {
       setLoading(false);
     }
-  }, [session.token, accountBlockedReason, accountRestored]);
+  }, [session.token, accountBlockedReason, accountRestored, passkeyRequired]);
+
+  const handleVerifyPasskey = async (e: FormEvent) => {
+    e.preventDefault();
+    if (passkeyBlocked || (passkeyLockedUntil && passkeyLockedUntil > Date.now())) return;
+    setPasskeyBusy(true);
+    setPasskeyError(null);
+    try {
+      const updated = await apiRequest<AuthSession>('/api/super/verify-passkey', {
+        method: 'POST',
+        token: session.token,
+        body: { passkey: passkeyInput.trim() },
+      });
+      setPasskeyInput('');
+      setPasskeyLockedUntil(null);
+      setPasskeyBlocked(false);
+      setPasskeyRequired(false);
+      onUpdateSession?.(updated);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Passkey verification failed.';
+      if (err instanceof ApiError) {
+        if (err.status === 423 || err.data?.blocked) {
+          setPasskeyBlocked(true);
+          setPasskeyLockedUntil(null);
+        } else if (err.status === 429) {
+          const until =
+            typeof err.data?.lockedUntil === 'number'
+              ? err.data.lockedUntil
+              : Date.now() + 5 * 60 * 1000;
+          setPasskeyLockedUntil(until);
+        }
+      }
+      setPasskeyError(msg);
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
 
   useEffect(() => {
     loadOverview();
@@ -2151,6 +2246,78 @@ export function SuperAdminConsole({
           );
         })}
       </nav>
+
+      <AnimatePresence>
+        {passkeyRequired && !accountBlockedReason && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.form
+              onSubmit={handleVerifyPasskey}
+              initial={{ opacity: 0, scale: 0.94, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 8 }}
+              className="max-w-sm w-full rounded-[26px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl space-y-4"
+            >
+              <div className="mx-auto w-12 h-12 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
+                <Lock className="w-6 h-6" />
+              </div>
+              <div className="text-center space-y-1">
+                <h2 className="text-lg font-bold tracking-tight text-black dark:text-white">
+                  Super Admin Passkey
+                </h2>
+                <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
+                  Re-verify your passkey every 15 minutes to continue managing the platform.
+                </p>
+              </div>
+              {passkeyError && (
+                <div className="rounded-xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3 py-2 text-xs text-[#FF3B30] font-medium">
+                  {passkeyError}
+                </div>
+              )}
+              <PasswordInput
+                required
+                autoFocus
+                disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
+                value={passkeyInput}
+                onChange={(e) => setPasskeyInput(e.target.value)}
+                placeholder="Enter Super Admin passkey"
+                className="w-full h-11 px-3.5 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-black/30 text-sm text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
+              />
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black dark:text-white text-sm font-semibold transition-colors cursor-pointer ios-press"
+                >
+                  Sign Out
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    passkeyBusy ||
+                    passkeyBlocked ||
+                    Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
+                  }
+                  className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press"
+                >
+                  {passkeyBlocked
+                    ? 'Blocked'
+                    : passkeyLockedUntil && passkeyLockedUntil > Date.now()
+                      ? `Locked (${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m)`
+                      : passkeyBusy
+                        ? 'Verifying...'
+                        : 'Verify'}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {accountBlockedReason && (

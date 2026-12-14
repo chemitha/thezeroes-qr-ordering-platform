@@ -5,11 +5,12 @@ import type { AuthSession } from '../shared/types';
 import { PasswordInput } from './ui/PasswordInput';
 
 interface LoginModalProps {
-  onLogin: (email: string, password: string, unlockToken?: string) => Promise<void>;
+  onLogin: (email: string, password: string, unlockToken?: string, passkey?: string) => Promise<void>;
   onGoogleSuccess?: (session: AuthSession) => void;
   onBack: () => void;
   onNavigate?: (path: string) => void;
   demoMode?: boolean;
+  requirePasskey?: boolean;
 }
 
 const DEMO_ACCOUNTS = [
@@ -49,12 +50,6 @@ const DEMO_ACCOUNTS = [
     email: 'owner@kandyspice.lk',
     pass: 'demo-kandy',
   },
-  {
-    label: 'TheZeroes Super Admin',
-    role: 'Platform Owner',
-    email: 'admin@thezeroes.lk',
-    pass: 'demo-super',
-  },
 ];
 
 export function LoginModal({
@@ -63,17 +58,21 @@ export function LoginModal({
   onBack,
   onNavigate,
   demoMode = true,
+  requirePasskey = false,
 }: LoginModalProps) {
   const unlockTokenParam =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('unlockToken')?.trim() || ''
       : '';
   const [email, setEmail] = useState(
-    unlockTokenParam ? '' : demoMode ? 'owner@ceylonroast.lk' : '',
+    unlockTokenParam || requirePasskey ? '' : demoMode ? 'owner@ceylonroast.lk' : '',
   );
   const [password, setPassword] = useState(
-    unlockTokenParam ? '' : demoMode ? 'demo-owner' : '',
+    unlockTokenParam || requirePasskey ? '' : demoMode ? 'demo-owner' : '',
   );
+  const [passkey, setPasskey] = useState('');
+  const [passkeyPromptActive, setPasskeyPromptActive] = useState(requirePasskey);
+  const [isBlocked, setIsBlocked] = useState(false);
   const [unlockStatus, setUnlockStatus] = useState<'none' | 'checking' | 'valid' | 'invalid'>(
     unlockTokenParam ? 'checking' : 'none',
   );
@@ -223,17 +222,39 @@ export function LoginModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isLockedOut) return;
+    if (isLockedOut || isBlocked) return;
     setError(null);
     setSubmitting(true);
     try {
-      await onLogin(email, password, unlockTokenParam || undefined);
+      await onLogin(
+        email,
+        password,
+        unlockTokenParam || undefined,
+        passkey.trim() || undefined,
+      );
       setFailedCount(0);
       setLockedUntil(null);
+      setIsBlocked(false);
     } catch (err) {
       const nextFailed = failedCount + 1;
       setFailedCount(nextFailed);
-      if ((err instanceof ApiError && err.status === 429) || nextFailed >= 10) {
+      if (err instanceof ApiError) {
+        if (err.data?.requiresPasskey) {
+          setPasskeyPromptActive(true);
+        }
+        if (err.status === 423 || err.data?.blocked) {
+          setIsBlocked(true);
+          setLockedUntil(null);
+        } else if (err.status === 429) {
+          const until =
+            typeof err.data?.lockedUntil === 'number'
+              ? err.data.lockedUntil
+              : Date.now() + 5 * 60 * 1000;
+          setLockedUntil(until);
+        } else if (nextFailed >= 10) {
+          setLockedUntil(Date.now() + 15 * 60 * 1000);
+        }
+      } else if (nextFailed >= 10) {
         setLockedUntil(Date.now() + 15 * 60 * 1000);
       }
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
@@ -372,7 +393,7 @@ export function LoginModal({
                 <PasswordInput
                   id="login-password"
                   required
-                  disabled={isLockedOut}
+                  disabled={isLockedOut || isBlocked}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -380,16 +401,43 @@ export function LoginModal({
                 />
               </div>
 
+              {(passkeyPromptActive || requirePasskey) && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="login-passkey"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Super Admin Passkey
+                    </label>
+                    <span className="text-[11px] text-slate-500">
+                      Re-verified every 15 mins
+                    </span>
+                  </div>
+                  <PasswordInput
+                    id="login-passkey"
+                    required
+                    disabled={isLockedOut || isBlocked}
+                    value={passkey}
+                    onChange={(e) => setPasskey(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    placeholder="Enter Super Admin passkey"
+                  />
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={submitting || isLockedOut}
+                disabled={submitting || isLockedOut || isBlocked}
                 className="w-full h-11 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {isLockedOut
-                  ? `Locked (${Math.max(1, Math.ceil(((lockedUntil ?? Date.now()) - Date.now()) / 60000))}m left)`
-                  : submitting
-                    ? 'Verifying Credentials...'
-                    : 'Sign In'}
+                {isBlocked
+                  ? 'Blocked · Check Developer Alert Email'
+                  : isLockedOut
+                    ? `Locked (${Math.max(1, Math.ceil(((lockedUntil ?? Date.now()) - Date.now()) / 60000))}m left)`
+                    : submitting
+                      ? 'Verifying Credentials...'
+                      : 'Sign In'}
               </button>
             </form>
 

@@ -37,10 +37,19 @@ export interface AuthEmailToken {
   id: string;
   userId: string;
   restaurantId?: string;
-  kind: 'verify_email' | 'reset_password' | 'unlock_property';
+  kind: 'verify_email' | 'reset_password' | 'unlock_property' | 'sa_unlock';
   token: string;
   expiresAt: string;
   createdAt: string;
+}
+
+export interface SuperAdminSecurityState {
+  failedAttempts: number;
+  lockedUntil: number;
+  consecutiveLockouts: number;
+  blocked: boolean;
+  blockedAt?: string;
+  guessSummaries: string[];
 }
 
 export interface DatabaseState {
@@ -56,6 +65,7 @@ export interface DatabaseState {
   gameScores?: GameScoreEntry[];
   users: StoredStaffUser[];
   authTokens?: AuthEmailToken[];
+  superAdminSecurity?: Record<string, SuperAdminSecurityState>;
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
   errorLogs: ErrorLogEntry[];
@@ -1224,6 +1234,27 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   if (!Array.isArray(state.feedbacks)) {
     state.feedbacks = [];
     changed = true;
+  }
+  if (!state.superAdminSecurity || typeof state.superAdminSecurity !== 'object') {
+    state.superAdminSecurity = {};
+    changed = true;
+  }
+
+  const envSaEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  const envSaPassword = process.env.SUPER_ADMIN_PASSWORD?.trim();
+  if (envSaEmail || (envSaPassword && envSaPassword.length >= 6)) {
+    const primarySa = state.users.find((u) => u.id === 'usr-super-1' || (u.role === 'super_admin' && !u.isCoSuperAdmin));
+    if (primarySa) {
+      if (envSaEmail && primarySa.email.toLowerCase() !== envSaEmail) {
+        primarySa.email = envSaEmail;
+        primarySa.emailVerified = true;
+        changed = true;
+      }
+      if (envSaPassword && envSaPassword.length >= 6) {
+        primarySa.passwordHash = hashPassword(envSaPassword);
+        changed = true;
+      }
+    }
   }
 
   const seedMenuMeta: Record<

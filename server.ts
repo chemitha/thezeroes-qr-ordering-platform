@@ -94,6 +94,64 @@ interface AuthedRequest extends Request {
     restaurantId: string | null;
     role: UserRole;
     serviceScope: StaffServiceScope;
+    saPasskeyVerifiedAt?: number;
+  };
+}
+
+const SA_PASSKEY_MAX_ATTEMPTS = 5;
+const SA_LOCKOUT_MS = 5 * 60 * 1000;
+const SA_PASSKEY_TTL_MS = 15 * 60 * 1000;
+const SA_MAX_LOCKOUTS_BEFORE_BLOCK = 3;
+const SA_DEV_ALERT_EMAIL = 'techwin383@gmail.com';
+
+function getSuperAdminPasskey(): string {
+  return process.env.SUPER_ADMIN_PASSKEY?.trim() || '739104';
+}
+
+function computePasskeyCloseness(guess: string, real: string): {
+  percent: number;
+  summary: string;
+} {
+  const g = guess.trim();
+  const r = real.trim();
+  if (!g) return { percent: 0, summary: 'Empty guess (0% match)' };
+  const maxLen = Math.max(g.length, r.length);
+  // Compute Levenshtein distance
+  const dp: number[][] = Array.from({ length: g.length + 1 }, () =>
+    Array(r.length + 1).fill(0),
+  );
+  for (let i = 0; i <= g.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= r.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= g.length; i++) {
+    for (let j = 1; j <= r.length; j++) {
+      const cost = g[i - 1] === r[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  const dist = dp[g.length][r.length];
+  const percent = Math.max(0, Math.round(((maxLen - dist) / maxLen) * 100));
+  const sameLen = g.length === r.length ? 'same length' : `len ${g.length} vs ${r.length}`;
+  let exactPos = 0;
+  for (let i = 0; i < Math.min(g.length, r.length); i++) {
+    if (g[i] === r[i]) exactPos++;
+  }
+  return {
+    percent,
+    summary: `${percent}% similarity (${exactPos}/${r.length} exact pos, ${sameLen})`,
+  };
+}
+
+function getRequestDeviceAndLocation(req: Request): { device: string; location: string } {
+  const ua = String(req.headers['user-agent'] ?? 'Unknown device').slice(0, 180);
+  const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+  const ip = fwd || req.ip || 'Unknown IP';
+  const city = String(req.headers['x-vercel-ip-city'] ?? '').trim();
+  const region = String(req.headers['x-vercel-ip-country-region'] ?? '').trim();
+  const country = String(req.headers['x-vercel-ip-country'] ?? '').trim();
+  const geo = [city, region, country].filter(Boolean).join(', ');
+  return {
+    device: ua,
+    location: geo ? `${geo} (IP: ${ip})` : `IP: ${ip}`,
   };
 }
 
@@ -358,6 +416,28 @@ function requireAuth(allowedRoles?: UserRole[]) {
         ? payload.restaurantId
         : user.restaurantId;
 
+    if (user.role === 'super_admin' && req.originalUrl.startsWith('/api/super')) {
+      const sec = db.superAdminSecurity?.[user.id];
+      if (sec?.blocked) {
+        res.status(423).json({
+          blocked: true,
+          error: 'Super Admin access is blocked. Check the developer unlock email.',
+        });
+        return;
+      }
+      const isVerifyPasskeyRoute = req.originalUrl.startsWith('/api/super/verify-passkey');
+      if (
+        !isVerifyPasskeyRoute &&
+        (!payload.saPasskeyVerifiedAt || Date.now() - payload.saPasskeyVerifiedAt > SA_PASSKEY_TTL_MS)
+      ) {
+        res.status(401).json({
+          requiresPasskey: true,
+          error: '15-minute Super Admin passkey verification required.',
+        });
+        return;
+      }
+    }
+
     req.authUser = {
       userId: user.id,
       restaurantId: effectiveRestaurantId,
@@ -366,6 +446,7 @@ function requireAuth(allowedRoles?: UserRole[]) {
         user.role === 'super_admin' || user.role === 'restaurant_owner'
           ? 'both'
           : normalizeStaffServiceScope(user.serviceScope),
+      saPasskeyVerifiedAt: payload.saPasskeyVerifiedAt,
     };
     next();
   };
@@ -1986,7 +2067,7 @@ ${compactItems}`;
   const issueEmailToken = (
     db: ReturnType<typeof loadDb>,
     userId: string,
-    kind: 'verify_email' | 'reset_password' | 'unlock_property',
+    kind: 'verify_email' | 'reset_password' | 'unlock_property' | 'sa_unlock',
     ttlMs: number,
     restaurantId?: string,
   ): string => {
@@ -2010,6 +2091,107 @@ ${compactItems}`;
       createdAt: new Date().toISOString(),
     });
     return token;
+  };
+
+  const recordSuperAdminFailure = async (
+    db: ReturnType<typeof loadDb>,
+    req: Request,
+    user: { id: string; email: string; name: string },
+    guessPasskey?: string,
+  ): Promise<{ status: number; error: string; lockedUntil?: number; blocked?: boolean }> => {
+    if (!db.superAdminSecurity) db.superAdminSecurity = {};
+    const sec = db.superAdminSecurity[user.id] ?? {
+      failedAttempts: 0,
+      lockedUntil: 0,
+      consecutiveLockouts: 0,
+      blocked: false,
+      guessSummaries: [],
+    };
+
+    if (guessPasskey !== undefined) {
+      const closeness = computePasskeyCloseness(guessPasskey, getSuperAdminPasskey());
+      sec.guessSummaries = [...(sec.guessSummaries ?? []).slice(-14), closeness.summary];
+    } else {
+      sec.guessSummaries = [...(sec.guessSummaries ?? []).slice(-14), 'Wrong password attempt'];
+    }
+
+    sec.failedAttempts += 1;
+    if (sec.failedAttempts >= SA_PASSKEY_MAX_ATTEMPTS) {
+      sec.failedAttempts = 0;
+      sec.consecutiveLockouts += 1;
+
+      if (sec.consecutiveLockouts >= SA_MAX_LOCKOUTS_BEFORE_BLOCK) {
+        sec.blocked = true;
+        sec.blockedAt = new Date().toISOString();
+        sec.lockedUntil = 0;
+        db.superAdminSecurity[user.id] = sec;
+        const unlockToken = issueEmailToken(db, user.id, 'sa_unlock', 24 * 60 * 60 * 1000);
+        saveDb(db);
+
+        const { device, location } = getRequestDeviceAndLocation(req);
+        const unlockUrl = `${getBaseOrigin(req)}/api/auth/sa-unlock?token=${encodeURIComponent(unlockToken)}`;
+        const passkeyMetrics = (sec.guessSummaries ?? []).filter((s) => s.includes('% similarity'));
+        const highestSim = passkeyMetrics.reduce((max, s) => {
+          const m = s.match(/^(\d+)%/);
+          return m ? Math.max(max, Number(m[1])) : max;
+        }, 0);
+        const conclusion =
+          passkeyMetrics.length === 0
+            ? 'Repeated wrong password attempts (no passkey guesses).'
+            : highestSim >= 65
+              ? `HIGH RISK (${highestSim}% peak passkey match) — attacker may have partial knowledge of the passkey.`
+              : highestSim >= 35
+                ? `MODERATE (${highestSim}% peak passkey match) — partial character overlap.`
+                : `LOW SIMILARITY (${highestSim}% peak passkey match) — likely random/automated guessing.`;
+
+        void sendPlatformEmail({
+          to: SA_DEV_ALERT_EMAIL,
+          subject: `🚨 URGENT: Super Admin Blocked (${user.email}) — 3 Consecutive Lockouts`,
+          html: `
+            <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #fecaca;border-radius:16px;color:#0f172a;">
+              <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#dc2626;margin:0 0 8px;">TheZeroes Security Alert</p>
+              <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;">Super Admin Blocked After 3 Lockouts</h2>
+              <p style="margin:0 0 12px;font-size:14px;color:#334155;">
+                Account <strong>${user.email}</strong> (${user.name}) hit 5 failed attempts 3 times in a row and has been <strong>blocked</strong>.
+              </p>
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;font-size:13px;line-height:1.6;margin-bottom:16px;">
+                <div><strong>Device:</strong> ${device}</div>
+                <div><strong>Location:</strong> ${location}</div>
+                <div><strong>Passkey Closeness Conclusion:</strong> ${conclusion}</div>
+              </div>
+              <p style="margin:0 0 12px;font-size:12px;color:#64748b;">Recent attempt breakdown: ${(sec.guessSummaries ?? []).slice(-6).join(' · ')}</p>
+              <a href="${unlockUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;border-radius:10px;">
+                Unlock Super Admin Account
+              </a>
+            </div>
+          `,
+        });
+
+        return {
+          status: 423,
+          blocked: true,
+          error:
+            'Super Admin access is blocked after 3 consecutive lockouts. A security alert with an unlock link has been sent to the developer.',
+        };
+      }
+
+      sec.lockedUntil = Date.now() + SA_LOCKOUT_MS;
+      db.superAdminSecurity[user.id] = sec;
+      saveDb(db);
+      return {
+        status: 429,
+        lockedUntil: sec.lockedUntil,
+        error: `Too many wrong attempts (5/5). Super Admin locked for 5 minutes (lockout ${sec.consecutiveLockouts}/3).`,
+      };
+    }
+
+    db.superAdminSecurity[user.id] = sec;
+    saveDb(db);
+    const remaining = SA_PASSKEY_MAX_ATTEMPTS - sec.failedAttempts;
+    return {
+      status: 401,
+      error: `Invalid Super Admin credentials or passkey. ${remaining} attempt(s) left before 5-minute lock.`,
+    };
   };
 
   const buildVerifyEmailHtml = ({
@@ -2072,24 +2254,94 @@ ${compactItems}`;
   const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
   const loginAttemptTracker = new Map<string, { count: number; lockedUntil: number }>();
 
-  app.post('/api/auth/login', (req, res) => {
-    const { email, password, unlockToken } = req.body as {
+  app.post('/api/auth/login', async (req, res) => {
+    const { email, password, unlockToken, passkey } = req.body as {
       email?: string;
       password?: string;
       unlockToken?: string;
+      passkey?: string;
     };
     const cleanEmail = String(email ?? '').trim().toLowerCase();
     const rawPassword = String(password ?? '');
+    const rawPasskey = typeof passkey === 'string' ? passkey.trim() : undefined;
 
     if (!cleanEmail || !rawPassword) {
       res.status(400).json({ error: 'Email and password are required.' });
       return;
     }
 
+    const db = loadDb();
+    const candidateUser = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+
+    // Super Admin uses strict 5-try / 5-min lock / 3-lockout block + Passkey verification
+    if (candidateUser && candidateUser.role === 'super_admin') {
+      if (!candidateUser.active) {
+        res.status(403).json({ error: 'This Super Admin account is deactivated.' });
+        return;
+      }
+      const sec = db.superAdminSecurity?.[candidateUser.id];
+      const now = Date.now();
+      if (sec?.blocked) {
+        res.status(423).json({
+          blocked: true,
+          error:
+            'Super Admin access is blocked after 3 consecutive lockouts. Check the developer unlock email.',
+        });
+        return;
+      }
+      if (sec && sec.lockedUntil > now) {
+        const minsLeft = Math.ceil((sec.lockedUntil - now) / 60000);
+        res.status(429).json({
+          lockedUntil: sec.lockedUntil,
+          error: `Super Admin is locked. Try again in ${minsLeft} minute(s).`,
+        });
+        return;
+      }
+      if (rawPasskey === undefined || rawPasskey === '') {
+        res.status(401).json({
+          requiresPasskey: true,
+          error: 'Super Admin Passkey is required alongside your password.',
+        });
+        return;
+      }
+      const pwOk = verifyPassword(rawPassword, candidateUser.passwordHash);
+      const pkOk = rawPasskey === getSuperAdminPasskey();
+      if (!pwOk || !pkOk) {
+        const failRes = await recordSuperAdminFailure(
+          db,
+          req,
+          candidateUser,
+          pwOk && !pkOk ? rawPasskey : undefined,
+        );
+        res.status(failRes.status).json({
+          error: failRes.error,
+          requiresPasskey: true,
+          ...(failRes.lockedUntil ? { lockedUntil: failRes.lockedUntil } : {}),
+          ...(failRes.blocked ? { blocked: true } : {}),
+        });
+        return;
+      }
+
+      if (db.superAdminSecurity?.[candidateUser.id]) {
+        db.superAdminSecurity[candidateUser.id] = {
+          failedAttempts: 0,
+          lockedUntil: 0,
+          consecutiveLockouts: 0,
+          blocked: false,
+          guessSummaries: [],
+        };
+        saveDb(db);
+      }
+    }
+
     const attemptKey = `${req.ip ?? 'local'}:${cleanEmail}`;
     const now = Date.now();
     const currentAttempt = loginAttemptTracker.get(attemptKey);
-    if (currentAttempt && currentAttempt.lockedUntil > now) {
+    if (
+      (!candidateUser || candidateUser.role !== 'super_admin') &&
+      currentAttempt &&
+      currentAttempt.lockedUntil > now
+    ) {
       const minsLeft = Math.ceil((currentAttempt.lockedUntil - now) / 60000);
       res.status(429).json({
         error: `Too many wrong password attempts. Locked for ${minsLeft} minute(s).`,
@@ -2098,8 +2350,7 @@ ${compactItems}`;
       return;
     }
 
-    const db = loadDb();
-    const user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    const user = candidateUser;
     if (!user || !user.active || !verifyPassword(rawPassword, user.passwordHash)) {
       const nextCount =
         currentAttempt && currentAttempt.lockedUntil <= now ? currentAttempt.count + 1 : 1;
@@ -2174,16 +2425,19 @@ ${compactItems}`;
     }
 
     const activeRestaurantId = restaurant?.id ?? user.restaurantId;
+    const saPasskeyVerifiedAt = user.role === 'super_admin' ? Date.now() : undefined;
     const token = signToken({
       userId: user.id,
       restaurantId: activeRestaurantId,
       role: user.role,
+      ...(saPasskeyVerifiedAt ? { saPasskeyVerifiedAt } : {}),
     });
 
     res.json({
       token,
       user: { ...toPublicUser(user), restaurantId: activeRestaurantId },
       restaurant,
+      ...(saPasskeyVerifiedAt ? { saPasskeyVerifiedAt } : {}),
     });
   });
 
@@ -2426,6 +2680,7 @@ ${compactItems}`;
         return;
       }
       const activeRestaurantId = restaurant?.id ?? user.restaurantId;
+      // Google sign-in for Super Admin still requires Passkey verification on /superadmin
       const token = signToken({
         userId: user.id,
         restaurantId: activeRestaurantId,
@@ -2451,7 +2706,109 @@ ${compactItems}`;
     res.json({
       user: { ...toPublicUser(user), restaurantId: activeRestaurantId },
       restaurant,
+      ...(req.authUser?.saPasskeyVerifiedAt
+        ? { saPasskeyVerifiedAt: req.authUser.saPasskeyVerifiedAt }
+        : {}),
     });
+  });
+
+  // Super Admin 15-minute Passkey Verification
+  app.post(
+    '/api/super/verify-passkey',
+    requireAuth(['super_admin']),
+    async (req: AuthedRequest, res) => {
+      const passkey = String((req.body as { passkey?: string })?.passkey ?? '').trim();
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId && u.active);
+      if (!user) {
+        res.status(401).json({ error: 'Super Admin account not found.' });
+        return;
+      }
+      const sec = db.superAdminSecurity?.[user.id];
+      const now = Date.now();
+      if (sec?.blocked) {
+        res.status(423).json({
+          blocked: true,
+          error: 'Super Admin access is blocked. Check the developer unlock email.',
+        });
+        return;
+      }
+      if (sec && sec.lockedUntil > now) {
+        const minsLeft = Math.ceil((sec.lockedUntil - now) / 60000);
+        res.status(429).json({
+          lockedUntil: sec.lockedUntil,
+          error: `Super Admin is locked. Try again in ${minsLeft} minute(s).`,
+        });
+        return;
+      }
+      if (!passkey || passkey !== getSuperAdminPasskey()) {
+        const failRes = await recordSuperAdminFailure(db, req, user, passkey);
+        res.status(failRes.status).json({
+          error: failRes.error,
+          requiresPasskey: true,
+          ...(failRes.lockedUntil ? { lockedUntil: failRes.lockedUntil } : {}),
+          ...(failRes.blocked ? { blocked: true } : {}),
+        });
+        return;
+      }
+
+      if (db.superAdminSecurity?.[user.id]) {
+        db.superAdminSecurity[user.id] = {
+          failedAttempts: 0,
+          lockedUntil: 0,
+          consecutiveLockouts: 0,
+          blocked: false,
+          guessSummaries: [],
+        };
+        saveDb(db);
+      }
+
+      const saPasskeyVerifiedAt = Date.now();
+      const token = signToken({
+        userId: user.id,
+        restaurantId: null,
+        role: 'super_admin',
+        saPasskeyVerifiedAt,
+      });
+      res.json({
+        token,
+        user: toPublicUser(user),
+        restaurant: null,
+        saPasskeyVerifiedAt,
+      });
+    },
+  );
+
+  // Developer 1-Click Unlock for Blocked Super Admin
+  app.get('/api/auth/sa-unlock', (req, res) => {
+    const token = String(req.query.token ?? '').trim();
+    const db = loadDb();
+    const idx = (db.authTokens ?? []).findIndex(
+      (t) =>
+        t.token === token &&
+        t.kind === 'sa_unlock' &&
+        Date.parse(t.expiresAt) >= Date.now(),
+    );
+    if (idx === -1) {
+      res.status(400).send(
+        '<html><body style="font-family:Inter,sans-serif;padding:40px;text-align:center;"><h2>Invalid or expired unlock link.</h2></body></html>',
+      );
+      return;
+    }
+    const record = db.authTokens![idx];
+    db.authTokens!.splice(idx, 1);
+    if (!db.superAdminSecurity) db.superAdminSecurity = {};
+    db.superAdminSecurity[record.userId] = {
+      failedAttempts: 0,
+      lockedUntil: 0,
+      consecutiveLockouts: 0,
+      blocked: false,
+      guessSummaries: [],
+    };
+    saveDb(db);
+    res.send(
+      '<html><body style="font-family:Inter,sans-serif;padding:40px;text-align:center;background:#f8fafc;"><div style="max-width:440px;margin:0 auto;background:#fff;padding:28px;border-radius:16px;border:1px solid #e2e8f0;"><h2 style="color:#16a34a;margin-top:0;">Super Admin Unlocked</h2><p style="color:#334155;font-size:14px;">Lockout counters and block status have been reset. You can now sign in at <a href="/superadmin">/superadmin</a>.</p></div></body></html>',
+    );
   });
 
   app.patch(

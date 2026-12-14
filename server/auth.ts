@@ -41,6 +41,7 @@ export interface TokenPayload {
   userId: string;
   restaurantId: string | null;
   role: UserRole;
+  saPasskeyVerifiedAt?: number;
   exp: number;
 }
 

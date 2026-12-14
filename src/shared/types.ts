@@ -189,6 +189,7 @@ export interface AuthSession {
   token: string;
   user: StaffUser;
   restaurant: Restaurant | null;
+  saPasskeyVerifiedAt?: number;
 }
 
 export type TableAccessRequestStatus = 'pending' | 'approved' | 'denied';
