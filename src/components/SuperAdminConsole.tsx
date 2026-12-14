@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -76,6 +76,8 @@ interface SuperAdminConsoleProps {
 }
 
 const SA_PASSKEY_TTL_MS = 15 * 60 * 1000;
+const SA_IDLE_LOCK_MS = 5 * 60 * 1000;
+const SA_PASSKEY_WARNING_MS = 60 * 1000;
 
 export function SuperAdminConsole({
   session,
@@ -163,27 +165,64 @@ export function SuperAdminConsole({
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [passkeyLockedUntil, setPasskeyLockedUntil] = useState<number | null>(null);
   const [passkeyBlocked, setPasskeyBlocked] = useState(false);
+  const [passkeyWarningSeconds, setPasskeyWarningSeconds] = useState<number | null>(null);
+  const [passkeyLockReason, setPasskeyLockReason] = useState<'expired' | 'idle' | 'manual'>('expired');
+  const lastActivityAtRef = useRef<number>(Date.now());
   const [, setPasskeyTick] = useState(0);
+
+  useEffect(() => {
+    const bumpActivity = () => {
+      if (!passkeyRequired) {
+        lastActivityAtRef.current = Date.now();
+      }
+    };
+    const events: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'keydown',
+      'mousedown',
+      'touchstart',
+      'scroll',
+    ];
+    events.forEach((ev) => window.addEventListener(ev, bumpActivity, { passive: true }));
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, bumpActivity));
+    };
+  }, [passkeyRequired]);
 
   useEffect(() => {
     const verifiedAt = session.saPasskeyVerifiedAt;
     if (!verifiedAt) {
+      setPasskeyLockReason('expired');
       setPasskeyRequired(true);
+      setPasskeyWarningSeconds(null);
       return;
     }
-    const remaining = SA_PASSKEY_TTL_MS - (Date.now() - verifiedAt);
-    if (remaining <= 0) {
-      setPasskeyRequired(true);
-      setData(null);
-      return;
-    }
-    setPasskeyRequired(false);
-    const timeoutId = window.setTimeout(() => {
-      setPasskeyRequired(true);
-      setData(null);
-    }, remaining);
-    return () => window.clearTimeout(timeoutId);
-  }, [session.saPasskeyVerifiedAt]);
+
+    const checkTimers = () => {
+      const now = Date.now();
+      const ttlRemaining = SA_PASSKEY_TTL_MS - (now - verifiedAt);
+      const idleRemaining = SA_IDLE_LOCK_MS - (now - lastActivityAtRef.current);
+      const effectiveRemaining = Math.min(ttlRemaining, idleRemaining);
+
+      if (effectiveRemaining <= 0) {
+        setPasskeyLockReason(idleRemaining <= 0 && ttlRemaining > 0 ? 'idle' : 'expired');
+        setPasskeyWarningSeconds(null);
+        setPasskeyRequired(true);
+        setData(null);
+        return;
+      }
+
+      if (!passkeyRequired && effectiveRemaining <= SA_PASSKEY_WARNING_MS) {
+        setPasskeyWarningSeconds(Math.max(1, Math.ceil(effectiveRemaining / 1000)));
+      } else {
+        setPasskeyWarningSeconds(null);
+      }
+    };
+
+    checkTimers();
+    const intervalId = window.setInterval(checkTimers, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [session.saPasskeyVerifiedAt, passkeyRequired]);
 
   useEffect(() => {
     if (!passkeyLockedUntil) return;
@@ -272,6 +311,8 @@ export function SuperAdminConsole({
       setPasskeyInput('');
       setPasskeyLockedUntil(null);
       setPasskeyBlocked(false);
+      setPasskeyWarningSeconds(null);
+      lastActivityAtRef.current = Date.now();
       setPasskeyRequired(false);
       onUpdateSession?.(updated);
     } catch (err) {
@@ -2248,6 +2289,33 @@ export function SuperAdminConsole({
       </nav>
 
       <AnimatePresence>
+        {passkeyWarningSeconds !== null && !passkeyRequired && !accountBlockedReason && (
+          <motion.div
+            initial={{ opacity: 0, y: -12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-full bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-md border border-black/10 dark:border-white/15 shadow-lg px-4 py-2 text-xs"
+          >
+            <Lock className="w-3.5 h-3.5 text-[#FF9500] shrink-0" />
+            <span className="font-medium text-black dark:text-white whitespace-nowrap">
+              Security check in 0:{String(passkeyWarningSeconds).padStart(2, '0')}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setPasskeyLockReason('manual');
+                setPasskeyRequired(true);
+              }}
+              className="px-3 py-1 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white font-semibold transition-colors cursor-pointer whitespace-nowrap ios-press"
+            >
+              Verify Now
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {passkeyRequired && !accountBlockedReason && (
           <motion.div
             initial={{ opacity: 0 }}
@@ -2271,7 +2339,9 @@ export function SuperAdminConsole({
                   Super Admin Passkey
                 </h2>
                 <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
-                  Re-verify your passkey every 15 minutes to continue managing the platform.
+                  {passkeyLockReason === 'idle'
+                    ? 'Locked after 5 minutes of inactivity. Enter your passkey to resume.'
+                    : 'Re-verify your passkey every 15 minutes to continue managing the platform.'}
                 </p>
               </div>
               {passkeyError && (
@@ -2291,10 +2361,23 @@ export function SuperAdminConsole({
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={onLogout}
+                  onClick={
+                    passkeyLockReason === 'manual' &&
+                    session.saPasskeyVerifiedAt &&
+                    Date.now() - session.saPasskeyVerifiedAt < SA_PASSKEY_TTL_MS
+                      ? () => {
+                          setPasskeyRequired(false);
+                          setPasskeyError(null);
+                        }
+                      : onLogout
+                  }
                   className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black dark:text-white text-sm font-semibold transition-colors cursor-pointer ios-press"
                 >
-                  Sign Out
+                  {passkeyLockReason === 'manual' &&
+                  session.saPasskeyVerifiedAt &&
+                  Date.now() - session.saPasskeyVerifiedAt < SA_PASSKEY_TTL_MS
+                    ? 'Later'
+                    : 'Sign Out'}
                 </button>
                 <button
                   type="submit"
