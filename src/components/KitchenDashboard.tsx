@@ -367,7 +367,7 @@ export function KitchenDashboard({
 
   return (
     <div
-      className={`min-h-screen flex flex-col transition-colors ${
+      className={`${embeddedInSandbox ? 'min-h-full' : 'min-h-screen'} flex flex-col transition-colors ${
         isLight ? 'bg-[#F2F2F7] text-slate-950' : 'bg-[#000000] text-white'
       }`}
     >
@@ -380,20 +380,22 @@ export function KitchenDashboard({
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() =>
-              window.history.length > 1 ? window.history.back() : onNavigate('/')
-            }
-            aria-label="Exit kitchen display"
-            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer ios-press ${
-              isLight
-                ? 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-slate-900'
-                : 'bg-white/10 hover:bg-white/15 text-white'
-            }`}
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+          {!embeddedInSandbox && (
+            <button
+              type="button"
+              onClick={() =>
+                window.history.length > 1 ? window.history.back() : onNavigate('/')
+              }
+              aria-label="Exit kitchen display"
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer ios-press ${
+                isLight
+                  ? 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-slate-900'
+                  : 'bg-white/10 hover:bg-white/15 text-white'
+              }`}
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
           <div className="flex items-center gap-2.5 min-w-0">
             <ChefHat className={`w-5 h-5 shrink-0 ${isLight ? 'text-[#007AFF]' : 'text-[#0A84FF]'}`} />
             <div className="min-w-0">

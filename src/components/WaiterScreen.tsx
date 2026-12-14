@@ -465,19 +465,21 @@ export function WaiterScreen({
     currentUser.role === 'waiter' || currentUser.role === 'restaurant_owner';
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col overflow-x-hidden">
+    <div className={`${embeddedInSandbox ? 'min-h-full' : 'min-h-screen'} bg-[#F2F2F7] text-black flex flex-col overflow-x-hidden`}>
       <header className="ios-glass ios-chrome safe-top border-b-[0.5px] border-[#C6C6C8] px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() =>
-              window.history.length > 1 ? window.history.back() : onNavigate('/')
-            }
-            aria-label="Back to portal"
-            className="w-9 h-9 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 flex items-center justify-center text-black shrink-0 cursor-pointer ios-press"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+          {!embeddedInSandbox && (
+            <button
+              type="button"
+              onClick={() =>
+                window.history.length > 1 ? window.history.back() : onNavigate('/')
+              }
+              aria-label="Back to portal"
+              className="w-9 h-9 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 flex items-center justify-center text-black shrink-0 cursor-pointer ios-press"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-sm sm:text-base font-bold text-slate-950 truncate">

@@ -45,7 +45,9 @@ const findScroller = (
     if (typeof container === 'string') return document.querySelector(container);
     return 'current' in container ? container.current : container;
   }
-  if (target === 'page') return window;
+  if (target === 'page') {
+    return root.closest('[data-sandbox-scroller="true"]') || window;
+  }
   const parent = root.parentElement;
   if (!parent) return null;
   const scrolls = (node: Element) => {

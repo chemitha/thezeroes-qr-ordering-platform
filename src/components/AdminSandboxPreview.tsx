@@ -806,7 +806,7 @@ export function AdminSandboxPreview({
 
       {/* Active Sandbox Viewport (non-scrolling transformed frame so fixed bars stay pinned) */}
       <div className="flex-1 min-h-0 relative overflow-hidden [transform:translateZ(0)]">
-        <div className="h-full overflow-y-auto">
+        <div data-sandbox-scroller="true" className="h-full overflow-y-auto">
         {activeTab.kind === 'guest' && restaurantSlug && (
           <GuestMenuView
             key={`sandbox-guest-${restaurantSlug}-${locationType}-${guestReloadKey}`}

@@ -889,7 +889,7 @@ export function GuestMenuView({
     data.menuItems.find((m) => m.imageUrl)?.imageUrl;
 
   return (
-    <div className="min-h-screen bg-white text-black">
+    <div className={`${embeddedInSandbox ? 'min-h-full' : 'min-h-screen'} bg-white text-black`}>
       {/* Sliding Micro-Interaction Confirmation Chip */}
       <AnimatePresence>
         {toastChip && (
@@ -908,7 +908,7 @@ export function GuestMenuView({
         )}
       </AnimatePresence>
 
-      <div className="min-h-screen pb-32">
+      <div className={`${embeddedInSandbox ? 'min-h-full' : 'min-h-screen'} pb-32`}>
         {/* Full-Bleed Uber Eats / Candour Hero Cover Banner */}
         <div className="relative h-[176px] sm:h-[220px] w-full bg-[#1C1C1E] overflow-hidden">
           {heroPhotoUrl ? (
@@ -1022,7 +1022,14 @@ export function GuestMenuView({
                   pinCode={data.tableSession.code}
                   isSandbox={isSandboxPreview}
                   onGetPin={() => {
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    const scroller = embeddedInSandbox
+                      ? document.querySelector('[data-sandbox-scroller="true"]')
+                      : null;
+                    if (scroller) {
+                      scroller.scrollTo({ top: 0, behavior: 'smooth' });
+                    } else {
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
                   }}
                   onOpenShareCode={() => setTableCodeSheetOpen(true)}
                   onOpenWaiterBill={() => setServiceSheetOpen(true)}
