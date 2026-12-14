@@ -12,6 +12,7 @@ import { LoginModal } from './components/LoginModal';
 import { PortalLanding } from './components/PortalLanding';
 import { RestaurantAdmin } from './components/RestaurantAdmin';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
+import { TelegramQrScanner } from './components/TelegramQrScanner';
 import { WaiterScreen } from './components/WaiterScreen';
 import type { AuthSession, PlatformConfig, ThemePreference } from './shared/types';
 import { apiRequest } from './utils/api';
@@ -376,6 +377,15 @@ export default function App() {
   const menuMatch = pathname.match(/^\/menu\/([^/]+)\/([^/]+)\/?$/);
 
   const renderPage = () => {
+    if (pathname === '/scan' || pathname === '/menu' || pathname === '/menu/') {
+      return (
+        <TelegramQrScanner
+          onDetected={(targetPath) => navigate(targetPath)}
+          onBack={() => navigate('/')}
+        />
+      );
+    }
+
     if (menuMatch) {
       const slug = decodeURIComponent(menuMatch[1]);
       const tableCode = decodeURIComponent(menuMatch[2]);

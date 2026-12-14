@@ -39,6 +39,7 @@ import { playWaiterChime } from '../utils/sound';
 import { IosSheet } from './IosSheet';
 import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { WaiterBoardSkeleton } from './ui/RoleSkeletons';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 
 interface WorkspaceResponse {
@@ -624,7 +625,7 @@ export function WaiterScreen({
           </div>
 
           {loading ? (
-            <div className="h-44 bg-white rounded-[22px] ios-shadow-card animate-pulse" />
+            <WaiterBoardSkeleton />
           ) : readyOrders.length === 0 ? (
             <div className="bg-white rounded-[22px] ios-shadow-card p-8 text-center text-sm text-[#3C3C43]/70">
               All ready orders have been served. Waiting for kitchen alerts.

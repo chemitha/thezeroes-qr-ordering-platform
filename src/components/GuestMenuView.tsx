@@ -65,6 +65,7 @@ import { IosSwitch } from './ui/IosSwitch';
 import { MobileBottomBar } from './ui/MobileBottomBar';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { GuestMenuSkeleton } from './ui/RoleSkeletons';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import { applyThemeClass, syncGuestSessionTheme } from '../utils/theme';
 
@@ -798,16 +799,7 @@ export function GuestMenuView({
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 p-6 max-w-5xl mx-auto">
-        <div className="h-14 bg-white border border-slate-200 rounded-xl animate-pulse mb-6" />
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((n) => (
-            <div key={n} className="h-56 bg-white border border-slate-200 rounded-xl animate-pulse" />
-          ))}
-        </div>
-      </div>
-    );
+    return <GuestMenuSkeleton isDark={theme === 'dark'} />;
   }
 
   if (error || !data) {

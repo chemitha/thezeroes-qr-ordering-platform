@@ -44,6 +44,7 @@ import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
+import { SuperAdminTableSkeleton } from './ui/RoleSkeletons';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 
 interface SuperRestaurantRow extends Restaurant {
@@ -1048,7 +1049,7 @@ export function SuperAdminConsole({
         )}
 
         {/* Platform KPIs */}
-        {passkeyRequired && !data ? (
+        {(loading || passkeyRequired) && !data ? (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-hidden="true">
             {[0, 1, 2, 3].map((idx) => (
               <div
@@ -1373,7 +1374,7 @@ export function SuperAdminConsole({
         {tab === 'tenants' && (
           <div className="bg-white border border-black/8 rounded-[22px] overflow-hidden">
             {loading ? (
-              <div className="h-48 animate-pulse bg-[#F2F2F7]" />
+              <SuperAdminTableSkeleton />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">

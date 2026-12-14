@@ -191,13 +191,15 @@ export function PortalLanding({
           <nav className="hidden md:flex items-center gap-1 p-1 rounded-full bg-[#767680]/10 text-[13px] font-semibold text-[#3C3C43]">
             <button
               type="button"
-              disabled={!selectedLocationUid}
+              disabled={demoMode && !selectedLocationUid}
               onClick={() =>
-                selectedLocationUid && onNavigate(`/menu/${selectedSlug}/${selectedLocationUid}`)
+                demoMode
+                  ? selectedLocationUid && onNavigate(`/menu/${selectedSlug}/${selectedLocationUid}`)
+                  : onNavigate('/scan')
               }
               className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
-              Guest Menu
+              {demoMode ? 'Guest Menu' : 'Scan QR'}
             </button>
             <button
               type="button"
@@ -454,15 +456,24 @@ export function PortalLanding({
                   Guests scan the physical QR code at their table or hotel room to order. Staff and property admins sign in with verified credentials or Google Sign-In.
                 </p>
               </div>
-              <div className="mt-6 pt-5 border-t border-slate-800 flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-400">Staff &amp; Admin Portal</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/login')}
-                  className="px-4 py-2 bg-white text-slate-950 hover:bg-slate-100 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Sign In
-                </button>
+              <div className="mt-6 pt-5 border-t border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs text-slate-400">Guest QR &amp; Staff Portal</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/scan')}
+                    className="px-3.5 py-2 bg-white/12 text-white hover:bg-white/20 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Scan Table QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('/login')}
+                    className="px-4 py-2 bg-white text-slate-950 hover:bg-slate-100 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                </div>
               </div>
             </div>
             )}

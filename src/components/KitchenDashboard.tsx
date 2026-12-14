@@ -793,8 +793,23 @@ export function KitchenDashboard({
               </motion.span>
             </div>
 
-            {loading && col.key === 'received' ? (
-              <div className={`h-44 rounded-[18px] animate-pulse ${isLight ? 'bg-black/8' : 'bg-white/6'}`} />
+            {loading ? (
+              <div className="space-y-3 animate-pulse">
+                {[0, 1].map((idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-[18px] p-4 space-y-3 ${isLight ? 'bg-black/6' : 'bg-white/6'}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className={`h-5 w-24 rounded-full ${isLight ? 'bg-black/10' : 'bg-white/12'}`} />
+                      <div className={`h-4 w-12 rounded-full ${isLight ? 'bg-black/10' : 'bg-white/12'}`} />
+                    </div>
+                    <div className={`h-3.5 w-4/5 rounded-full ${isLight ? 'bg-black/8' : 'bg-white/10'}`} />
+                    <div className={`h-3.5 w-3/5 rounded-full ${isLight ? 'bg-black/8' : 'bg-white/10'}`} />
+                    <div className={`h-10 w-full rounded-full ${isLight ? 'bg-black/10' : 'bg-white/12'}`} />
+                  </div>
+                ))}
+              </div>
             ) : col.orders.length === 0 ? (
               <div className="flex-1 flex items-center justify-center py-12">
                 <p className={`text-[14px] font-medium text-center ${isLight ? 'text-slate-500' : 'text-[#8E8E93]'}`}>

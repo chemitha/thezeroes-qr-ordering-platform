@@ -79,6 +79,7 @@ import { MobileBottomBar, type MobileBottomNavItem } from './ui/MobileBottomBar'
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { StudioSidebar, type StudioSidebarItem } from './ui/StudioSidebar';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { AdminWorkspaceSkeleton } from './ui/RoleSkeletons';
 import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropModal';
 import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
@@ -1174,11 +1175,7 @@ export function RestaurantAdmin({
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 p-8">
-        <div className="max-w-6xl mx-auto h-64 bg-white border border-slate-200 rounded-xl animate-pulse" />
-      </div>
-    );
+    return <AdminWorkspaceSkeleton />;
   }
 
   if (!data) {
