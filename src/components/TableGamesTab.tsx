@@ -245,13 +245,15 @@ export function TableGamesTab({
   const [standings, setStandings] = useState<StandingRow[]>([]);
   const [recent, setRecent] = useState<GameScoreEntry[]>([]);
   const [hasPlayedThisSession, setHasPlayedThisSession] = useState(false);
-  const [showTapHint, setShowTapHint] = useState<boolean>(() => {
+  const hintKey = `tz_sb_hint_dismissed:${slug}:${tableNumber}:${playerName.trim() || 'guest'}`;
+  const [hintDismissed, setHintDismissed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem('tz_scoreboard_tap_hint_seen') !== '1';
+      return window.sessionStorage.getItem(hintKey) === '1';
     } catch {
-      return true;
+      return false;
     }
   });
+  const [showTapHint, setShowTapHint] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Tic-Tac-Toe state + Dopamine Trap stats
@@ -267,6 +269,7 @@ export function TableGamesTab({
   const [selectedIdx, setSelectedIdx] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
   const [memoryDone, setMemoryDone] = useState(false);
+  const [memoryLastPts, setMemoryLastPts] = useState(0);
   const memorizeTimerRef = useRef<number | null>(null);
 
   // Reflex Tap state (millisecond accurate via performance.now + rAF + pointerdown)
@@ -384,6 +387,8 @@ export function TableGamesTab({
     setNicknameError(null);
     try {
       window.sessionStorage.setItem(nicknameStorageKey, clean);
+      const nextHintKey = `tz_sb_hint_dismissed:${slug}:${tableNumber}:${clean}`;
+      setHintDismissed(window.sessionStorage.getItem(nextHintKey) === '1');
     } catch {
       // ignore
     }
@@ -546,6 +551,7 @@ export function TableGamesTab({
         if (matchedDeck.every((c) => c.matched)) {
           setMemoryDone(true);
           const pts = nextMoves <= 8 ? 20 : nextMoves <= 11 ? 15 : 10;
+          setMemoryLastPts(pts);
           void submitScore('memory', pts, `${nextMoves} moves`);
         }
       } else {
@@ -606,13 +612,36 @@ export function TableGamesTab({
 
   const openFullScoreboard = () => {
     setShowTapHint(false);
+    setHintDismissed(true);
     try {
-      window.localStorage.setItem('tz_scoreboard_tap_hint_seen', '1');
+      window.sessionStorage.setItem(hintKey, '1');
     } catch {
       // ignore
     }
     setView('scoreboard');
   };
+
+  // Periodic "Tap to view all" hint: shows 2s, hides 18s, repeats until clicked once per guest/player
+  useEffect(() => {
+    if (!hasPlayedThisSession || hintDismissed || view === 'scoreboard') {
+      setShowTapHint(false);
+      return;
+    }
+    let hideTimer: number | null = null;
+    let loopTimer: number | null = null;
+    const runCycle = () => {
+      setShowTapHint(true);
+      hideTimer = window.setTimeout(() => {
+        setShowTapHint(false);
+        loopTimer = window.setTimeout(runCycle, 18000);
+      }, 2200);
+    };
+    runCycle();
+    return () => {
+      if (hideTimer) window.clearTimeout(hideTimer);
+      if (loopTimer) window.clearTimeout(loopTimer);
+    };
+  }, [hasPlayedThisSession, hintDismissed, view]);
 
   return (
     <div className="space-y-4">
@@ -757,17 +786,56 @@ export function TableGamesTab({
                     : `Player ${turn}'s turn`}
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 max-w-[260px] mx-auto">
-            {board.map((cell, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => handleTttCell(idx)}
-                className="aspect-square rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center cursor-pointer ios-press"
-              >
-                {cell === 'X' ? <SvgMarkX /> : cell === 'O' ? <SvgMarkO /> : null}
-              </button>
-            ))}
+          <div className="relative max-w-[260px] mx-auto">
+            <div className="grid grid-cols-3 gap-2.5">
+              {board.map((cell, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleTttCell(idx)}
+                  className="aspect-square rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center cursor-pointer ios-press"
+                >
+                  {cell === 'X' ? <SvgMarkX /> : cell === 'O' ? <SvgMarkO /> : null}
+                </button>
+              ))}
+            </div>
+
+            <AnimatePresence>
+              {tttResult && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={resetTtt}
+                  className="absolute inset-0 rounded-2xl bg-white/82 backdrop-blur-[3px] border border-black/10 flex flex-col items-center justify-center gap-1.5 cursor-pointer shadow-lg"
+                >
+                  <span
+                    className={`text-sm font-extrabold ${
+                      tttResult === 'X'
+                        ? 'text-[#15803D]'
+                        : tttResult === 'draw'
+                          ? 'text-[#007AFF]'
+                          : tttMode === 'bot'
+                            ? 'text-[#FF3B30]'
+                            : 'text-[#9333EA]'
+                    }`}
+                  >
+                    {tttResult === 'draw'
+                      ? 'Draw · +2 pts'
+                      : tttResult === 'X'
+                        ? 'You Win! +10 pts'
+                        : tttMode === 'bot'
+                          ? 'Bot Wins · -5 pts'
+                          : 'Player O Wins! +10 pts'}
+                  </span>
+                  <span className="px-3.5 py-1.5 rounded-full bg-black text-white text-xs font-bold inline-flex items-center gap-1.5">
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Tap to Restart
+                  </span>
+                </motion.button>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       )}
@@ -796,27 +864,50 @@ export function TableGamesTab({
             </button>
           </div>
 
-          <div className="grid grid-cols-4 gap-2.5 max-w-[320px] mx-auto">
-            {deck.map((card, idx) => {
-              const revealed = memorizing || card.flipped || card.matched;
-              return (
-                <button
-                  key={card.id}
+          <div className="relative max-w-[320px] mx-auto">
+            <div className="grid grid-cols-4 gap-2.5">
+              {deck.map((card, idx) => {
+                const revealed = memorizing || card.flipped || card.matched;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    disabled={memorizing}
+                    onClick={() => handleFlipCard(idx)}
+                    className={`aspect-square rounded-2xl text-2xl font-bold flex items-center justify-center transition-all cursor-pointer ios-press ${
+                      card.matched
+                        ? 'bg-[#34C759]/15 border border-[#34C759]/35'
+                        : revealed
+                          ? 'bg-white border-2 border-[#007AFF]'
+                          : 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43]/35'
+                    }`}
+                  >
+                    {revealed ? card.emoji : '?'}
+                  </button>
+                );
+              })}
+            </div>
+
+            <AnimatePresence>
+              {memoryDone && (
+                <motion.button
                   type="button"
-                  disabled={memorizing}
-                  onClick={() => handleFlipCard(idx)}
-                  className={`aspect-square rounded-2xl text-2xl font-bold flex items-center justify-center transition-all cursor-pointer ios-press ${
-                    card.matched
-                      ? 'bg-[#34C759]/15 border border-[#34C759]/35'
-                      : revealed
-                        ? 'bg-white border-2 border-[#007AFF]'
-                        : 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43]/35'
-                  }`}
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={resetMemory}
+                  className="absolute inset-0 rounded-2xl bg-white/85 backdrop-blur-[3px] border border-black/10 flex flex-col items-center justify-center gap-1.5 cursor-pointer shadow-lg"
                 >
-                  {revealed ? card.emoji : '?'}
-                </button>
-              );
-            })}
+                  <span className="text-sm font-extrabold text-[#15803D]">
+                    Matched in {moves} moves · +{memoryLastPts} pts!
+                  </span>
+                  <span className="px-3.5 py-1.5 rounded-full bg-black text-white text-xs font-bold inline-flex items-center gap-1.5">
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Tap to Restart
+                  </span>
+                </motion.button>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       )}
