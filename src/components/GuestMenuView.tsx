@@ -1301,20 +1301,20 @@ export function GuestMenuView({
                   Get your 4-digit PIN for {locationText}
                 </div>
                 <p className="text-[13px] text-[#3C3C43]/75 mt-0.5">
-                  Browse freely now — share your 4-digit PIN with your waiter when ready to order.
+                  Browse freely · verify PIN when ordering.
                 </p>
                 {verifyError && (
                   <p className="text-xs font-semibold text-[#FF3B30] mt-1">{verifyError}</p>
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
               {isSandboxPreview && (
                 <button
                   type="button"
                   disabled={verifyBusy}
                   onClick={handleSkipSandboxPin}
-                  className="h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+                  className="h-9 sm:h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-[12px] font-semibold cursor-pointer disabled:opacity-60"
                 >
                   Skip PIN
                 </button>
