@@ -55,6 +55,8 @@ interface WaiterScreenProps {
   onLogout: () => void;
   theme?: ThemePreference;
   onToggleTheme?: (next: ThemePreference) => void;
+  embeddedInSandbox?: boolean;
+  previewStaff?: StaffUser | null;
 }
 
 export function WaiterScreen({
@@ -63,6 +65,8 @@ export function WaiterScreen({
   onLogout,
   theme = 'light',
   onToggleTheme,
+  embeddedInSandbox = false,
+  previewStaff = null,
 }: WaiterScreenProps) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
   const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
@@ -79,7 +83,7 @@ export function WaiterScreen({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const { guardAction, ownerGuardModal } = useOwnerActionGuard({
     scope: 'waiter',
-    isOwner: session.user.role === 'restaurant_owner',
+    isOwner: session.user.role === 'restaurant_owner' && !embeddedInSandbox,
     theme: 'light',
   });
 
@@ -108,18 +112,19 @@ export function WaiterScreen({
     loadData();
   }, [loadData]);
 
+  const effectiveActor = previewStaff ?? currentUser;
   const activeMode = resolveEffectiveServiceMode(
     restaurant?.provisionedServiceMode,
     restaurant?.activeServiceMode,
   );
   const effectiveScope =
-    currentUser.role === 'restaurant_owner'
+    effectiveActor.role === 'restaurant_owner'
       ? activeMode === 'tables'
         ? 'tables'
         : activeMode === 'rooms'
           ? 'rooms'
           : 'both'
-      : getEffectiveStaffScope(currentUser.serviceScope, activeMode);
+      : getEffectiveStaffScope(effectiveActor.serviceScope, activeMode);
 
   const handleWsEvent = useCallback(
     (event: WsEvent) => {
@@ -348,8 +353,8 @@ export function WaiterScreen({
   const scopedOrders = orders.filter((o) => {
     if (
       !canStaffAccessLocation(
-        currentUser.role,
-        currentUser.serviceScope,
+        effectiveActor.role,
+        effectiveActor.serviceScope,
         o.locationType,
         activeMode,
         o.tableNumber,
@@ -366,8 +371,8 @@ export function WaiterScreen({
   const scopedRequests = requests.filter((r) => {
     if (
       !canStaffAccessLocation(
-        currentUser.role,
-        currentUser.serviceScope,
+        effectiveActor.role,
+        effectiveActor.serviceScope,
         r.locationType,
         activeMode,
         r.tableNumber,
@@ -391,8 +396,8 @@ export function WaiterScreen({
     if (r.status !== 'pending') return false;
     if (
       !canStaffAccessLocation(
-        currentUser.role,
-        currentUser.serviceScope,
+        effectiveActor.role,
+        effectiveActor.serviceScope,
         r.locationType,
         activeMode,
         r.tableNumber,
@@ -410,8 +415,8 @@ export function WaiterScreen({
     if (s.status !== 'active') return false;
     if (
       !canStaffAccessLocation(
-        currentUser.role,
-        currentUser.serviceScope,
+        effectiveActor.role,
+        effectiveActor.serviceScope,
         s.locationType,
         activeMode,
         s.tableNumber,
@@ -652,9 +657,16 @@ export function WaiterScreen({
                             {isRoom ? 'Room Service Delivery' : 'Dining Table Service'}
                           </div>
                         </div>
-                        <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md tabular-nums shrink-0">
-                          READY · {order.orderNumber}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {order.isSandbox && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#007AFF] text-white">
+                              TEST
+                            </span>
+                          )}
+                          <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md tabular-nums">
+                            READY · {order.orderNumber}
+                          </span>
+                        </div>
                       </div>
 
                       <ul className="space-y-1.5 mb-4 text-sm text-slate-800">
@@ -762,8 +774,13 @@ export function WaiterScreen({
                             <KeyRound className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-base font-extrabold text-slate-950 tabular-nums">
-                              {locationTitle} · Enter Guest PIN
+                            <div className="text-base font-extrabold text-slate-950 tabular-nums flex items-center gap-2 flex-wrap">
+                              <span>{locationTitle} · Enter Guest PIN</span>
+                              {reqItem.isSandbox && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#007AFF] text-white">
+                                  PREVIEW
+                                </span>
+                              )}
                             </div>
                             <div className="text-xs text-slate-600">
                               Ask the guest at {locationTitle} for their 4-digit code ·{' '}

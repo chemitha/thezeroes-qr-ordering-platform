@@ -1301,7 +1301,8 @@ export function RestaurantAdmin({
     }
   };
 
-  const activeOrders = data.orders.filter(
+  const liveOrders = data.orders.filter((o) => !o.isSandbox);
+  const activeOrders = liveOrders.filter(
     (o) => o.status !== 'served' && o.status !== 'cancelled',
   );
   const locationSplit = splitLocationsByType(data.tables);
@@ -1322,17 +1323,19 @@ export function RestaurantAdmin({
   const activeTablesCount = tablesAllowed ? activeTableNumbers.size : 0;
   const activeRoomsCount = roomsAllowed ? activeRoomNumbers.size : 0;
 
-  const openRequests = (data.tableRequests ?? []).filter((r) => r.status === 'open');
+  const openRequests = (data.tableRequests ?? []).filter(
+    (r) => r.status === 'open' && !r.isSandbox,
+  );
   const feedbacks = data.feedbacks ?? [];
   const unresolvedFeedbackCount = feedbacks.filter(
     (f) => (f.status ?? 'new') !== 'resolved',
   ).length;
 
-  const todayRevenue = data.orders
+  const todayRevenue = liveOrders
     .filter((o) => o.status !== 'cancelled')
     .reduce((sum, o) => sum + o.subtotal, 0);
 
-  const filteredOrders = data.orders.filter((o) => {
+  const filteredOrders = liveOrders.filter((o) => {
     if (orderFilter !== 'all' && o.status !== orderFilter) return false;
     if (
       orderChannelFilter !== 'all' &&
@@ -1605,11 +1608,8 @@ export function RestaurantAdmin({
             </button>
             <button
               type="button"
-              disabled={!previewTargetCode}
-              onClick={() =>
-                previewTargetCode && onNavigate(`/menu/${data.restaurant.slug}/${previewTargetCode}`)
-              }
-              className="h-9 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ios-press"
+              onClick={() => onNavigate('/preview')}
+              className="h-9 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ios-press"
             >
               <span>Preview Guest Menu</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -1662,7 +1662,7 @@ export function RestaurantAdmin({
             <>
               <AdminOverview
                 activeMode={activeMode}
-                orders={data.orders}
+                orders={liveOrders}
                 activeOrdersCount={activeOrders.length}
                 todayRevenue={todayRevenue}
                 visibleTablesList={visibleTablesList}
@@ -1680,7 +1680,7 @@ export function RestaurantAdmin({
 
               <div className="hidden lg:block space-y-6">
                 <AdminSalesAnalytics
-                  orders={data.orders}
+                  orders={liveOrders}
                   menuItems={data.menuItems}
                   categories={data.categories}
                   activeServiceMode={activeMode}
@@ -1756,7 +1756,7 @@ export function RestaurantAdmin({
           {/* ANALYTICS */}
           {section === 'analytics' && (
             <AdminSalesAnalytics
-              orders={data.orders}
+              orders={liveOrders}
               menuItems={data.menuItems}
               categories={data.categories}
               activeServiceMode={activeMode}

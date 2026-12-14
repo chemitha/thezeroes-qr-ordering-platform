@@ -61,6 +61,9 @@ interface KitchenDashboardProps {
   onLogout: () => void;
   theme?: ThemePreference;
   onToggleTheme?: (next: ThemePreference) => void;
+  embeddedInSandbox?: boolean;
+  previewStaff?: StaffUser | null;
+  onSandboxOrderReady?: () => void;
 }
 
 export function KitchenDashboard({
@@ -69,6 +72,9 @@ export function KitchenDashboard({
   onLogout,
   theme = 'dark',
   onToggleTheme,
+  embeddedInSandbox = false,
+  previewStaff = null,
+  onSandboxOrderReady,
 }: KitchenDashboardProps) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
   const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
@@ -83,7 +89,7 @@ export function KitchenDashboard({
   const isLight = theme === 'light';
   const { guardAction, ownerGuardModal } = useOwnerActionGuard({
     scope: 'kds',
-    isOwner: session.user.role === 'restaurant_owner',
+    isOwner: session.user.role === 'restaurant_owner' && !embeddedInSandbox,
     theme,
   });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -180,18 +186,19 @@ export function KitchenDashboard({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const effectiveActor = previewStaff ?? currentUser;
   const activeMode = resolveEffectiveServiceMode(
     restaurant?.provisionedServiceMode,
     restaurant?.activeServiceMode,
   );
   const effectiveScope =
-    currentUser.role === 'restaurant_owner'
+    effectiveActor.role === 'restaurant_owner'
       ? activeMode === 'tables'
         ? 'tables'
         : activeMode === 'rooms'
           ? 'rooms'
           : 'both'
-      : getEffectiveStaffScope(currentUser.serviceScope, activeMode);
+      : getEffectiveStaffScope(effectiveActor.serviceScope, activeMode);
 
   const handleWsEvent = useCallback(
     (event: WsEvent) => {
@@ -259,6 +266,9 @@ export function KitchenDashboard({
         },
       );
       setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      if (res.order.isSandbox && status === 'ready') {
+        onSandboxOrderReady?.();
+      }
       setRejectTarget(null);
       setRejectReason('');
     } catch (err) {
@@ -299,8 +309,8 @@ export function KitchenDashboard({
   const scopedOrders = orders.filter((o) => {
     if (
       !canStaffAccessLocation(
-        currentUser.role,
-        currentUser.serviceScope,
+        effectiveActor.role,
+        effectiveActor.serviceScope,
         o.locationType,
         activeMode,
         o.tableNumber,
@@ -875,6 +885,11 @@ export function KitchenDashboard({
                             >
                               {order.orderNumber}
                             </span>
+                            {order.isSandbox && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#007AFF] text-white">
+                                TEST · Preview
+                              </span>
+                            )}
                           </div>
                           <div className={`text-[12px] font-bold mt-1 ${stageTheme.subText}`}>
                             {isRoom

@@ -128,6 +128,7 @@ export interface Order {
   subtotal: number;
   cancelReason?: string;
   idempotencyKey: string;
+  isSandbox?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -142,6 +143,7 @@ export interface TableRequest {
   type: TableRequestType;
   status: 'open' | 'acknowledged';
   note?: string;
+  isSandbox?: boolean;
   createdAt: string;
   acknowledgedAt?: string;
 }
@@ -206,6 +208,7 @@ export interface TableSession {
   failedAttemptsByDevice: Record<string, number>;
   lockedDeviceIds: string[];
   verifiedDeviceIds: string[];
+  isSandbox?: boolean;
 }
 
 export interface TableAccessRequest {
@@ -223,6 +226,7 @@ export interface TableAccessRequest {
   createdAt: string;
   resolvedAt?: string;
   resolvedByName?: string;
+  isSandbox?: boolean;
 }
 
 export type FeedbackStatus = 'new' | 'acknowledged' | 'resolved';

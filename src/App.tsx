@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { AdminSandboxPreview } from './components/AdminSandboxPreview';
 import { GuestMenuView } from './components/GuestMenuView';
 import { KitchenDashboard } from './components/KitchenDashboard';
 import { LoginModal } from './components/LoginModal';
@@ -307,11 +308,50 @@ export default function App() {
     if (menuMatch) {
       const slug = decodeURIComponent(menuMatch[1]);
       const tableCode = decodeURIComponent(menuMatch[2]);
+      const qs = new URLSearchParams(window.location.search);
+      const previewTokenParam = qs.get('previewToken') ?? undefined;
+      const locParam = qs.get('locationType');
+      const sandboxLocationType =
+        locParam === 'room' || locParam === 'table' ? locParam : undefined;
       return (
         <GuestMenuView
           slug={slug}
           tableCode={tableCode}
-          onExit={() => navigate('/')}
+          sandboxAuthToken={session?.token}
+          sandboxPreviewToken={previewTokenParam}
+          sandboxLocationType={sandboxLocationType}
+          onExit={() =>
+            navigate(tableCode.toLowerCase() === 'preview' ? '/admin' : '/')
+          }
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          onSyncTheme={setTheme}
+        />
+      );
+    }
+
+    if (pathname === '/preview') {
+      if (!session || session.user.role !== 'restaurant_owner') {
+        return (
+          <LoginModal
+            demoMode={platformStatus.demoMode}
+            onLogin={(email, password, unlockToken) =>
+              performLogin(email, password, '/preview', unlockToken)
+            }
+            onGoogleSuccess={(authRes) => {
+              setSession(authRes);
+              redirectByRole(authRes, '/preview');
+            }}
+            onNavigate={navigate}
+            onBack={() => navigate('/')}
+          />
+        );
+      }
+      return (
+        <AdminSandboxPreview
+          session={session}
+          onNavigate={navigate}
+          onLogout={handleLogout}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSyncTheme={setTheme}

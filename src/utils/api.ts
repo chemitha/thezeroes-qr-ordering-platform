@@ -59,7 +59,7 @@ export async function apiRequest<T>(
 
 export function useRestaurantSocket(
   subscription:
-    | { mode: 'guest'; restaurantSlug: string }
+    | { mode: 'guest'; restaurantSlug: string; isSandbox?: boolean }
     | { mode: 'staff'; token: string }
     | null,
   onEvent: (event: WsEvent) => void,
@@ -69,7 +69,7 @@ export function useRestaurantSocket(
 
   const modeKey =
     subscription?.mode === 'guest'
-      ? `guest:${subscription.restaurantSlug}`
+      ? `guest:${subscription.restaurantSlug}:${subscription.isSandbox ? 'sandbox' : 'live'}`
       : subscription?.mode === 'staff'
         ? `staff:${subscription.token}`
         : '';
@@ -96,6 +96,7 @@ export function useRestaurantSocket(
             JSON.stringify({
               type: 'subscribe_guest',
               restaurantSlug: subscription.restaurantSlug,
+              ...(subscription.isSandbox ? { isSandbox: true } : {}),
             }),
           );
         } else {

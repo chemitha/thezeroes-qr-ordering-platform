@@ -188,3 +188,63 @@ export function verifyCompactTableInviteToken(
     return false;
   }
 }
+
+export interface AdminPreviewTokenPayload {
+  kind: 'admin_preview';
+  restaurantId: string;
+  userId: string;
+  exp: number;
+}
+
+export function signAdminPreviewToken(
+  payload: Omit<AdminPreviewTokenPayload, 'kind' | 'exp'>,
+  ttlSeconds = 60 * 60 * 2,
+): string {
+  const fullPayload: AdminPreviewTokenPayload = {
+    kind: 'admin_preview',
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyAdminPreviewToken(token: string): AdminPreviewTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  try {
+    const expectedSig = crypto
+      .createHmac('sha256', getSessionSecret())
+      .update(encoded)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64url').toString('utf8'),
+    ) as AdminPreviewTokenPayload;
+    if (
+      parsed.kind !== 'admin_preview' ||
+      !parsed.restaurantId ||
+      !parsed.userId ||
+      typeof parsed.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (parsed.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}

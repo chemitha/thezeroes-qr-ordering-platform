@@ -136,6 +136,11 @@ interface GuestMenuViewProps {
   theme: ThemePreference;
   onToggleTheme: (next: ThemePreference) => void;
   onSyncTheme?: (next: ThemePreference) => void;
+  sandboxAuthToken?: string;
+  sandboxPreviewToken?: string;
+  sandboxLocationType?: ServiceLocationType;
+  embeddedInSandbox?: boolean;
+  onSandboxEvent?: (event: 'pin_requested' | 'order_placed' | 'waiter_called') => void;
 }
 
 function generateIdempotencyKey(): string {
@@ -170,7 +175,13 @@ export function GuestMenuView({
   theme,
   onToggleTheme,
   onSyncTheme,
+  sandboxAuthToken,
+  sandboxPreviewToken,
+  sandboxLocationType,
+  embeddedInSandbox = false,
+  onSandboxEvent,
 }: GuestMenuViewProps) {
+  const isSandboxPreview = tableCode.toLowerCase() === 'preview';
   const [guestDeviceId] = useState<string>(getOrCreateGuestDeviceId);
   const [lang, setLang] = useState<Language>('en');
   const [data, setData] = useState<PublicMenuResponse | null>(null);
@@ -304,8 +315,16 @@ export function GuestMenuView({
 
   const loadMenu = useCallback(async () => {
     try {
+      const params = new URLSearchParams({ deviceId: guestDeviceId });
+      if (isSandboxPreview && sandboxPreviewToken) {
+        params.set('previewToken', sandboxPreviewToken);
+      }
+      if (isSandboxPreview && sandboxLocationType) {
+        params.set('locationType', sandboxLocationType);
+      }
       const res = await apiRequest<PublicMenuResponse>(
-        `/api/public/menu/${encodeURIComponent(slug)}/${encodeURIComponent(tableCode)}?deviceId=${encodeURIComponent(guestDeviceId)}`,
+        `/api/public/menu/${encodeURIComponent(slug)}/${encodeURIComponent(tableCode)}?${params.toString()}`,
+        isSandboxPreview && sandboxAuthToken ? { token: sandboxAuthToken } : undefined,
       );
       setData(res);
       setError(null);
@@ -314,7 +333,7 @@ export function GuestMenuView({
     } finally {
       setLoading(false);
     }
-  }, [slug, tableCode, guestDeviceId]);
+  }, [slug, tableCode, guestDeviceId, isSandboxPreview, sandboxAuthToken, sandboxPreviewToken, sandboxLocationType]);
 
   useEffect(() => {
     setLoading(true);
@@ -403,7 +422,10 @@ export function GuestMenuView({
     [data, loadMenu, guestDeviceId],
   );
 
-  useRestaurantSocket({ mode: 'guest', restaurantSlug: slug }, handleWsEvent);
+  useRestaurantSocket(
+    { mode: 'guest', restaurantSlug: slug, isSandbox: isSandboxPreview },
+    handleWsEvent,
+  );
 
   const openItemModal = (item: MenuItem) => {
     if (item.soldOut) return;
@@ -560,17 +582,52 @@ export function GuestMenuView({
         hasActiveSession?: boolean;
       }>('/api/public/table-access/request', {
         method: 'POST',
+        token: isSandboxPreview ? sandboxAuthToken : undefined,
         body: {
           slug: data.restaurant.slug,
-          tableCode: data.table.qrCodeToken ?? tableCode,
+          tableCode: isSandboxPreview ? 'preview' : (data.table.qrCodeToken ?? tableCode),
           guestDeviceId,
+          ...(isSandboxPreview && sandboxPreviewToken ? { previewToken: sandboxPreviewToken } : {}),
+          ...(isSandboxPreview && sandboxLocationType ? { locationType: sandboxLocationType } : {}),
         },
       });
       setData((prev) =>
         prev ? { ...prev, tableSession: res.tableSession } : prev,
       );
+      if (isSandboxPreview) {
+        onSandboxEvent?.('pin_requested');
+      }
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : 'Could not send request.');
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleSkipSandboxPin = async () => {
+    if (!data || !isSandboxPreview || verifyBusy) return;
+    setVerifyBusy(true);
+    setVerifyError(null);
+    try {
+      const res = await apiRequest<{
+        verified: boolean;
+        tableSession: PublicTableSessionState;
+      }>('/api/tenant/sandbox/skip-pin', {
+        method: 'POST',
+        token: sandboxAuthToken,
+        body: {
+          slug: data.restaurant.slug,
+          guestDeviceId,
+          ...(sandboxPreviewToken ? { previewToken: sandboxPreviewToken } : {}),
+          ...(sandboxLocationType ? { locationType: sandboxLocationType } : {}),
+        },
+      });
+      setData((prev) =>
+        prev ? { ...prev, tableSession: res.tableSession } : prev,
+      );
+      setFeedbackMsg('Preview PIN skipped — you can now place test orders.');
+    } catch (err) {
+      setVerifyError(err instanceof Error ? err.message : 'Could not skip preview PIN.');
     } finally {
       setVerifyBusy(false);
     }
@@ -587,11 +644,14 @@ export function GuestMenuView({
         tableSession: PublicTableSessionState;
       }>('/api/public/table-access/verify', {
         method: 'POST',
+        token: isSandboxPreview ? sandboxAuthToken : undefined,
         body: {
           slug: data.restaurant.slug,
-          tableCode: data.table.qrCodeToken ?? tableCode,
+          tableCode: isSandboxPreview ? 'preview' : (data.table.qrCodeToken ?? tableCode),
           guestDeviceId,
           code: codeInput,
+          ...(isSandboxPreview && sandboxPreviewToken ? { previewToken: sandboxPreviewToken } : {}),
+          ...(isSandboxPreview && sandboxLocationType ? { locationType: sandboxLocationType } : {}),
         },
       });
       setData((prev) =>
@@ -621,12 +681,15 @@ export function GuestMenuView({
         '/api/public/orders',
         {
           method: 'POST',
+          token: isSandboxPreview ? sandboxAuthToken : undefined,
           body: {
             slug: data.restaurant.slug,
-            tableCode: data.table.qrCodeToken ?? tableCode,
+            tableCode: isSandboxPreview ? 'preview' : (data.table.qrCodeToken ?? tableCode),
             tableAccessToken: data.tableSession.tableAccessToken,
             idempotencyKey: checkoutKey,
             customerNotes: orderNotes,
+            ...(isSandboxPreview && sandboxPreviewToken ? { previewToken: sandboxPreviewToken } : {}),
+            ...(isSandboxPreview && sandboxLocationType ? { locationType: sandboxLocationType } : {}),
             items: cart.map((entry) => ({
               menuItemId: entry.menuItem.id,
               quantity: entry.quantity,
@@ -650,6 +713,9 @@ export function GuestMenuView({
       setFeedbackMsg(
         `${t.orderPrefix} ${res.order.orderNumber} ${t.statuses.received}`,
       );
+      if (isSandboxPreview) {
+        onSandboxEvent?.('order_placed');
+      }
     } catch (err) {
       setFeedbackMsg(err instanceof Error ? err.message : 'Order failed.');
     } finally {
@@ -665,7 +731,7 @@ export function GuestMenuView({
     }
     const livePermission =
       typeof Notification !== 'undefined' ? Notification.permission : push.permission;
-    if (push.supported && livePermission !== 'granted') {
+    if (!isSandboxPreview && push.supported && livePermission !== 'granted') {
       setNotificationGateOpen(true);
       return;
     }
@@ -689,11 +755,14 @@ export function GuestMenuView({
         '/api/public/table-requests',
         {
           method: 'POST',
+          token: isSandboxPreview ? sandboxAuthToken : undefined,
           body: {
             slug: data.restaurant.slug,
-            tableCode: data.table.qrCodeToken ?? tableCode,
+            tableCode: isSandboxPreview ? 'preview' : (data.table.qrCodeToken ?? tableCode),
             type,
             guestDeviceId,
+            ...(isSandboxPreview && sandboxPreviewToken ? { previewToken: sandboxPreviewToken } : {}),
+            ...(isSandboxPreview && sandboxLocationType ? { locationType: sandboxLocationType } : {}),
           },
         },
       );
@@ -702,6 +771,9 @@ export function GuestMenuView({
         if (prev.openRequests.some((r) => r.id === res.request.id)) return prev;
         return { ...prev, openRequests: [res.request, ...prev.openRequests] };
       });
+      if (isSandboxPreview) {
+        onSandboxEvent?.('waiter_called');
+      }
       const roomMode =
         normalizeLocationType(data.table.locationType, data.table.number) === 'room';
       setFeedbackMsg(
@@ -970,7 +1042,34 @@ export function GuestMenuView({
         </div>
 
         <main className="max-w-3xl mx-auto px-4">
-        {!data.restaurant.isOpen && (
+        {isSandboxPreview && (
+          <div className="mb-4 px-4 py-3 rounded-2xl bg-[#007AFF]/10 border border-[#007AFF]/25 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <span className="px-2 py-0.5 rounded-full bg-[#007AFF] text-white text-[10px] font-bold uppercase tracking-wider shrink-0 mt-0.5">
+                Sandbox Preview
+              </span>
+              <div className="text-xs text-[#1C1C1E] leading-relaxed">
+                Previewing <span className="font-bold">{data.restaurant.name}</span> without a live table.
+                Orders placed here are marked <span className="font-semibold">TEST</span>, hidden from real staff, and excluded from revenue &amp; analytics.
+                {!data.restaurant.isOpen && (
+                  <span className="ml-1 font-semibold text-amber-700">
+                    (Store is currently Closed to real guests — Preview remains active.)
+                  </span>
+                )}
+              </div>
+            </div>
+            {!embeddedInSandbox && (
+              <button
+                type="button"
+                onClick={onExit}
+                className="h-8 px-3 rounded-full bg-black text-white text-xs font-semibold cursor-pointer shrink-0"
+              >
+                Back to Admin
+              </button>
+            )}
+          </div>
+        )}
+        {!data.restaurant.isOpen && !isSandboxPreview && (
           <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 font-medium">
             {t.closedBanner}
           </div>
@@ -1103,6 +1202,18 @@ export function GuestMenuView({
                 ))}
               </div>
             )}
+            {isSandboxPreview && (
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  disabled={verifyBusy}
+                  onClick={handleSkipSandboxPin}
+                  className="h-8 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Skip PIN (Preview Only)
+                </button>
+              </div>
+            )}
           </div>
         ) : data.tableSession.latestRequest?.status === 'denied' ? (
           <div className="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
@@ -1146,14 +1257,26 @@ export function GuestMenuView({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              disabled={verifyBusy}
-              onClick={handleAskToOrder}
-              className="h-10 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
-            >
-              {verifyBusy ? 'Generating...' : 'Get Table PIN'}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {isSandboxPreview && (
+                <button
+                  type="button"
+                  disabled={verifyBusy}
+                  onClick={handleSkipSandboxPin}
+                  className="h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-[12px] font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Skip PIN
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={verifyBusy}
+                onClick={handleAskToOrder}
+                className="h-10 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
+              >
+                {verifyBusy ? 'Generating...' : 'Get Table PIN'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -2268,11 +2391,15 @@ export function GuestMenuView({
                 {data.tableSession.verified ? (
                   <button
                     type="button"
-                    disabled={submittingOrder || !data.restaurant.isOpen}
+                    disabled={submittingOrder || (!data.restaurant.isOpen && !isSandboxPreview)}
                     onClick={handleSubmitOrder}
                     className="w-full h-12 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-sm font-bold transition-colors cursor-pointer disabled:cursor-not-allowed"
                   >
-                    {submittingOrder ? t.placingOrder : t.placeOrder}
+                    {submittingOrder
+                      ? t.placingOrder
+                      : isSandboxPreview
+                        ? `${t.placeOrder} (Test)`
+                        : t.placeOrder}
                   </button>
                 ) : data.tableSession.lockedOut ? (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800 text-center">
@@ -2321,14 +2448,26 @@ export function GuestMenuView({
                     )}
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={verifyBusy}
-                    onClick={handleAskToOrder}
-                    className="w-full h-12 px-5 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 ios-press"
-                  >
-                    {verifyBusy ? 'Generating PIN...' : `Get 4-Digit PIN for ${locationText}`}
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={verifyBusy}
+                      onClick={handleAskToOrder}
+                      className="w-full h-12 px-5 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold transition-colors cursor-pointer disabled:opacity-60 ios-press"
+                    >
+                      {verifyBusy ? 'Generating PIN...' : `Get 4-Digit PIN for ${locationText}`}
+                    </button>
+                    {isSandboxPreview && (
+                      <button
+                        type="button"
+                        disabled={verifyBusy}
+                        onClick={handleSkipSandboxPin}
+                        className="w-full h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        Skip PIN (Preview Only)
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}

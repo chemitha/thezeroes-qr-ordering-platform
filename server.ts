@@ -46,6 +46,7 @@ import type {
   PublicTableSessionState,
   Restaurant,
   SelectedOption,
+  ServiceLocationType,
   ServiceMode,
   StaffServiceScope,
   TableAccessRequest,
@@ -57,9 +58,11 @@ import type {
 } from './src/shared/types.js';
 import {
   hashPassword,
+  signAdminPreviewToken,
   signTableAccessToken,
   signTableInviteToken,
   signToken,
+  verifyAdminPreviewToken,
   verifyCompactTableInviteToken,
   verifyPassword,
   verifyTableAccessToken,
@@ -105,6 +108,8 @@ interface WsClientMeta {
   ws: WebSocket;
   restaurantIds: Set<string>;
   isStaff: boolean;
+  role?: UserRole;
+  isSandboxGuest?: boolean;
 }
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -133,6 +138,90 @@ function broadcastToStaff(restaurantId: string, event: WsEvent): void {
       client.ws.send(encoded);
     }
   }
+}
+
+function broadcastToSandboxOwners(restaurantId: string, event: WsEvent): void {
+  const encoded = JSON.stringify(event);
+  for (const client of wsClients) {
+    if (
+      client.ws.readyState === WebSocket.OPEN &&
+      client.restaurantIds.has(restaurantId) &&
+      (client.isSandboxGuest ||
+        client.role === 'restaurant_owner' ||
+        client.role === 'super_admin')
+    ) {
+      client.ws.send(encoded);
+    }
+  }
+}
+
+function getVirtualSandboxTable(
+  restaurant: Restaurant,
+  requestedLocationType?: string,
+): CafeTable {
+  const activeMode = getRestaurantActiveMode(restaurant);
+  let locationType: ServiceLocationType = 'table';
+  if (activeMode === 'rooms') {
+    locationType = 'room';
+  } else if (activeMode === 'tables_rooms' && requestedLocationType === 'room') {
+    locationType = 'room';
+  }
+  return {
+    id: `sandbox-preview-${restaurant.id}`,
+    restaurantId: restaurant.id,
+    locationType,
+    number: 'PREVIEW',
+    label: locationType === 'room' ? 'Admin Preview Room' : 'Admin Preview',
+    seats: 4,
+    qrCodeToken: 'preview',
+    active: true,
+  };
+}
+
+function resolveSandboxAuth(
+  req: Request,
+  db: ReturnType<typeof loadDb>,
+  restaurant: Restaurant,
+): { authorized: boolean; userId?: string; userName?: string } {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice('Bearer '.length).trim();
+    const payload = verifyToken(token);
+    if (payload) {
+      const user = db.users.find((u) => u.id === payload.userId && u.active);
+      if (user) {
+        if (user.role === 'super_admin') {
+          return { authorized: true, userId: user.id, userName: user.name };
+        }
+        if (user.role === 'restaurant_owner') {
+          const manages =
+            user.restaurantId === restaurant.id ||
+            (Array.isArray(user.managedRestaurantIds) &&
+              user.managedRestaurantIds.includes(restaurant.id));
+          if (manages) {
+            return { authorized: true, userId: user.id, userName: user.name };
+          }
+        }
+      }
+    }
+  }
+
+  const rawPreviewToken =
+    (typeof req.query.previewToken === 'string' ? req.query.previewToken : '') ||
+    (typeof (req.body as { previewToken?: string })?.previewToken === 'string'
+      ? (req.body as { previewToken?: string }).previewToken!
+      : '');
+  if (rawPreviewToken) {
+    const p = verifyAdminPreviewToken(rawPreviewToken.trim());
+    if (p && p.restaurantId === restaurant.id) {
+      const user = db.users.find((u) => u.id === p.userId && u.active);
+      if (user && (user.role === 'restaurant_owner' || user.role === 'super_admin')) {
+        return { authorized: true, userId: user.id, userName: user.name };
+      }
+    }
+  }
+
+  return { authorized: false };
 }
 
 function buildPublicTableSessionState(
@@ -464,6 +553,9 @@ export function createApiApp(): express.Express {
   // Public Guest QR Menu endpoint (strictly scoped to single restaurant + unguessable QR UID)
   app.get('/api/public/menu/:slug/:tableCode', (req, res) => {
     const { slug, tableCode } = req.params;
+    const isSandboxPreview = tableCode.toLowerCase() === 'preview';
+    const requestedLocType =
+      typeof req.query.locationType === 'string' ? req.query.locationType : undefined;
     const guestDeviceId =
       typeof req.query.deviceId === 'string' ? req.query.deviceId.trim().slice(0, 128) : '';
     const db = loadDb();
@@ -476,16 +568,26 @@ export function createApiApp(): express.Express {
       res.status(403).json({ error: 'This restaurant is currently unavailable.' });
       return;
     }
-    if (restaurant.onboardingCompleted === false) {
+    if (isSandboxPreview) {
+      const sandboxAuth = resolveSandboxAuth(req, db, restaurant);
+      if (!sandboxAuth.authorized) {
+        res.status(401).json({
+          error: 'Admin Preview requires an active Property Owner session or valid preview link.',
+        });
+        return;
+      }
+    } else if (restaurant.onboardingCompleted === false) {
       res.status(403).json({ error: 'This property is completing initial setup with its Owner and is not open yet.' });
       return;
     }
-    const table = db.tables.find(
-      (t) =>
-        t.restaurantId === restaurant.id &&
-        t.active &&
-        matchesQrLocationToken(t, tableCode),
-    );
+    const table = isSandboxPreview
+      ? getVirtualSandboxTable(restaurant, requestedLocType)
+      : db.tables.find(
+          (t) =>
+            t.restaurantId === restaurant.id &&
+            t.active &&
+            matchesQrLocationToken(t, tableCode),
+        );
     if (!table) {
       res.status(404).json({
         error: 'Invalid or expired QR link. Please scan the table or room QR code again.',
@@ -493,7 +595,7 @@ export function createApiApp(): express.Express {
       return;
     }
     const activeServiceMode = getRestaurantActiveMode(restaurant);
-    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+    if (!isSandboxPreview && !isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
       res.status(403).json({
         error: `This property currently accepts orders for ${formatServiceModeLabel(activeServiceMode)} only.`,
       });
@@ -504,7 +606,9 @@ export function createApiApp(): express.Express {
       .filter((c) => c.restaurantId === restaurant.id)
       .sort((a, b) => a.sortOrder - b.sortOrder);
 
-    const allRestaurantOrders = db.orders.filter((o) => o.restaurantId === restaurant.id);
+    const allRestaurantOrders = db.orders.filter(
+      (o) => o.restaurantId === restaurant.id && !o.isSandbox,
+    );
     const rawMenuItems = db.menuItems.filter((m) => m.restaurantId === restaurant.id);
     const smartFeaturedIds = resolveSmartFeaturedItemIds(allRestaurantOrders, rawMenuItems);
     const menuItems = rawMenuItems.map((m) => ({
@@ -569,16 +673,19 @@ export function createApiApp(): express.Express {
       menuItems,
       orders: activeOrders,
       openRequests,
+      isSandboxPreview,
     });
   });
 
   // Public Guest: Ask waiter to unlock table and issue a one-time code
   app.post('/api/public/table-access/request', async (req, res) => {
-    const { slug, tableCode, guestDeviceId } = req.body as {
+    const { slug, tableCode, guestDeviceId, locationType: requestedLocType } = req.body as {
       slug?: string;
       tableCode?: string;
       guestDeviceId?: string;
+      locationType?: string;
     };
+    const isSandboxPreview = String(tableCode ?? '').trim().toLowerCase() === 'preview';
     const cleanDeviceId = String(guestDeviceId ?? '').trim().slice(0, 128);
     if (cleanDeviceId.length < 6) {
       res.status(400).json({ error: 'Device identifier is required.' });
@@ -592,18 +699,25 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const table = db.tables.find(
-      (t) =>
-        t.restaurantId === restaurant.id &&
-        t.active &&
-        matchesQrLocationToken(t, tableCode),
-    );
+    if (isSandboxPreview && !resolveSandboxAuth(req, db, restaurant).authorized) {
+      res.status(401).json({ error: 'Admin Preview authorization required.' });
+      return;
+    }
+
+    const table = isSandboxPreview
+      ? getVirtualSandboxTable(restaurant, requestedLocType)
+      : db.tables.find(
+          (t) =>
+            t.restaurantId === restaurant.id &&
+            t.active &&
+            matchesQrLocationToken(t, tableCode),
+        );
     if (!table) {
       res.status(404).json({ error: 'Invalid or expired QR link.' });
       return;
     }
     const activeServiceMode = getRestaurantActiveMode(restaurant);
-    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+    if (!isSandboxPreview && !isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
       res.status(403).json({
         error: `This property currently operates in ${formatServiceModeLabel(activeServiceMode)} mode.`,
       });
@@ -652,35 +766,43 @@ export function createApiApp(): express.Express {
       guestDeviceId: cleanDeviceId,
       pinCode: generateTablePinCode(),
       status: 'pending',
+      ...(isSandboxPreview ? { isSandbox: true } : {}),
       createdAt: new Date().toISOString(),
     };
     db.tableAccessRequests.unshift(accessRequest);
     saveDb(db);
 
     const { pinCode: _secretPin, ...staffSafeRequest } = accessRequest;
-    broadcastToStaff(restaurant.id, {
-      type: 'table_access:requested',
-      payload: { request: staffSafeRequest },
-    });
+    if (isSandboxPreview) {
+      broadcastToSandboxOwners(restaurant.id, {
+        type: 'table_access:requested',
+        payload: { request: staffSafeRequest },
+      });
+    } else {
+      broadcastToStaff(restaurant.id, {
+        type: 'table_access:requested',
+        payload: { request: staffSafeRequest },
+      });
 
-    const locTitle = formatLocationTitle(table.locationType, table.number);
-    await dispatchPushNotifications(
-      db,
-      {
-        restaurantId: restaurant.id,
-        roles: ['waiter'],
-        locationType: normalizeLocationType(table.locationType, table.number),
-        tableNumber: table.number,
-        activeServiceMode: getRestaurantActiveMode(restaurant),
-      },
-      {
-        title: `🔑 Verify ${locTitle}`,
-        body: `Guest waiting with a 4-digit PIN — tap to unlock ${locTitle}.`,
-        url: '/waiter',
-        tag: `pin-req-${table.id}`,
-        urgent: true,
-      },
-    );
+      const locTitle = formatLocationTitle(table.locationType, table.number);
+      await dispatchPushNotifications(
+        db,
+        {
+          restaurantId: restaurant.id,
+          roles: ['waiter'],
+          locationType: normalizeLocationType(table.locationType, table.number),
+          tableNumber: table.number,
+          activeServiceMode: getRestaurantActiveMode(restaurant),
+        },
+        {
+          title: `🔑 Verify ${locTitle}`,
+          body: `Guest waiting with a 4-digit PIN — tap to unlock ${locTitle}.`,
+          url: '/waiter',
+          tag: `pin-req-${table.id}`,
+          urgent: true,
+        },
+      );
+    }
 
     res.status(201).json({
       request: accessRequest,
@@ -1290,12 +1412,14 @@ ${compactItems}`;
 
   // Public Guest: Friends at the table enter the 4-digit one-time code (3 wrong tries -> locked out)
   app.post('/api/public/table-access/verify', (req, res) => {
-    const { slug, tableCode, guestDeviceId, code } = req.body as {
+    const { slug, tableCode, guestDeviceId, code, locationType: requestedLocType } = req.body as {
       slug?: string;
       tableCode?: string;
       guestDeviceId?: string;
       code?: string;
+      locationType?: string;
     };
+    const isSandboxPreview = String(tableCode ?? '').trim().toLowerCase() === 'preview';
     const cleanDeviceId = String(guestDeviceId ?? '').trim().slice(0, 128);
     if (cleanDeviceId.length < 6) {
       res.status(400).json({ error: 'Device identifier is required.' });
@@ -1313,12 +1437,18 @@ ${compactItems}`;
       res.status(404).json({ error: 'Restaurant unavailable.' });
       return;
     }
-    const table = db.tables.find(
-      (t) =>
-        t.restaurantId === restaurant.id &&
-        t.active &&
-        matchesQrLocationToken(t, tableCode),
-    );
+    if (isSandboxPreview && !resolveSandboxAuth(req, db, restaurant).authorized) {
+      res.status(401).json({ error: 'Admin Preview authorization required.' });
+      return;
+    }
+    const table = isSandboxPreview
+      ? getVirtualSandboxTable(restaurant, requestedLocType)
+      : db.tables.find(
+          (t) =>
+            t.restaurantId === restaurant.id &&
+            t.active &&
+            matchesQrLocationToken(t, tableCode),
+        );
     if (!table) {
       res.status(404).json({ error: 'Invalid or expired QR link.' });
       return;
@@ -1387,14 +1517,24 @@ ${compactItems}`;
 
   // Public Guest Order submission with duplicate protection, table verification & server-side pricing
   app.post('/api/public/orders', async (req, res) => {
-    const { slug, tableCode, tableAccessToken, idempotencyKey, items, customerNotes } = req.body as {
+    const {
+      slug,
+      tableCode,
+      tableAccessToken,
+      idempotencyKey,
+      items,
+      customerNotes,
+      locationType: requestedLocType,
+    } = req.body as {
       slug?: string;
       tableCode?: string;
       tableAccessToken?: string;
       idempotencyKey?: string;
       items?: OrderInputLine[];
       customerNotes?: string;
+      locationType?: string;
     };
+    const isSandboxPreview = String(tableCode ?? '').trim().toLowerCase() === 'preview';
 
     const validation = validateOrderSubmission({ tableCode, idempotencyKey, items });
     if (!validation.valid) {
@@ -1408,23 +1548,30 @@ ${compactItems}`;
       res.status(404).json({ error: 'Restaurant not available.' });
       return;
     }
-    if (!restaurant.isOpen) {
+    if (isSandboxPreview) {
+      if (!resolveSandboxAuth(req, db, restaurant).authorized) {
+        res.status(401).json({ error: 'Admin Preview authorization required.' });
+        return;
+      }
+    } else if (!restaurant.isOpen) {
       res.status(409).json({ error: 'Restaurant is currently closed for new orders.' });
       return;
     }
 
-    const table = db.tables.find(
-      (t) =>
-        t.restaurantId === restaurant.id &&
-        t.active &&
-        matchesQrLocationToken(t, tableCode),
-    );
+    const table = isSandboxPreview
+      ? getVirtualSandboxTable(restaurant, requestedLocType)
+      : db.tables.find(
+          (t) =>
+            t.restaurantId === restaurant.id &&
+            t.active &&
+            matchesQrLocationToken(t, tableCode),
+        );
     if (!table) {
       res.status(404).json({ error: 'Invalid or expired QR link.' });
       return;
     }
     const activeServiceMode = getRestaurantActiveMode(restaurant);
-    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+    if (!isSandboxPreview && !isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
       res.status(403).json({
         error: `This property currently operates in ${formatServiceModeLabel(activeServiceMode)} mode.`,
       });
@@ -1560,7 +1707,7 @@ ${compactItems}`;
 
     const newOrder: Order = {
       id: `ord-${crypto.randomBytes(6).toString('hex')}`,
-      orderNumber: `ORD-${nextSeq}`,
+      orderNumber: isSandboxPreview ? `TEST-${nextSeq}` : `ORD-${nextSeq}`,
       restaurantId: restaurant.id,
       restaurantSlug: restaurant.slug,
       tableId: table.id,
@@ -1571,51 +1718,61 @@ ${compactItems}`;
       customerNotes: String(customerNotes ?? '').trim().slice(0, 300),
       subtotal: calculateOrderSubtotal(orderItems),
       idempotencyKey: cleanedKey,
+      ...(isSandboxPreview ? { isSandbox: true } : {}),
       createdAt: nowIso,
       updatedAt: nowIso,
     };
 
     db.orders.unshift(newOrder);
     saveDb(db);
-    broadcastToRestaurant(restaurant.id, {
-      type: 'order:created',
-      payload: { order: newOrder },
-    });
+    if (isSandboxPreview) {
+      broadcastToSandboxOwners(restaurant.id, {
+        type: 'order:created',
+        payload: { order: newOrder },
+      });
+    } else {
+      broadcastToRestaurant(restaurant.id, {
+        type: 'order:created',
+        payload: { order: newOrder },
+      });
 
-    const orderLocTitle = formatLocationTitle(newOrder.locationType, newOrder.tableNumber);
-    const itemsSummary = newOrder.items
-      .map((i) => `${i.quantity}× ${i.name}`)
-      .slice(0, 4)
-      .join(', ');
-    await dispatchPushNotifications(
-      db,
-      {
-        restaurantId: restaurant.id,
-        roles: ['kitchen'],
-        locationType: newOrder.locationType,
-        tableNumber: newOrder.tableNumber,
-        activeServiceMode: getRestaurantActiveMode(restaurant),
-      },
-      {
-        title: `🍳 New Ticket · ${orderLocTitle} (${newOrder.orderNumber})`,
-        body: itemsSummary,
-        url: '/kitchen',
-        tag: `order-new-${newOrder.id}`,
-        urgent: true,
-      },
-    );
+      const orderLocTitle = formatLocationTitle(newOrder.locationType, newOrder.tableNumber);
+      const itemsSummary = newOrder.items
+        .map((i) => `${i.quantity}× ${i.name}`)
+        .slice(0, 4)
+        .join(', ');
+      await dispatchPushNotifications(
+        db,
+        {
+          restaurantId: restaurant.id,
+          roles: ['kitchen'],
+          locationType: newOrder.locationType,
+          tableNumber: newOrder.tableNumber,
+          activeServiceMode: getRestaurantActiveMode(restaurant),
+        },
+        {
+          title: `🍳 New Ticket · ${orderLocTitle} (${newOrder.orderNumber})`,
+          body: itemsSummary,
+          url: '/kitchen',
+          tag: `order-new-${newOrder.id}`,
+          urgent: true,
+        },
+      );
+    }
 
     res.status(201).json({ order: newOrder, deduplicated: false });
   });
 
   // Public Guest Call Waiter / Request Bill
   app.post('/api/public/table-requests', async (req, res) => {
-    const { slug, tableCode, type, guestDeviceId } = req.body as {
+    const { slug, tableCode, type, guestDeviceId, locationType: requestedLocType } = req.body as {
       slug?: string;
       tableCode?: string;
       type?: TableRequestType;
       guestDeviceId?: string;
+      locationType?: string;
     };
+    const isSandboxPreview = String(tableCode ?? '').trim().toLowerCase() === 'preview';
     if (type !== 'call_waiter' && type !== 'request_bill') {
       res.status(400).json({ error: 'Invalid table request type.' });
       return;
@@ -1627,19 +1784,25 @@ ${compactItems}`;
       res.status(404).json({ error: 'Restaurant unavailable.' });
       return;
     }
+    if (isSandboxPreview && !resolveSandboxAuth(req, db, restaurant).authorized) {
+      res.status(401).json({ error: 'Admin Preview authorization required.' });
+      return;
+    }
 
-    const table = db.tables.find(
-      (t) =>
-        t.restaurantId === restaurant.id &&
-        t.active &&
-        matchesQrLocationToken(t, tableCode),
-    );
+    const table = isSandboxPreview
+      ? getVirtualSandboxTable(restaurant, requestedLocType)
+      : db.tables.find(
+          (t) =>
+            t.restaurantId === restaurant.id &&
+            t.active &&
+            matchesQrLocationToken(t, tableCode),
+        );
     if (!table) {
       res.status(404).json({ error: 'Invalid or expired QR link.' });
       return;
     }
     const activeServiceMode = getRestaurantActiveMode(restaurant);
-    if (!isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
+    if (!isSandboxPreview && !isLocationAllowedForMode(table.locationType, activeServiceMode, table.number)) {
       res.status(403).json({
         error: `Requests for ${formatLocationTitle(table.locationType, table.number)} are disabled while property mode is ${formatServiceModeLabel(activeServiceMode)}.`,
       });
@@ -1702,39 +1865,47 @@ ${compactItems}`;
       locationType: normalizeLocationType(table.locationType, table.number),
       type,
       status: 'open',
+      ...(isSandboxPreview ? { isSandbox: true } : {}),
       createdAt: new Date().toISOString(),
     };
     db.tableRequests.unshift(created);
     saveDb(db);
-    broadcastToRestaurant(restaurant.id, {
-      type: 'table_request:created',
-      payload: { request: created },
-    });
+    if (isSandboxPreview) {
+      broadcastToSandboxOwners(restaurant.id, {
+        type: 'table_request:created',
+        payload: { request: created },
+      });
+    } else {
+      broadcastToRestaurant(restaurant.id, {
+        type: 'table_request:created',
+        payload: { request: created },
+      });
 
-    const reqLocTitle = formatLocationTitle(created.locationType, created.tableNumber);
-    await dispatchPushNotifications(
-      db,
-      {
-        restaurantId: restaurant.id,
-        roles: ['waiter'],
-        locationType: created.locationType,
-        tableNumber: created.tableNumber,
-        activeServiceMode: getRestaurantActiveMode(restaurant),
-      },
-      {
-        title:
-          created.type === 'request_bill'
-            ? `🧾 Bill Requested · ${reqLocTitle}`
-            : `🔔 Waiter Called · ${reqLocTitle}`,
-        body:
-          created.type === 'request_bill'
-            ? `${reqLocTitle} is ready to settle the bill.`
-            : `Guest at ${reqLocTitle} needs assistance.`,
-        url: '/waiter',
-        tag: `req-${created.id}`,
-        urgent: true,
-      },
-    );
+      const reqLocTitle = formatLocationTitle(created.locationType, created.tableNumber);
+      await dispatchPushNotifications(
+        db,
+        {
+          restaurantId: restaurant.id,
+          roles: ['waiter'],
+          locationType: created.locationType,
+          tableNumber: created.tableNumber,
+          activeServiceMode: getRestaurantActiveMode(restaurant),
+        },
+        {
+          title:
+            created.type === 'request_bill'
+              ? `🧾 Bill Requested · ${reqLocTitle}`
+              : `🔔 Waiter Called · ${reqLocTitle}`,
+          body:
+            created.type === 'request_bill'
+              ? `${reqLocTitle} is ready to settle the bill.`
+              : `Guest at ${reqLocTitle} needs assistance.`,
+          url: '/waiter',
+          tag: `req-${created.id}`,
+          urgent: true,
+        },
+      );
+    }
 
     res.status(201).json({ request: created, deduplicated: false });
   });
@@ -2301,8 +2472,10 @@ ${compactItems}`;
       const orders =
         role === 'restaurant_owner'
           ? allOrders
-          : allOrders.filter((o) =>
-              canStaffAccessLocation(role, staffScope, o.locationType, activeMode, o.tableNumber),
+          : allOrders.filter(
+              (o) =>
+                !o.isSandbox &&
+                canStaffAccessLocation(role, staffScope, o.locationType, activeMode, o.tableNumber),
             );
 
       const allRequests = db.tableRequests
@@ -2311,8 +2484,10 @@ ${compactItems}`;
       const tableRequests =
         role === 'restaurant_owner'
           ? allRequests
-          : allRequests.filter((r) =>
-              canStaffAccessLocation(role, staffScope, r.locationType, activeMode, r.tableNumber),
+          : allRequests.filter(
+              (r) =>
+                !r.isSandbox &&
+                canStaffAccessLocation(role, staffScope, r.locationType, activeMode, r.tableNumber),
             );
 
       const allTables = db.tables.filter((t) => t.restaurantId === restaurantId);
@@ -2329,8 +2504,10 @@ ${compactItems}`;
       const tableSessions =
         role === 'restaurant_owner'
           ? allTableSessions
-          : allTableSessions.filter((s) =>
-              canStaffAccessLocation(role, staffScope, s.locationType, activeMode, s.tableNumber),
+          : allTableSessions.filter(
+              (s) =>
+                !s.isSandbox &&
+                canStaffAccessLocation(role, staffScope, s.locationType, activeMode, s.tableNumber),
             );
 
       const allAccessRequests = db.tableAccessRequests
@@ -2347,8 +2524,10 @@ ${compactItems}`;
       const tableAccessRequests =
         role === 'restaurant_owner'
           ? allAccessRequests
-          : allAccessRequests.filter((r) =>
-              canStaffAccessLocation(role, staffScope, r.locationType, activeMode, r.tableNumber),
+          : allAccessRequests.filter(
+              (r) =>
+                !r.isSandbox &&
+                canStaffAccessLocation(role, staffScope, r.locationType, activeMode, r.tableNumber),
             );
 
       const categories = db.categories
@@ -2395,6 +2574,141 @@ ${compactItems}`;
         staff,
         feedbacks,
       });
+    },
+  );
+
+  // Admin Sandbox: Generate short-lived QR / link for cross-device mobile preview
+  app.post(
+    '/api/tenant/sandbox/preview-link',
+    requireAuth(['restaurant_owner']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Restaurant not found.' });
+        return;
+      }
+      const previewToken = signAdminPreviewToken({
+        restaurantId: restaurant.id,
+        userId: req.authUser!.userId,
+      });
+      const locParam =
+        req.body?.locationType === 'room' ? '&locationType=room' : '';
+      const previewPath = `/menu/${restaurant.slug}/preview?previewToken=${encodeURIComponent(previewToken)}${locParam}`;
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const previewUrl = `${origin}${previewPath}`;
+      const qrDataUrl = await QRCode.toDataURL(previewUrl, {
+        width: 260,
+        margin: 2,
+      });
+      res.json({ previewToken, previewPath, previewUrl, qrDataUrl, expiresInSeconds: 7200 });
+    },
+  );
+
+  // Admin Sandbox: Skip PIN in Guest Preview (Owner-only convenience)
+  app.post('/api/tenant/sandbox/skip-pin', (req, res) => {
+    const { slug, guestDeviceId, locationType: requestedLocType } = req.body as {
+      slug?: string;
+      guestDeviceId?: string;
+      locationType?: string;
+    };
+    const cleanDeviceId = String(guestDeviceId ?? '').trim().slice(0, 128);
+    if (cleanDeviceId.length < 6) {
+      res.status(400).json({ error: 'Device identifier is required.' });
+      return;
+    }
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant unavailable.' });
+      return;
+    }
+    const auth = resolveSandboxAuth(req, db, restaurant);
+    if (!auth.authorized) {
+      res.status(401).json({ error: 'Admin Preview authorization required.' });
+      return;
+    }
+
+    const table = getVirtualSandboxTable(restaurant, requestedLocType);
+    const nowIso = new Date().toISOString();
+    let session = db.tableSessions.find(
+      (s) => s.restaurantId === restaurant.id && s.tableId === table.id && s.status === 'active',
+    );
+    if (!session) {
+      session = {
+        id: `tsess-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId: restaurant.id,
+        tableId: table.id,
+        tableNumber: table.number,
+        locationType: normalizeLocationType(table.locationType, table.number),
+        code: generateTablePinCode(),
+        status: 'active',
+        createdAt: nowIso,
+        approvedByUserId: auth.userId,
+        approvedByName: `${auth.userName ?? 'Owner'} (Preview Skip)`,
+        failedAttemptsByDevice: {},
+        lockedDeviceIds: [],
+        verifiedDeviceIds: [cleanDeviceId],
+        isSandbox: true,
+      };
+      db.tableSessions.unshift(session);
+    } else {
+      session.locationType = normalizeLocationType(table.locationType, table.number);
+      if (!Array.isArray(session.verifiedDeviceIds)) {
+        session.verifiedDeviceIds = [];
+      }
+      if (!session.verifiedDeviceIds.includes(cleanDeviceId)) {
+        session.verifiedDeviceIds.push(cleanDeviceId);
+      }
+    }
+
+    // Resolve any pending sandbox PIN requests for this preview table
+    for (const r of db.tableAccessRequests) {
+      if (r.restaurantId === restaurant.id && r.tableId === table.id && r.status === 'pending') {
+        r.status = 'approved';
+        r.sessionId = session.id;
+        r.resolvedAt = nowIso;
+        r.resolvedByName = `${auth.userName ?? 'Owner'} (Preview Skip)`;
+      }
+    }
+
+    saveDb(db);
+    broadcastToSandboxOwners(restaurant.id, {
+      type: 'table_session:updated',
+      payload: { session },
+    });
+
+    const tableSession = buildPublicTableSessionState(db, restaurant.id, table.id, cleanDeviceId);
+    res.json({ verified: true, tableSession, session });
+  });
+
+  // Admin Sandbox: Clear all sandbox orders, sessions, PIN requests & waiter calls
+  app.delete(
+    '/api/tenant/sandbox/clear',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const beforeOrders = db.orders.length;
+      db.orders = db.orders.filter((o) => !(o.restaurantId === restaurantId && o.isSandbox));
+      db.tableRequests = db.tableRequests.filter(
+        (r) => !(r.restaurantId === restaurantId && r.isSandbox),
+      );
+      db.tableSessions = db.tableSessions.filter(
+        (s) => !(s.restaurantId === restaurantId && s.isSandbox),
+      );
+      db.tableAccessRequests = db.tableAccessRequests.filter(
+        (r) => !(r.restaurantId === restaurantId && r.isSandbox),
+      );
+      saveDb(db);
+      broadcastToSandboxOwners(restaurantId, {
+        type: 'menu:updated',
+        payload: { restaurantId },
+      });
+      res.json({ cleared: true, removedOrders: beforeOrders - db.orders.length });
     },
   );
 
@@ -2568,6 +2882,7 @@ ${compactItems}`;
           type: 'call_waiter',
           status: 'open',
           note: callNote,
+          ...(order.isSandbox ? { isSandbox: true } : {}),
           createdAt: new Date().toISOString(),
         };
         db.tableRequests.unshift(dispatchedWaiterCall);
@@ -2576,6 +2891,21 @@ ${compactItems}`;
       order.status = status;
       order.updatedAt = new Date().toISOString();
       saveDb(db);
+
+      if (order.isSandbox) {
+        broadcastToSandboxOwners(restaurantId, {
+          type: 'order:updated',
+          payload: { order },
+        });
+        if (dispatchedWaiterCall) {
+          broadcastToSandboxOwners(restaurantId, {
+            type: 'table_request:created',
+            payload: { request: dispatchedWaiterCall },
+          });
+        }
+        res.json({ order, dispatchedWaiterCall });
+        return;
+      }
 
       broadcastToRestaurant(restaurantId, {
         type: 'order:updated',
@@ -2807,6 +3137,7 @@ ${compactItems}`;
           failedAttemptsByDevice: {},
           lockedDeviceIds: [],
           verifiedDeviceIds: [accessReq.guestDeviceId],
+          ...(accessReq.isSandbox ? { isSandbox: true } : {}),
         };
         db.tableSessions.unshift(session);
       } else {
@@ -2823,6 +3154,23 @@ ${compactItems}`;
       accessReq.resolvedAt = nowIso;
       accessReq.resolvedByName = currentStaff?.name ?? 'Waiter';
       saveDb(db);
+
+      if (accessReq.isSandbox) {
+        broadcastToSandboxOwners(restaurantId, {
+          type: 'table_session:updated',
+          payload: { session },
+        });
+        broadcastToSandboxOwners(restaurantId, {
+          type: 'table_access:approved',
+          payload: {
+            request: accessReq,
+            sessionId: session.id,
+            tableId: session.tableId,
+          },
+        });
+        res.json({ request: accessReq, session });
+        return;
+      }
 
       // Send code only to authenticated staff; public WS gets sessionId/tableId without code
       broadcastToStaff(restaurantId, {
@@ -2904,6 +3252,15 @@ ${compactItems}`;
       accessReq.resolvedAt = new Date().toISOString();
       accessReq.resolvedByName = currentStaff?.name ?? 'Waiter';
       saveDb(db);
+
+      if (accessReq.isSandbox) {
+        broadcastToSandboxOwners(restaurantId, {
+          type: 'table_access:denied',
+          payload: { request: accessReq },
+        });
+        res.json({ request: accessReq });
+        return;
+      }
 
       broadcastToRestaurant(restaurantId, {
         type: 'table_access:denied',
@@ -3927,7 +4284,7 @@ ${compactItems}`;
     (_req: AuthedRequest, res) => {
       const db = loadDb();
       const restaurants = db.restaurants.map((r) => {
-        const restOrders = db.orders.filter((o) => o.restaurantId === r.id);
+        const restOrders = db.orders.filter((o) => o.restaurantId === r.id && !o.isSandbox);
         const tenantLocations = db.tables.filter((t) => t.restaurantId === r.id && t.active);
         const activeTables = tenantLocations.filter(
           (t) => normalizeLocationType(t.locationType, t.number) === 'table',
@@ -4847,6 +5204,7 @@ async function startServer(): Promise<void> {
           type?: string;
           restaurantSlug?: string;
           token?: string;
+          isSandbox?: boolean;
         };
         const db = loadDb();
 
@@ -4856,6 +5214,8 @@ async function startServer(): Promise<void> {
             meta.restaurantIds.clear();
             meta.restaurantIds.add(r.id);
             meta.isStaff = false;
+            meta.role = undefined;
+            meta.isSandboxGuest = Boolean(msg.isSandbox);
             ws.send(
               JSON.stringify({
                 type: 'connected',
@@ -4869,6 +5229,8 @@ async function startServer(): Promise<void> {
             meta.restaurantIds.clear();
             meta.restaurantIds.add(payload.restaurantId);
             meta.isStaff = true;
+            meta.role = payload.role;
+            meta.isSandboxGuest = false;
             ws.send(
               JSON.stringify({
                 type: 'connected',
