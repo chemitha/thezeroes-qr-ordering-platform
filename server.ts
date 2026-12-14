@@ -2202,16 +2202,15 @@ ${compactItems}`;
       return {
         status: 429,
         lockedUntil: sec.lockedUntil,
-        error: `Too many wrong attempts (5/5). Super Admin locked for 5 minutes (lockout ${sec.consecutiveLockouts}/3).`,
+        error: 'Too many incorrect attempts. Super Admin temporarily locked for 5 minutes.',
       };
     }
 
     db.superAdminSecurity[user.id] = sec;
     saveDb(db);
-    const remaining = SA_PASSKEY_MAX_ATTEMPTS - sec.failedAttempts;
     return {
       status: 401,
-      error: `Invalid Super Admin credentials or passkey. ${remaining} attempt(s) left before 5-minute lock.`,
+      error: 'Invalid Super Admin credentials or passkey.',
     };
   };
 
