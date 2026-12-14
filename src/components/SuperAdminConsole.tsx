@@ -975,14 +975,28 @@ export function SuperAdminConsole({
                   </svg>
                 </span>
               </label>
-              <PasswordInput
-                required
-                minLength={6}
-                value={ownerPassword}
-                onChange={(e) => setOwnerPassword(e.target.value)}
-                placeholder="Min 6 characters"
-                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-              />
+              {(() => {
+                const knownOwner = Boolean(
+                  ownerEmail.trim() &&
+                    data?.restaurants.some(
+                      (r) => r.contactEmail.toLowerCase() === ownerEmail.trim().toLowerCase(),
+                    ),
+                );
+                return (
+                  <PasswordInput
+                    required={!knownOwner}
+                    minLength={knownOwner ? undefined : 6}
+                    value={ownerPassword}
+                    onChange={(e) => setOwnerPassword(e.target.value)}
+                    placeholder={
+                      knownOwner
+                        ? 'Optional (existing owner keeps password)'
+                        : 'Min 6 characters'
+                    }
+                    className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                );
+              })()}
             </div>
             <div className="sm:col-span-2 lg:col-span-3">
               <span className="block text-xs font-semibold text-[#3C3C43] mb-1.5">

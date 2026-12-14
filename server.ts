@@ -2004,6 +2004,10 @@ ${compactItems}`;
     const targetRest = record.restaurantId
       ? db.restaurants.find((r) => r.id === record.restaurantId) ?? null
       : null;
+    if (record.restaurantId && (!targetRest || targetRest.onboardingCompleted !== false)) {
+      res.status(404).json({ error: 'This property is already unlocked or unavailable.' });
+      return;
+    }
     res.json({
       ok: true,
       email: user.email,
@@ -3668,6 +3672,9 @@ ${compactItems}`;
       }
       if (patch.onboardingCompleted === true) {
         restaurant.onboardingCompleted = true;
+        db.authTokens = (db.authTokens ?? []).filter(
+          (t) => !(t.kind === 'unlock_property' && t.restaurantId === restaurantId),
+        );
       }
       if (typeof patch.gamesEnabled === 'boolean') {
         restaurant.gamesEnabled = patch.gamesEnabled;
