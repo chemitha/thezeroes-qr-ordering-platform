@@ -662,39 +662,41 @@ export function WaiterScreen({
                     } rounded-[22px] ios-shadow-card p-5 flex flex-col justify-between`}
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-2 mb-3">
-                        <div>
-                          <div className="text-2xl font-extrabold text-slate-950 tabular-nums">
+                      <div className="space-y-1 mb-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-2xl font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
                             {locationTitle}
                           </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {order.isSandbox && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#007AFF] text-white">
+                                TEST
+                              </span>
+                            )}
+                            <span
+                              className={`font-mono text-xs font-bold px-2.5 py-1 rounded-md tabular-nums whitespace-nowrap ${
+                                isDelayed
+                                  ? 'text-[#FF3B30] bg-[#FF3B30]/10'
+                                  : 'text-emerald-700 bg-emerald-50'
+                              }`}
+                            >
+                              READY · {order.orderNumber}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
                           <div
-                            className={`text-xs font-semibold mt-0.5 ${
+                            className={`text-xs font-semibold whitespace-nowrap ${
                               isRoom ? 'text-blue-700' : 'text-slate-500'
                             }`}
                           >
                             {isRoom ? 'Room Service Delivery' : 'Dining Table Service'}
                           </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
-                          {order.isSandbox && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#007AFF] text-white">
-                              TEST
-                            </span>
-                          )}
                           {isDelayed && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#FF3B30] text-white tabular-nums">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#FF3B30] text-white tabular-nums whitespace-nowrap shrink-0">
                               Delayed · {readyMins}m
                             </span>
                           )}
-                          <span
-                            className={`font-mono text-xs font-bold px-2.5 py-1 rounded-md tabular-nums ${
-                              isDelayed
-                                ? 'text-[#FF3B30] bg-[#FF3B30]/10'
-                                : 'text-emerald-700 bg-emerald-50'
-                            }`}
-                          >
-                            READY · {order.orderNumber}
-                          </span>
                         </div>
                       </div>
 
