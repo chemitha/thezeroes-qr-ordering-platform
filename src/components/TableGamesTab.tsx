@@ -689,7 +689,7 @@ export function TableGamesTab({
               { id: 'tictactoe', label: 'Tic-Tac-Toe' },
               { id: 'memory', label: 'Memory Match' },
               { id: 'reflex', label: 'Quick Reflex' },
-              { id: 'scoreboard', label: `Scoreboard (${standings.length})` },
+              { id: 'scoreboard', label: 'Scoreboard' },
             ] as const
           ).map((tab) => (
             <button
