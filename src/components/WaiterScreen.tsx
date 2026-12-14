@@ -83,6 +83,12 @@ export function WaiterScreen({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
   const { guardAction, ownerGuardModal } = useOwnerActionGuard({
     scope: 'waiter',
     isOwner: session.user.role === 'restaurant_owner' && !embeddedInSandbox,
@@ -636,10 +642,19 @@ export function WaiterScreen({
                 const isRoom =
                   normalizeLocationType(order.locationType, order.tableNumber) === 'room';
                 const locationTitle = formatLocationTitle(order.locationType, order.tableNumber);
+                const readyMins = Math.max(
+                  0,
+                  Math.floor(
+                    (nowMs - Date.parse(order.updatedAt || order.createdAt)) / 60000,
+                  ),
+                );
+                const isDelayed = readyMins >= 5;
                 return (
                   <article
                     key={order.id}
-                    className="bg-white border-2 border-[#34C759] rounded-[22px] ios-shadow-card p-5 flex flex-col justify-between"
+                    className={`bg-white border-2 ${
+                      isDelayed ? 'border-[#FF3B30]' : 'border-[#34C759]'
+                    } rounded-[22px] ios-shadow-card p-5 flex flex-col justify-between`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2 mb-3">
@@ -655,13 +670,24 @@ export function WaiterScreen({
                             {isRoom ? 'Room Service Delivery' : 'Dining Table Service'}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end shrink-0">
                           {order.isSandbox && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#007AFF] text-white">
                               TEST
                             </span>
                           )}
-                          <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md tabular-nums">
+                          {isDelayed && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#FF3B30] text-white tabular-nums">
+                              Delayed · {readyMins}m
+                            </span>
+                          )}
+                          <span
+                            className={`font-mono text-xs font-bold px-2.5 py-1 rounded-md tabular-nums ${
+                              isDelayed
+                                ? 'text-[#FF3B30] bg-[#FF3B30]/10'
+                                : 'text-emerald-700 bg-emerald-50'
+                            }`}
+                          >
                             READY · {order.orderNumber}
                           </span>
                         </div>
@@ -905,7 +931,7 @@ export function WaiterScreen({
                           disabled={busyId === sess.id}
                           onClick={(e) => {
                             e.stopPropagation();
-                            void closeTableSession(sess.id);
+                            setSelectedSession(sess);
                           }}
                           className="h-9 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
                         >
@@ -1102,56 +1128,98 @@ export function WaiterScreen({
                     No orders placed for {locationTitle} yet.
                   </p>
                 ) : (
-                  sessionOrders.map((ord) => (
-                    <div
-                      key={ord.id}
-                      className="rounded-[16px] bg-[#F2F2F7] p-3.5 space-y-2"
-                    >
-                      <div className="flex items-center justify-between text-xs font-bold text-black">
-                        <span>{ord.orderNumber}</span>
-                        <span className="capitalize text-[#007AFF]">{ord.status}</span>
-                      </div>
-                      <div className="space-y-1">
-                        {ord.items.map((item) => (
-                          <div
-                            key={item.id}
-                            className="flex items-center justify-between text-xs text-[#3C3C43]"
+                  sessionOrders.map((ord) => {
+                    const isUnserved =
+                      ord.status === 'received' ||
+                      ord.status === 'preparing' ||
+                      ord.status === 'ready';
+                    return (
+                      <div
+                        key={ord.id}
+                        className={`rounded-[16px] p-3.5 space-y-2 border ${
+                          ord.status === 'ready'
+                            ? 'bg-[#FF3B30]/8 border-[#FF3B30]/40'
+                            : isUnserved
+                              ? 'bg-[#FF9500]/8 border-[#FF9500]/35'
+                              : 'bg-[#F2F2F7] border-transparent'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs font-bold text-black">
+                          <span>{ord.orderNumber}</span>
+                          <span
+                            className={`capitalize ${
+                              ord.status === 'ready'
+                                ? 'text-[#FF3B30]'
+                                : isUnserved
+                                  ? 'text-[#C96A00]'
+                                  : 'text-[#007AFF]'
+                            }`}
                           >
-                            <span>
-                              <strong className="text-black tabular-nums">{item.quantity}×</strong>{' '}
-                              {item.name}
-                            </span>
-                            <span className="font-semibold text-black tabular-nums">
-                              {formatLkr(item.lineTotal)}
-                            </span>
-                          </div>
-                        ))}
+                            {ord.status === 'ready' ? 'Ready · Not Served Yet' : ord.status}
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          {ord.items.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between text-xs text-[#3C3C43]"
+                            >
+                              <span>
+                                <strong className="text-black tabular-nums">{item.quantity}×</strong>{' '}
+                                {item.name}
+                              </span>
+                              <span className="font-semibold text-black tabular-nums">
+                                {formatLkr(item.lineTotal)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
-              <div className="p-4 border-t-[0.5px] border-[#E5E5EA] bg-white safe-bottom space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-[#6B6B6B]">Grand Total</span>
-                  <span className="text-[22px] font-bold text-black tabular-nums">
-                    {formatLkr(grandTotal)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={busyId === selectedSession.id}
-                  onClick={() => {
-                    const id = selectedSession.id;
-                    setSelectedSession(null);
-                    void closeTableSession(id);
-                  }}
-                  className="w-full h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-60 ios-press"
-                >
-                  Bill Paid · Close {locationTitle}
-                </button>
-              </div>
+              {(() => {
+                const unservedOrders = sessionOrders.filter(
+                  (ord) =>
+                    ord.status === 'received' ||
+                    ord.status === 'preparing' ||
+                    ord.status === 'ready',
+                );
+                const hasUnserved = unservedOrders.length > 0;
+                return (
+                  <div className="p-4 border-t-[0.5px] border-[#E5E5EA] bg-white safe-bottom space-y-3">
+                    {hasUnserved && (
+                      <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/25 px-3.5 py-2.5 text-xs text-[#C81E1E] font-medium">
+                        {unservedOrders.length} order{unservedOrders.length > 1 ? 's' : ''} still
+                        unserved ({unservedOrders.map((o) => o.orderNumber).join(', ')}). Mark{' '}
+                        {unservedOrders.length > 1 ? 'them' : 'it'} served before closing.
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-[#6B6B6B]">Grand Total</span>
+                      <span className="text-[22px] font-bold text-black tabular-nums">
+                        {formatLkr(grandTotal)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyId === selectedSession.id || hasUnserved}
+                      onClick={() => {
+                        const id = selectedSession.id;
+                        setSelectedSession(null);
+                        void closeTableSession(id);
+                      }}
+                      className="w-full h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
+                    >
+                      {hasUnserved
+                        ? 'Serve Pending Orders First'
+                        : `Bill Paid · Close ${locationTitle}`}
+                    </button>
+                  </div>
+                );
+              })()}
             </>
           );
         })()}
