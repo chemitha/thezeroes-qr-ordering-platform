@@ -710,22 +710,24 @@ export function WaiterScreen({
             {preparingOrders.length === 0 ? (
               <p className="text-xs text-slate-500">No active orders in kitchen.</p>
             ) : (
-              <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+              <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
                 {preparingOrders.map((order) => (
                   <div
                     key={order.id}
                     className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
                   >
-                    <div className="min-w-0">
-                      <span className="font-bold text-slate-950 tabular-nums mr-2">
-                        {formatLocationTitle(order.locationType, order.tableNumber)}
-                      </span>
-                      <span className="font-mono text-xs text-slate-500 tabular-nums">
-                        {order.orderNumber}
-                      </span>
-                      <span className="text-xs text-slate-600 ml-2 truncate">
-                        · {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
-                      </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-slate-950 tabular-nums">
+                          {formatLocationTitle(order.locationType, order.tableNumber)}
+                        </span>
+                        <span className="font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                          {order.orderNumber}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 truncate">
+                        {order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}
+                      </p>
                     </div>
                     <span className="text-xs font-semibold text-amber-700 shrink-0 capitalize">
                       {order.status}
