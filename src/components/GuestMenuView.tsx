@@ -370,7 +370,10 @@ export function GuestMenuView({
               : [updated, ...prev.orders],
           };
         });
-        if (updated.status === 'cancelled') {
+        if (
+          updated.status === 'cancelled' &&
+          updated.cancelReason !== 'Cancelled by guest before preparation'
+        ) {
           setRejectedOrderAlert(updated);
           setToastChip(`Order ${updated.orderNumber} rejected — waiter notified`);
           window.setTimeout(() => setToastChip(null), 4000);
@@ -742,6 +745,49 @@ export function GuestMenuView({
       return;
     }
     await submitOrderConfirmed();
+  };
+
+  const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
+  const [cancelOrderBusy, setCancelOrderBusy] = useState(false);
+  const [cancelOrderError, setCancelOrderError] = useState<string | null>(null);
+
+  const handleConfirmGuestCancelOrder = async () => {
+    if (!data || !cancelTargetOrder || cancelOrderBusy) return;
+    setCancelOrderBusy(true);
+    setCancelOrderError(null);
+    try {
+      const res = await apiRequest<{ order: Order }>(
+        `/api/public/orders/${encodeURIComponent(cancelTargetOrder.id)}/cancel`,
+        {
+          method: 'POST',
+          token: isSandboxPreview ? sandboxAuthToken : undefined,
+          body: {
+            slug: data.restaurant.slug,
+            tableCode: isSandboxPreview ? 'preview' : (data.table.qrCodeToken ?? tableCode),
+            tableAccessToken: data.tableSession.tableAccessToken,
+            ...(isSandboxPreview && sandboxPreviewToken ? { previewToken: sandboxPreviewToken } : {}),
+            ...(isSandboxPreview && sandboxLocationType ? { locationType: sandboxLocationType } : {}),
+          },
+        },
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              orders: prev.orders.map((o) => (o.id === res.order.id ? res.order : o)),
+            }
+          : prev,
+      );
+      setToastChip(`Order ${res.order.orderNumber} cancelled`);
+      window.setTimeout(() => setToastChip(null), 3500);
+      setCancelTargetOrder(null);
+    } catch (err) {
+      setCancelOrderError(
+        err instanceof Error ? err.message : 'Unable to cancel this order.',
+      );
+    } finally {
+      setCancelOrderBusy(false);
+    }
   };
 
   const handleTableRequest = async (type: TableRequestType) => {
@@ -1894,10 +1940,14 @@ export function GuestMenuView({
                 <div className="grid md:grid-cols-2 gap-4">
                   {data.orders.map((order) => {
                   if (order.status === 'cancelled') {
+                    const isGuestCancelled =
+                      order.cancelReason === 'Cancelled by guest before preparation';
                     return (
                       <div
                         key={order.id}
-                        className="bg-white border-2 border-[#FF3B30]/40 rounded-xl p-5 space-y-3"
+                        className={`bg-white border-2 ${
+                          isGuestCancelled ? 'border-slate-200' : 'border-[#FF3B30]/40'
+                        } rounded-xl p-5 space-y-3`}
                       >
                         <div className="flex items-center justify-between gap-3">
                           <div>
@@ -1911,23 +1961,37 @@ export function GuestMenuView({
                               })}
                             </span>
                           </div>
-                          <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-[#FF3B30]/12 text-[#FF3B30]">
-                            Rejected by Kitchen
+                          <span
+                            className={`text-xs font-bold px-2.5 py-1 rounded-md ${
+                              isGuestCancelled
+                                ? 'bg-slate-100 text-slate-700'
+                                : 'bg-[#FF3B30]/12 text-[#FF3B30]'
+                            }`}
+                          >
+                            {isGuestCancelled ? 'Cancelled by You' : 'Rejected by Kitchen'}
                           </span>
                         </div>
 
-                        <div className="p-3 rounded-xl bg-[#FF3B30]/8 border border-[#FF3B30]/20 text-[13px] text-[#B42318] font-medium">
-                          {order.cancelReason
-                            ? `Reason: ${order.cancelReason}`
-                            : 'The kitchen could not prepare this order right now.'}
-                        </div>
+                        {!isGuestCancelled ? (
+                          <>
+                            <div className="p-3 rounded-xl bg-[#FF3B30]/8 border border-[#FF3B30]/20 text-[13px] text-[#B42318] font-medium">
+                              {order.cancelReason
+                                ? `Reason: ${order.cancelReason}`
+                                : 'The kitchen could not prepare this order right now.'}
+                            </div>
 
-                        <div className="flex items-start gap-2.5 p-3 rounded-xl bg-[#007AFF]/8 border border-[#007AFF]/20 text-[12px] text-[#0051A8] font-medium">
-                          <Bell className="w-4 h-4 text-[#007AFF] shrink-0 mt-0.5" />
-                          <span>
-                            A {isRoom ? 'room attendant' : 'waiter'} has been alerted and is heading to {locationText} to help you choose another option.
-                          </span>
-                        </div>
+                            <div className="flex items-start gap-2.5 p-3 rounded-xl bg-[#007AFF]/8 border border-[#007AFF]/20 text-[12px] text-[#0051A8] font-medium">
+                              <Bell className="w-4 h-4 text-[#007AFF] shrink-0 mt-0.5" />
+                              <span>
+                                A {isRoom ? 'room attendant' : 'waiter'} has been alerted and is heading to {locationText} to help you choose another option.
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-[#F2F2F7] text-[12px] text-slate-600 font-medium">
+                            Cancelled before kitchen preparation. No charges applied.
+                          </div>
+                        )}
 
                         <div className="border-t border-slate-100 pt-2.5 space-y-1 text-xs text-slate-500">
                           {order.items.map((oi) => (
@@ -2038,6 +2102,34 @@ export function GuestMenuView({
                             {formatLkr(order.subtotal)}
                           </span>
                         </div>
+
+                        {order.status === 'received' && (
+                          <div className="pt-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelOrderError(null);
+                                setCancelTargetOrder(order);
+                              }}
+                              className="w-full h-10 rounded-xl bg-[#FF3B30]/10 hover:bg-[#FF3B30]/18 text-[#FF3B30] text-xs font-semibold transition-colors cursor-pointer ios-press"
+                            >
+                              Cancel Order
+                            </button>
+                          </div>
+                        )}
+
+                        {order.status === 'preparing' && (
+                          <div className="pt-2 flex items-center justify-between gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200/70 rounded-xl px-3 py-2">
+                            <span>Kitchen is preparing this order.</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleTableRequest('call_waiter')}
+                              className="font-bold text-[#007AFF] hover:underline shrink-0 cursor-pointer"
+                            >
+                              Call Waiter
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -3082,6 +3174,58 @@ export function GuestMenuView({
             sandboxPreviewToken={sandboxPreviewToken}
           />
         </div>
+      </IosSheet>
+
+      {/* Guest Self-Cancel Confirmation Sheet */}
+      <IosSheet
+        open={Boolean(cancelTargetOrder)}
+        onClose={() => {
+          if (!cancelOrderBusy) {
+            setCancelTargetOrder(null);
+            setCancelOrderError(null);
+          }
+        }}
+        ariaLabel="Cancel Order Confirmation"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {cancelTargetOrder && (
+          <div className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
+            <div className="text-center space-y-1">
+              <h3 className="text-lg font-bold text-black">
+                Cancel {cancelTargetOrder.orderNumber}?
+              </h3>
+              <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
+                The kitchen has not started preparing this order yet. You can cancel it now with no charge.
+              </p>
+            </div>
+            {cancelOrderError && (
+              <div className="rounded-xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3 py-2 text-xs text-[#FF3B30] font-medium text-center">
+                {cancelOrderError}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={cancelOrderBusy}
+                onClick={() => {
+                  setCancelTargetOrder(null);
+                  setCancelOrderError(null);
+                }}
+                className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold cursor-pointer ios-press"
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                disabled={cancelOrderBusy}
+                onClick={() => void handleConfirmGuestCancelOrder()}
+                className="h-11 rounded-full bg-[#FF3B30] hover:bg-[#E0352B] text-white text-sm font-semibold cursor-pointer disabled:opacity-60 ios-press"
+              >
+                {cancelOrderBusy ? 'Cancelling...' : 'Yes, Cancel'}
+              </button>
+            </div>
+          </div>
+        )}
       </IosSheet>
 
       {/* Fly-to-Cart Ball Animation */}

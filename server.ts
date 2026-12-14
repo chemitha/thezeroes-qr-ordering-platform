@@ -1633,6 +1633,88 @@ ${compactItems}`;
     });
   });
 
+  // Public Guest Self-Cancel (allowed ONLY while order is still in 'received' status)
+  app.post('/api/public/orders/:orderId/cancel', async (req, res) => {
+    const {
+      slug,
+      tableCode,
+      tableAccessToken,
+      locationType: requestedLocType,
+    } = (req.body ?? {}) as {
+      slug?: string;
+      tableCode?: string;
+      tableAccessToken?: string;
+      locationType?: string;
+    };
+    const isSandboxPreview = String(tableCode ?? '').trim().toLowerCase() === 'preview';
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    if (!restaurant || !isRestaurantAccessible(restaurant)) {
+      res.status(404).json({ error: 'Restaurant not available.' });
+      return;
+    }
+    if (isSandboxPreview && !resolveSandboxAuth(req, db, restaurant).authorized) {
+      res.status(401).json({ error: 'Admin Preview authorization required.' });
+      return;
+    }
+    const table = isSandboxPreview
+      ? getVirtualSandboxTable(restaurant, requestedLocType)
+      : db.tables.find(
+          (t) =>
+            t.restaurantId === restaurant.id &&
+            t.active &&
+            matchesQrLocationToken(t, tableCode),
+        );
+    if (!table) {
+      res.status(404).json({ error: 'Invalid or expired QR link.' });
+      return;
+    }
+    const tokenPayload = verifyTableAccessToken(String(tableAccessToken ?? '').trim());
+    if (
+      !tokenPayload ||
+      tokenPayload.restaurantId !== restaurant.id ||
+      tokenPayload.tableId !== table.id
+    ) {
+      res.status(401).json({ error: 'Table access verification expired.' });
+      return;
+    }
+    const order = db.orders.find(
+      (o) =>
+        o.id === req.params.orderId &&
+        o.restaurantId === restaurant.id &&
+        o.tableId === table.id,
+    );
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    if (order.status === 'cancelled') {
+      res.json({ order });
+      return;
+    }
+    if (order.status !== 'received') {
+      res.status(409).json({
+        error:
+          order.status === 'preparing'
+            ? 'Kitchen has already started preparing this order. Please call a waiter to change it.'
+            : 'This order is already ready or served and cannot be cancelled.',
+      });
+      return;
+    }
+
+    order.status = 'cancelled';
+    order.cancelReason = 'Cancelled by guest before preparation';
+    order.updatedAt = new Date().toISOString();
+    saveDb(db);
+
+    broadcastToRestaurant(restaurant.id, {
+      type: 'order:updated',
+      payload: { order },
+    });
+
+    res.json({ order });
+  });
+
   // Public Guest Order submission with duplicate protection, table verification & server-side pricing
   app.post('/api/public/orders', async (req, res) => {
     const {
