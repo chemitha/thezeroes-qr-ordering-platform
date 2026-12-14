@@ -7,6 +7,7 @@ import {
   useMotionValue,
   type PanInfo,
 } from 'motion/react';
+import { useAnimationTier } from '../utils/perfTier';
 
 interface IosSheetProps {
   open: boolean;
@@ -42,6 +43,7 @@ export function IosSheet({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const y = useMotionValue(0);
+  const animTier = useAnimationTier();
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false,
   );
@@ -55,21 +57,25 @@ export function IosSheet({
     return () => mq.removeEventListener('change', update);
   }, []);
 
-  // Single unified slide-up animation on open (before paint so it never flickers)
+  // Single unified slide-up animation on open (adapted to measured device FPS)
   useLayoutEffect(() => {
     if (!open || isDesktop) {
       y.set(0);
       return;
     }
     closingFromDragRef.current = false;
+    if (animTier === 'low') {
+      y.set(0);
+      return;
+    }
     const startY = typeof window !== 'undefined' ? window.innerHeight : 700;
-    y.set(startY);
+    y.set(animTier === 'medium' ? Math.min(startY, 260) : startY);
     const controls = animate(y, 0, {
-      duration: 0.34,
+      duration: animTier === 'medium' ? 0.2 : 0.3,
       ease: [0.32, 0.72, 0, 1],
     });
     return () => controls.stop();
-  }, [open, isDesktop, y]);
+  }, [open, isDesktop, y, animTier]);
 
   // Lock background page scroll while any sheet/modal is open
   useEffect(() => {
@@ -157,8 +163,11 @@ export function IosSheet({
           exit={{ opacity: 0 }}
           transition={
             isDesktop
-              ? { duration: 0.2 }
-              : { duration: 0.28, ease: [0.32, 0.72, 0, 1] }
+              ? { duration: animTier === 'low' ? 0.12 : 0.18 }
+              : {
+                  duration: animTier === 'low' ? 0.12 : animTier === 'medium' ? 0.18 : 0.24,
+                  ease: [0.32, 0.72, 0, 1],
+                }
           }
           onPointerDown={(e) => {
             if (isDesktop || e.target !== e.currentTarget) return;
@@ -178,28 +187,54 @@ export function IosSheet({
             }
             overlayDraggedRef.current = false;
           }}
-          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[4px] flex items-end sm:items-center justify-center sm:p-4 touch-none"
+          className={`fixed inset-0 z-40 ${
+            animTier === 'high' && isDesktop
+              ? 'bg-black/45 backdrop-blur-[4px]'
+              : animTier === 'high'
+                ? 'bg-black/50 backdrop-blur-[2px]'
+                : 'bg-black/55'
+          } flex items-end sm:items-center justify-center sm:p-4 touch-none`}
         >
           <motion.div
             ref={sheetRef}
-            style={isDesktop ? undefined : { y }}
+            style={
+              isDesktop
+                ? { willChange: 'transform, opacity' }
+                : { y, willChange: 'transform' }
+            }
             initial={
               isDesktop
-                ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
+                ? animTier === 'high'
+                  ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
+                  : { opacity: 0, scale: 0.97 }
                 : false
             }
             animate={
               isDesktop
-                ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
+                ? animTier === 'high'
+                  ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
+                  : { opacity: 1, scale: 1 }
                 : undefined
             }
             exit={
               isDesktop
-                ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
-                : { y: exitY, transition: { duration: 0.26, ease: [0.32, 0.72, 0, 1] } }
+                ? animTier === 'high'
+                  ? { opacity: 0, scale: 0.96, filter: 'blur(10px)' }
+                  : { opacity: 0, scale: 0.97 }
+                : animTier === 'low'
+                  ? { opacity: 0, transition: { duration: 0.12 } }
+                  : {
+                      y: exitY,
+                      transition: {
+                        duration: animTier === 'medium' ? 0.18 : 0.24,
+                        ease: [0.32, 0.72, 0, 1],
+                      },
+                    }
             }
             transition={
-              isDesktop ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] } : undefined
+              isDesktop
+                ? { duration: animTier === 'low' ? 0.12 : 0.2, ease: [0.22, 1, 0.36, 1] }
+                : undefined
             }
             drag={isDesktop ? false : 'y'}
             dragControls={dragControls}
