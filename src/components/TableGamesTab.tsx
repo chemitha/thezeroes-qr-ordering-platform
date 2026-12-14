@@ -829,7 +829,7 @@ export function TableGamesTab({
                           ? 'Bot Wins · -5 pts'
                           : 'Player O Wins! +10 pts'}
                   </span>
-                  <span className="px-3.5 py-1.5 rounded-full bg-black text-white text-xs font-bold inline-flex items-center gap-1.5">
+                  <span className="h-9 px-4 rounded-full bg-white/75 hover:bg-white/90 border border-black/10 text-[#3C3C43] text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md shadow-xs">
                     <RotateCcw className="w-3.5 h-3.5" />
                     Tap to Restart
                   </span>
@@ -901,7 +901,7 @@ export function TableGamesTab({
                   <span className="text-sm font-extrabold text-[#15803D]">
                     Matched in {moves} moves · +{memoryLastPts} pts!
                   </span>
-                  <span className="px-3.5 py-1.5 rounded-full bg-black text-white text-xs font-bold inline-flex items-center gap-1.5">
+                  <span className="h-9 px-4 rounded-full bg-white/75 hover:bg-white/90 border border-black/10 text-[#3C3C43] text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md shadow-xs">
                     <RotateCcw className="w-3.5 h-3.5" />
                     Tap to Restart
                   </span>
@@ -985,23 +985,23 @@ export function TableGamesTab({
             </div>
           </button>
 
-          {/* First-Time TikTok/YouTube-style Tap Hint Overlay */}
+          {/* Full-Card Periodic Tap Hint Overlay (2s on, 18s off, stops once clicked) */}
           <AnimatePresence>
             {showTapHint && (
-              <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: [0, -4, 0] }}
+              <motion.button
+                type="button"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{
-                  y: { repeat: Infinity, duration: 1.4, ease: 'easeInOut' },
-                  opacity: { duration: 0.2 },
-                }}
+                transition={{ duration: 0.22 }}
                 onClick={openFullScoreboard}
-                className="absolute -top-3 right-4 px-2.5 py-1 rounded-full bg-black text-white text-[10px] font-bold shadow-lg inline-flex items-center gap-1 cursor-pointer pointer-events-auto"
+                className="absolute inset-0 rounded-[20px] bg-white/80 backdrop-blur-[3px] border border-black/8 flex items-center justify-center cursor-pointer ios-press"
               >
-                <Hand className="w-3 h-3 text-[#FF9500]" />
-                <span>Tap to view all</span>
-              </motion.div>
+                <span className="h-9 px-4 rounded-full bg-white/75 hover:bg-white/90 border border-black/10 text-[#3C3C43] text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-md shadow-xs">
+                  <Hand className="w-3.5 h-3.5 text-[#3C3C43]" />
+                  <span>Tap to view scoreboard</span>
+                </span>
+              </motion.button>
             )}
           </AnimatePresence>
         </div>
