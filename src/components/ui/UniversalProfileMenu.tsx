@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   BedDouble,
@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Mail,
   Play,
   Receipt,
   Share2,
@@ -27,7 +28,6 @@ import type {
 } from '../../shared/types';
 import { apiRequest } from '../../utils/api';
 import { IosSheet } from '../IosSheet';
-import { PasswordInput } from './PasswordInput';
 
 interface StaffProfileProps {
   mode: 'staff';
@@ -128,9 +128,6 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
   const [propertyMenuOpen, setPropertyMenuOpen] = useState(false);
   const [switchingPropertyId, setSwitchingPropertyId] = useState<string | null>(null);
   const [pwModalOpen, setPwModalOpen] = useState(false);
-  const [currPw, setCurrPw] = useState('');
-  const [newPw, setNewPw] = useState('');
-  const [confirmPw, setConfirmPw] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -351,36 +348,22 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
   const initials = getInitials(session.user.name);
   const propertyLogoUrl = session.restaurant?.logoUrl;
 
-  const handlePasswordSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (newPw.length < 6) {
-      setPwMsg({ ok: false, text: 'New password must be at least 6 characters.' });
-      return;
-    }
-    if (newPw !== confirmPw) {
-      setPwMsg({ ok: false, text: 'Passwords do not match.' });
-      return;
-    }
+  const handleSendPasswordResetEmail = async () => {
     setPwBusy(true);
     setPwMsg(null);
     try {
-      await apiRequest('/api/auth/change-password', {
+      await apiRequest('/api/auth/forgot-password', {
         method: 'POST',
-        token: session.token,
-        body: { currentPassword: currPw, newPassword: newPw },
+        body: { email: session.user.email },
       });
-      setPwMsg({ ok: true, text: 'Password updated successfully.' });
-      setCurrPw('');
-      setNewPw('');
-      setConfirmPw('');
-      setTimeout(() => {
-        setPwModalOpen(false);
-        setPwMsg(null);
-      }, 1100);
+      setPwMsg({
+        ok: true,
+        text: `A secure password-change link has been sent to ${session.user.email}. Open your inbox and click the link to set your new password.`,
+      });
     } catch (err) {
       setPwMsg({
         ok: false,
-        text: err instanceof Error ? err.message : 'Could not update password.',
+        text: err instanceof Error ? err.message : 'Could not send password reset email.',
       });
     } finally {
       setPwBusy(false);
@@ -722,14 +705,14 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
         )}
       </div>
 
-      {/* Self-Service Change Password Modal */}
+      {/* Email-Verified Change Password Modal */}
       <IosSheet
         open={pwModalOpen}
         onClose={() => setPwModalOpen(false)}
-        ariaLabel="Change Password"
+        ariaLabel="Change Password via Email"
         maxWidthClass="sm:max-w-sm"
       >
-        <form onSubmit={handlePasswordSubmit} className="p-5 space-y-3.5">
+        <div className="p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#007AFF]" />
@@ -744,9 +727,13 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
               <X className="w-4 h-4" />
             </button>
           </div>
+          <p className="text-xs text-[#3C3C43]/80 leading-relaxed">
+            For your security, password changes require email verification. We&apos;ll send a one-time encrypted link to{' '}
+            <span className="font-semibold text-black">{session.user.email}</span>.
+          </p>
           {pwMsg && (
             <div
-              className={`px-3 py-2 rounded-xl text-xs font-medium ${
+              className={`px-3 py-2.5 rounded-xl text-xs font-medium ${
                 pwMsg.ok
                   ? 'bg-[#34C759]/12 text-[#15803D]'
                   : 'bg-[#FF3B30]/10 text-[#FF3B30]'
@@ -755,52 +742,18 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
               {pwMsg.text}
             </div>
           )}
-          <div>
-            <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-              Current Password
-            </label>
-            <PasswordInput
-              required
-              value={currPw}
-              onChange={(e) => setCurrPw(e.target.value)}
-              placeholder="Enter current password"
-              className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm text-black"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-              New Password (6+ chars)
-            </label>
-            <PasswordInput
-              required
-              minLength={6}
-              value={newPw}
-              onChange={(e) => setNewPw(e.target.value)}
-              placeholder="Enter new password"
-              className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm text-black"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-              Confirm New Password
-            </label>
-            <PasswordInput
-              required
-              minLength={6}
-              value={confirmPw}
-              onChange={(e) => setConfirmPw(e.target.value)}
-              placeholder="Confirm new password"
-              className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm text-black"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={pwBusy}
-            className="w-full h-10 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-          >
-            {pwBusy ? 'Updating...' : 'Update Password'}
-          </button>
-        </form>
+          {!pwMsg?.ok && (
+            <button
+              type="button"
+              disabled={pwBusy}
+              onClick={() => void handleSendPasswordResetEmail()}
+              className="w-full h-10 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              {pwBusy ? 'Sending Link...' : 'Send Password Reset Link'}
+            </button>
+          )}
+        </div>
       </IosSheet>
     </>
   );

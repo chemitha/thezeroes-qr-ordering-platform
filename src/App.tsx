@@ -667,8 +667,8 @@ export default function App() {
         </div>
       )}
 
-      {session?.user.mustChangePassword && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+      {session?.user.mustChangePassword ? (
+        <div className="min-h-screen bg-[#F2F2F7] dark:bg-zinc-950 flex items-center justify-center p-4">
           <form
             onSubmit={handleInitialPasswordSubmit}
             className="max-w-md w-full rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-2xl space-y-4"
@@ -678,7 +678,7 @@ export default function App() {
                 Set Your Private Password
               </h2>
               <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-                Replace the temporary password from your Super Admin before unlocking your property.
+                Replace the temporary password from your Super Admin before proceeding to your dashboard.
               </p>
             </div>
             <PasswordInput
@@ -705,23 +705,23 @@ export default function App() {
               disabled={initialPwBusy}
               className="w-full h-11 rounded-full bg-black dark:bg-white text-white dark:text-black text-sm font-semibold cursor-pointer disabled:opacity-50"
             >
-              {initialPwBusy ? 'Saving Password...' : 'Save Password & Continue'}
+              {initialPwBusy ? 'Saving Password...' : 'Save Password & Proceed to Dashboard'}
             </button>
           </form>
         </div>
+      ) : (
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={pathname}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {renderPage()}
+          </motion.div>
+        </AnimatePresence>
       )}
-
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={pathname}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -8 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        >
-          {renderPage()}
-        </motion.div>
-      </AnimatePresence>
       <CookieNoticeBanner onNavigate={navigate} />
     </>
   );
