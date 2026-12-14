@@ -1075,11 +1075,13 @@ export function createApiApp(): express.Express {
       .filter((s) => s.restaurantId === restaurant.id && (includeSandbox ? Boolean(s.isSandbox) : !s.isSandbox))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
+    // Aggregate chronologically (oldest -> newest) so loss deductions clamp cleanly at 0
+    const chronological = [...scores].reverse();
     const standingsMap = new Map<
       string,
       { tableNumber: string; locationType: 'table' | 'room'; totalPoints: number; wins: number; lastPlayer: string }
     >();
-    for (const s of scores) {
+    for (const s of chronological) {
       const key = `${s.locationType}:${s.tableNumber}`;
       const cur = standingsMap.get(key) ?? {
         tableNumber: s.tableNumber,
@@ -1088,8 +1090,9 @@ export function createApiApp(): express.Express {
         wins: 0,
         lastPlayer: s.playerName,
       };
-      cur.totalPoints += s.points;
+      cur.totalPoints = Math.max(0, cur.totalPoints + s.points);
       if (s.points > 0) cur.wins += 1;
+      cur.lastPlayer = s.playerName;
       standingsMap.set(key, cur);
     }
     const standings = Array.from(standingsMap.values())
@@ -1114,7 +1117,7 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: 'Invalid game.' });
       return;
     }
-    const cleanPoints = Math.max(0, Math.min(50, Math.round(Number(points) || 0)));
+    const cleanPoints = Math.max(-10, Math.min(50, Math.round(Number(points) || 0)));
     const db = loadDb();
     const restaurant = db.restaurants.find((r) => r.slug === slug);
     if (!restaurant || !isRestaurantAccessible(restaurant)) {

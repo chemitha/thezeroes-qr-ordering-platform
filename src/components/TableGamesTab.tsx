@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bot, Dices, Gamepad2, Pencil, RotateCcw, Sparkles, Trophy, UserCheck, Users, X, Zap } from 'lucide-react';
+import {
+  Bot,
+  ChevronRight,
+  Dices,
+  Gamepad2,
+  Hand,
+  Pencil,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  UserCheck,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react';
 import { formatLocationTitle } from '../shared/orderLogic';
 import type { GameId, GameScoreEntry, ServiceLocationType } from '../shared/types';
 import { apiRequest } from '../utils/api';
@@ -83,28 +97,97 @@ function checkTttWinner(board: TttCell[]): 'X' | 'O' | 'draw' | null {
   return board.every(Boolean) ? 'draw' : null;
 }
 
-function pickBotMove(board: TttCell[]): number {
+/**
+ * Dopamine-Trap Variable-Ratio Bot:
+ * - Game 1 or after a loss/draw streak: "Hook / Comeback" mode (~45% smart) so the player gets early wins & near-misses.
+ * - On a win streak >= 2: tightens up (~78% smart) for exciting tension while still leaving human openings.
+ */
+function pickBotMove(
+  board: TttCell[],
+  stats: { gamesPlayed: number; winStreak: number; lossOrDrawStreak: number },
+): number {
   const empty = board
     .map((v, i) => (v === null ? i : -1))
     .filter((i) => i !== -1);
   if (empty.length === 0) return -1;
 
-  // Win if possible
-  for (const idx of empty) {
-    const copy = [...board];
-    copy[idx] = 'O';
-    if (checkTttWinner(copy) === 'O') return idx;
+  // Determine smartness probability based on variable-ratio engagement curve
+  let smartChance = 0.62;
+  if (stats.gamesPlayed === 0 || stats.lossOrDrawStreak >= 1) {
+    smartChance = 0.42; // Early hook & comeback win
+  } else if (stats.winStreak >= 2) {
+    smartChance = 0.80; // Escalate challenge on streaks (never 100% unbeatable)
   }
-  // Block X if needed
-  for (const idx of empty) {
-    const copy = [...board];
-    copy[idx] = 'X';
-    if (checkTttWinner(copy) === 'X') return idx;
+
+  // Always take an immediate winning move if smart roll passes (creates fair tension)
+  if (Math.random() < smartChance + 0.15) {
+    for (const idx of empty) {
+      const copy = [...board];
+      copy[idx] = 'O';
+      if (checkTttWinner(copy) === 'O') return idx;
+    }
   }
-  if (board[4] === null) return 4;
-  const corners = [0, 2, 6, 8].filter((i) => board[i] === null);
-  if (corners.length > 0) return corners[Math.floor(Math.random() * corners.length)];
+
+  // Block player's 1-move win based on smartChance (leaves occasional fun openings!)
+  if (Math.random() < smartChance) {
+    for (const idx of empty) {
+      const copy = [...board];
+      copy[idx] = 'X';
+      if (checkTttWinner(copy) === 'X') return idx;
+    }
+  }
+
+  // Strategic center/corner only part of the time
+  if (Math.random() < smartChance) {
+    if (board[4] === null) return 4;
+    const corners = [0, 2, 6, 8].filter((i) => board[i] === null);
+    if (corners.length > 0) return corners[Math.floor(Math.random() * corners.length)];
+  }
+
   return empty[Math.floor(Math.random() * empty.length)];
+}
+
+function SvgMarkX() {
+  return (
+    <motion.svg
+      initial={{ scale: 0.55, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+      viewBox="0 0 48 48"
+      className="w-10 h-10"
+      aria-label="X"
+    >
+      <path
+        d="M12 12 L36 36 M36 12 L12 36"
+        stroke="#007AFF"
+        strokeWidth="6"
+        strokeLinecap="round"
+        fill="none"
+      />
+    </motion.svg>
+  );
+}
+
+function SvgMarkO() {
+  return (
+    <motion.svg
+      initial={{ scale: 0.55, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+      viewBox="0 0 48 48"
+      className="w-10 h-10"
+      aria-label="O"
+    >
+      <circle
+        cx="24"
+        cy="24"
+        r="13"
+        stroke="#9333EA"
+        strokeWidth="6"
+        fill="none"
+      />
+    </motion.svg>
+  );
 }
 
 const MEMORY_EMOJIS = ['☕', '🥐', '🍛', '🥭', '🍰', '🥥'];
@@ -134,6 +217,7 @@ export function TableGamesTab({
   const isSandboxPreview = tableCode.toLowerCase() === 'preview';
   const defaultName = formatLocationTitle(locationType, tableNumber);
   const nicknameStorageKey = `tz_game_nick:${slug}:${tableNumber}`;
+
   const [view, setView] = useState<GameView>('tictactoe');
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
@@ -157,27 +241,46 @@ export function TableGamesTab({
       return true;
     }
   });
+
   const [standings, setStandings] = useState<StandingRow[]>([]);
   const [recent, setRecent] = useState<GameScoreEntry[]>([]);
+  const [hasPlayedThisSession, setHasPlayedThisSession] = useState(false);
+  const [showTapHint, setShowTapHint] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('tz_scoreboard_tap_hint_seen') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Tic-Tac-Toe state
+  // Tic-Tac-Toe state + Dopamine Trap stats
   const [tttMode, setTttMode] = useState<'bot' | '2p'>('bot');
   const [board, setBoard] = useState<TttCell[]>(Array(9).fill(null));
   const [turn, setTurn] = useState<'X' | 'O'>('X');
   const [tttResult, setTttResult] = useState<'X' | 'O' | 'draw' | null>(null);
+  const [botStats, setBotStats] = useState({ gamesPlayed: 0, winStreak: 0, lossOrDrawStreak: 0 });
 
-  // Memory Match state
+  // Memory Match state (with Memorize-first peek!)
   const [deck, setDeck] = useState(() => createShuffledDeck());
+  const [memorizing, setMemorizing] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
   const [memoryDone, setMemoryDone] = useState(false);
+  const memorizeTimerRef = useRef<number | null>(null);
 
-  // Reflex Tap state
+  // Reflex Tap state (millisecond accurate via performance.now + rAF + pointerdown)
   const [reflexPhase, setReflexPhase] = useState<'idle' | 'waiting' | 'ready' | 'done' | 'early'>('idle');
   const [reflexMs, setReflexMs] = useState<number | null>(null);
   const reflexStartRef = useRef<number>(0);
   const reflexTimerRef = useRef<number | null>(null);
+  const reflexRafRef = useRef<number | null>(null);
+
+  // Scoreboard Podium-to-Rank auto-scroll & Sticky Rank Bar
+  const scoreboardListRef = useRef<HTMLDivElement | null>(null);
+  const myRowRef = useRef<HTMLDivElement | null>(null);
+  const [scrollLockedForPodium, setScrollLockedForPodium] = useState(false);
+  const [myRowVisible, setMyRowVisible] = useState(true);
 
   const loadLeaderboard = useCallback(async () => {
     try {
@@ -205,8 +308,69 @@ export function TableGamesTab({
   useEffect(() => {
     return () => {
       if (reflexTimerRef.current) window.clearTimeout(reflexTimerRef.current);
+      if (reflexRafRef.current) window.cancelAnimationFrame(reflexRafRef.current);
+      if (memorizeTimerRef.current) window.clearTimeout(memorizeTimerRef.current);
     };
   }, []);
+
+  const triggerMemoryPeek = useCallback(() => {
+    if (memorizeTimerRef.current) window.clearTimeout(memorizeTimerRef.current);
+    setMemorizing(true);
+    memorizeTimerRef.current = window.setTimeout(() => {
+      setMemorizing(false);
+    }, 1800);
+  }, []);
+
+  // Trigger memorize peek when switching to Memory Match for a fresh board
+  useEffect(() => {
+    if (view === 'memory' && nicknameConfirmed && moves === 0 && !memoryDone) {
+      triggerMemoryPeek();
+    }
+  }, [view, nicknameConfirmed, moves, memoryDone, triggerMemoryPeek]);
+
+  // Scoreboard Podium (#1) -> Smooth Scroll to Your Rank + Sticky Bar Observer
+  useEffect(() => {
+    if (view !== 'scoreboard') return;
+    const listEl = scoreboardListRef.current;
+    if (!listEl) return;
+
+    const myIdx = standings.findIndex(
+      (r) => r.tableNumber === tableNumber && r.locationType === locationType,
+    );
+
+    listEl.scrollTop = 0;
+    if (myIdx > 0) {
+      setScrollLockedForPodium(true);
+      const timer = window.setTimeout(() => {
+        setScrollLockedForPodium(false);
+        myRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 1350);
+      return () => {
+        window.clearTimeout(timer);
+        setScrollLockedForPodium(false);
+      };
+    } else {
+      setScrollLockedForPodium(false);
+    }
+  }, [view, standings, tableNumber, locationType]);
+
+  useEffect(() => {
+    if (view !== 'scoreboard') return;
+    const rootEl = scoreboardListRef.current;
+    const targetEl = myRowRef.current;
+    if (!rootEl || !targetEl) {
+      setMyRowVisible(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        setMyRowVisible(entry.isIntersecting);
+      },
+      { root: rootEl, threshold: 0.45 },
+    );
+    obs.observe(targetEl);
+    return () => obs.disconnect();
+  }, [view, standings, tableNumber, locationType]);
 
   const confirmNickname = (nameToSave: string) => {
     const clean = nameToSave.trim().slice(0, 24);
@@ -226,7 +390,8 @@ export function TableGamesTab({
   };
 
   const submitScore = async (gameId: GameId, points: number, detail: string) => {
-    if (points <= 0) return;
+    setHasPlayedThisSession(true);
+    if (points === 0) return;
     try {
       await apiRequest('/api/public/games/score', {
         method: 'POST',
@@ -242,7 +407,11 @@ export function TableGamesTab({
           ...(isSandboxPreview ? { locationType } : {}),
         },
       });
-      setToast({ ok: true, text: `+${points} pts added for ${playerName.trim() || defaultName}!` });
+      const sign = points > 0 ? `+${points}` : `${points}`;
+      setToast({
+        ok: points > 0,
+        text: `${sign} pts ${points > 0 ? 'added' : 'deducted'} · ${playerName.trim() || defaultName}`,
+      });
       window.setTimeout(() => setToast(null), 2600);
       await loadLeaderboard();
     } catch (err) {
@@ -262,6 +431,10 @@ export function TableGamesTab({
   };
 
   const handleTttCell = (idx: number) => {
+    if (!nicknameConfirmed) {
+      setNicknameModalOpen(true);
+      return;
+    }
     if (board[idx] || tttResult) return;
     const next = [...board];
     next[idx] = turn;
@@ -271,21 +444,63 @@ export function TableGamesTab({
     if (win) {
       setTttResult(win);
       if (win === 'X') {
-        void submitScore('tictactoe', 10, tttMode === 'bot' ? 'Beat Bot' : '2P Win');
+        const nextStreak = botStats.winStreak + 1;
+        const bonus = tttMode === 'bot' ? Math.min(10, (nextStreak - 1) * 2) : 0;
+        const pts = 10 + bonus;
+        if (tttMode === 'bot') {
+          setBotStats((s) => ({
+            gamesPlayed: s.gamesPlayed + 1,
+            winStreak: s.winStreak + 1,
+            lossOrDrawStreak: 0,
+          }));
+        }
+        void submitScore(
+          'tictactoe',
+          pts,
+          tttMode === 'bot'
+            ? nextStreak > 1
+              ? `Beat Bot (${nextStreak}x streak)`
+              : 'Beat Bot'
+            : '2P Win',
+        );
       } else if (win === 'O' && tttMode === '2p') {
         void submitScore('tictactoe', 10, 'Tablemate O Win');
+      } else if (win === 'draw') {
+        if (tttMode === 'bot') {
+          setBotStats((s) => ({
+            gamesPlayed: s.gamesPlayed + 1,
+            winStreak: 0,
+            lossOrDrawStreak: s.lossOrDrawStreak + 1,
+          }));
+        }
+        void submitScore('tictactoe', 2, 'Draw');
       }
       return;
     }
 
     if (tttMode === 'bot' && turn === 'X') {
-      const botIdx = pickBotMove(next);
+      const botIdx = pickBotMove(next, botStats);
       if (botIdx !== -1) {
         next[botIdx] = 'O';
         const botWin = checkTttWinner(next);
         setBoard([...next]);
         if (botWin) {
           setTttResult(botWin);
+          if (botWin === 'O') {
+            setBotStats((s) => ({
+              gamesPlayed: s.gamesPlayed + 1,
+              winStreak: 0,
+              lossOrDrawStreak: s.lossOrDrawStreak + 1,
+            }));
+            void submitScore('tictactoe', -5, 'Lost to Bot');
+          } else if (botWin === 'draw') {
+            setBotStats((s) => ({
+              gamesPlayed: s.gamesPlayed + 1,
+              winStreak: 0,
+              lossOrDrawStreak: s.lossOrDrawStreak + 1,
+            }));
+            void submitScore('tictactoe', 2, 'Draw');
+          }
           return;
         }
       }
@@ -301,10 +516,15 @@ export function TableGamesTab({
     setSelectedIdx([]);
     setMoves(0);
     setMemoryDone(false);
+    triggerMemoryPeek();
   };
 
   const handleFlipCard = (idx: number) => {
-    if (memoryDone || selectedIdx.length >= 2) return;
+    if (!nicknameConfirmed) {
+      setNicknameModalOpen(true);
+      return;
+    }
+    if (memorizing || memoryDone || selectedIdx.length >= 2) return;
     const card = deck[idx];
     if (card.flipped || card.matched) return;
 
@@ -325,7 +545,7 @@ export function TableGamesTab({
         setSelectedIdx([]);
         if (matchedDeck.every((c) => c.matched)) {
           setMemoryDone(true);
-          const pts = nextMoves <= 8 ? 20 : nextMoves <= 12 ? 15 : 10;
+          const pts = nextMoves <= 8 ? 20 : nextMoves <= 11 ? 15 : 10;
           void submitScore('memory', pts, `${nextMoves} moves`);
         }
       } else {
@@ -339,15 +559,22 @@ export function TableGamesTab({
     }
   };
 
-  // Reflex Tap handlers
+  // Reflex Tap handlers (true millisecond precision via rAF + performance.now + pointerdown)
   const startReflex = () => {
+    if (!nicknameConfirmed) {
+      setNicknameModalOpen(true);
+      return;
+    }
     if (reflexTimerRef.current) window.clearTimeout(reflexTimerRef.current);
+    if (reflexRafRef.current) window.cancelAnimationFrame(reflexRafRef.current);
     setReflexMs(null);
     setReflexPhase('waiting');
     const delay = 1200 + Math.floor(Math.random() * 2300);
     reflexTimerRef.current = window.setTimeout(() => {
-      reflexStartRef.current = performance.now();
-      setReflexPhase('ready');
+      reflexRafRef.current = window.requestAnimationFrame(() => {
+        reflexStartRef.current = performance.now();
+        setReflexPhase('ready');
+      });
     }, delay);
   };
 
@@ -358,16 +585,33 @@ export function TableGamesTab({
     }
     if (reflexPhase === 'waiting') {
       if (reflexTimerRef.current) window.clearTimeout(reflexTimerRef.current);
+      if (reflexRafRef.current) window.cancelAnimationFrame(reflexRafRef.current);
       setReflexPhase('early');
+      void submitScore('reflex', -2, 'False start');
       return;
     }
     if (reflexPhase === 'ready') {
-      const elapsed = Math.round(performance.now() - reflexStartRef.current);
+      const elapsed = Math.max(1, Math.round(performance.now() - reflexStartRef.current));
       setReflexMs(elapsed);
       setReflexPhase('done');
-      const pts = elapsed < 280 ? 15 : elapsed < 450 ? 10 : 5;
-      void submitScore('reflex', pts, `${elapsed}ms`);
+      const pts = elapsed < 250 ? 15 : elapsed < 350 ? 10 : elapsed < 500 ? 5 : 2;
+      void submitScore('reflex', pts, `${elapsed} ms`);
     }
+  };
+
+  const myStandingIdx = standings.findIndex(
+    (r) => r.tableNumber === tableNumber && r.locationType === locationType,
+  );
+  const myStanding = myStandingIdx >= 0 ? standings[myStandingIdx] : null;
+
+  const openFullScoreboard = () => {
+    setShowTapHint(false);
+    try {
+      window.localStorage.setItem('tz_scoreboard_tap_hint_seen', '1');
+    } catch {
+      // ignore
+    }
+    setView('scoreboard');
   };
 
   return (
@@ -382,10 +626,11 @@ export function TableGamesTab({
             <div>
               <h2 className="text-[15px] font-bold text-black">Table Games &amp; Leaderboard</h2>
               <p className="text-[11px] text-[#3C3C43]/65">
-                Play solo, pass-and-play with tablemates, or climb the {defaultName} score
+                Win for +pts · Lose deducts pts (0 min)
               </p>
             </div>
           </div>
+
           {nicknameConfirmed ? (
             <button
               type="button"
@@ -422,9 +667,11 @@ export function TableGamesTab({
               key={tab.id}
               type="button"
               onClick={() => {
-                setView(tab.id);
-                if (tab.id !== 'scoreboard' && !nicknameConfirmed) {
-                  setNicknameModalOpen(true);
+                if (tab.id === 'scoreboard') {
+                  openFullScoreboard();
+                } else {
+                  setView(tab.id);
+                  if (!nicknameConfirmed) setNicknameModalOpen(true);
                 }
               }}
               className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ios-press ${
@@ -496,12 +743,18 @@ export function TableGamesTab({
 
           <div className="text-center text-xs font-semibold text-[#3C3C43]">
             {tttResult === 'draw'
-              ? "It's a draw! Rematch?"
-              : tttResult
-                ? `${tttResult} wins! (+10 pts)`
-                : tttMode === 'bot'
-                  ? 'Your turn (X) — Win for +10 pts'
-                  : `Player ${turn}'s turn`}
+              ? 'Draw (+2 pts) · Rematch!'
+              : tttResult === 'X'
+                ? 'You win! (+10 pts)'
+                : tttResult === 'O'
+                  ? tttMode === 'bot'
+                    ? 'Bot wins (-5 pts) · Rematch!'
+                    : 'Player O wins! (+10 pts)'
+                  : tttMode === 'bot'
+                    ? botStats.winStreak >= 1
+                      ? `Your turn (X) · 🔥 ${botStats.winStreak}x Streak`
+                      : 'Your turn (X) · Win +10 / Draw +2 / Lose -5'
+                    : `Player ${turn}'s turn`}
           </div>
 
           <div className="grid grid-cols-3 gap-2.5 max-w-[260px] mx-auto">
@@ -510,11 +763,9 @@ export function TableGamesTab({
                 key={idx}
                 type="button"
                 onClick={() => handleTttCell(idx)}
-                className="aspect-square rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-3xl font-extrabold flex items-center justify-center cursor-pointer ios-press"
+                className="aspect-square rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center cursor-pointer ios-press"
               >
-                <span className={cell === 'X' ? 'text-[#007AFF]' : 'text-[#9333EA]'}>
-                  {cell}
-                </span>
+                {cell === 'X' ? <SvgMarkX /> : cell === 'O' ? <SvgMarkO /> : null}
               </button>
             ))}
           </div>
@@ -526,8 +777,14 @@ export function TableGamesTab({
         <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#3C3C43] tabular-nums">
-              Moves: <strong className="text-black">{moves}</strong>{' '}
-              {memoryDone ? '· Completed!' : '· Match all 6 pairs'}
+              {memorizing ? (
+                <span className="text-[#007AFF] font-bold">Memorize the cards!</span>
+              ) : (
+                <>
+                  Moves: <strong className="text-black">{moves}</strong>{' '}
+                  {memoryDone ? '· Completed!' : '· Match all 6 pairs'}
+                </>
+              )}
             </span>
             <button
               type="button"
@@ -541,11 +798,12 @@ export function TableGamesTab({
 
           <div className="grid grid-cols-4 gap-2.5 max-w-[320px] mx-auto">
             {deck.map((card, idx) => {
-              const revealed = card.flipped || card.matched;
+              const revealed = memorizing || card.flipped || card.matched;
               return (
                 <button
                   key={card.id}
                   type="button"
+                  disabled={memorizing}
                   onClick={() => handleFlipCard(idx)}
                   className={`aspect-square rounded-2xl text-2xl font-bold flex items-center justify-center transition-all cursor-pointer ios-press ${
                     card.matched
@@ -569,7 +827,7 @@ export function TableGamesTab({
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#3C3C43] inline-flex items-center gap-1.5">
               <Zap className="w-4 h-4 text-[#FF9500]" />
-              Fastest tap wins up to +15 pts
+              &lt;250ms: +15 · Early tap: -2 pts
             </span>
             {reflexMs !== null && (
               <span className="text-sm font-extrabold text-[#007AFF] tabular-nums">
@@ -580,100 +838,199 @@ export function TableGamesTab({
 
           <button
             type="button"
-            onClick={tapReflexPad}
-            className={`w-full h-44 rounded-2xl text-base font-bold transition-colors flex flex-col items-center justify-center gap-1 cursor-pointer ios-press ${
+            onPointerDown={(e) => {
+              e.preventDefault();
+              tapReflexPad();
+            }}
+            className={`w-full h-40 rounded-2xl text-base font-extrabold transition-colors cursor-pointer select-none touch-manipulation ${
               reflexPhase === 'ready'
                 ? 'bg-[#34C759] text-white'
                 : reflexPhase === 'waiting'
-                  ? 'bg-[#FF9500]/15 text-[#B45309] border-2 border-[#FF9500]/40'
+                  ? 'bg-[#FF3B30] text-white'
                   : reflexPhase === 'early'
-                    ? 'bg-[#FF3B30]/12 text-[#FF3B30]'
+                    ? 'bg-amber-100 text-amber-900'
                     : 'bg-[#F2F2F7] text-black hover:bg-[#E5E5EA]'
             }`}
           >
             {reflexPhase === 'idle' && 'Tap to Start Reflex Test'}
             {reflexPhase === 'waiting' && 'Wait for Green...'}
             {reflexPhase === 'ready' && 'TAP NOW!'}
-            {reflexPhase === 'early' && 'Too early! Tap to retry'}
+            {reflexPhase === 'early' && 'Too early (-2 pts)! Tap to retry'}
             {reflexPhase === 'done' && `${reflexMs} ms — Tap to Play Again`}
           </button>
         </div>
       )}
 
-      {/* LIVE RESTAURANT SCOREBOARD */}
-      <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-black inline-flex items-center gap-1.5">
-            <Trophy className="w-4 h-4 text-[#FF9500]" />
-            Live Table &amp; Room Scoreboard
-          </h3>
-          <span className="text-[11px] text-[#3C3C43]/65">Top tables</span>
-        </div>
-
-        {standings.length === 0 ? (
-          <p className="text-xs text-[#3C3C43]/65 py-3 text-center">
-            No scores yet — win a quick round to put {defaultName} on top!
-          </p>
-        ) : (
-          <div className="divide-y divide-black/6">
-            {standings.map((row, idx) => {
-              const isMe = row.tableNumber === tableNumber && row.locationType === locationType;
-              const isRoom = row.locationType === 'room';
-              return (
-                <div
-                  key={`${row.locationType}:${row.tableNumber}`}
-                  className={`py-2.5 flex items-center justify-between gap-3 ${
-                    isMe ? 'font-bold' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-6 h-6 rounded-full bg-[#F2F2F7] text-[11px] font-bold text-black flex items-center justify-center shrink-0 tabular-nums">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-black flex items-center gap-1.5">
-                        <span className={isRoom ? 'text-[#9333EA]' : 'text-[#007AFF]'}>
-                          {formatLocationTitle(row.locationType, row.tableNumber)}
-                        </span>
-                        {isMe && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-black text-white text-[9px] font-bold">
-                            YOU
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-[#3C3C43]/65 truncate">
-                        {row.wins} {row.wins === 1 ? 'win' : 'wins'} · Last: {row.lastPlayer}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-extrabold text-black tabular-nums shrink-0">
-                    {row.totalPoints} pts
+      {/* MINI "YOUR PLACE" BAR UNDER GAMES (hidden until first play; tap opens full Scoreboard) */}
+      {view !== 'scoreboard' && hasPlayedThisSession && myStanding && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={openFullScoreboard}
+            className="w-full bg-white rounded-[20px] ios-shadow-card px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F9F9FB] transition-colors cursor-pointer ios-press text-left"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-full bg-[#FF9500]/15 text-[#B45309] text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                #{myStandingIdx + 1}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-black flex items-center gap-1.5">
+                  <Trophy className="w-3.5 h-3.5 text-[#FF9500] shrink-0" />
+                  <span className="truncate">{defaultName}</span>
+                  <span className="px-1.5 py-0.5 rounded-full bg-black text-white text-[9px] font-bold">
+                    YOU
                   </span>
                 </div>
-              );
-            })}
-          </div>
-        )}
-
-        {recent.length > 0 && view === 'scoreboard' && (
-          <div className="pt-2 border-t border-black/6 space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#3C3C43]/60">
-              Recent Wins
-            </div>
-            {recent.slice(0, 6).map((r) => (
-              <div key={r.id} className="flex items-center justify-between text-xs text-[#3C3C43]">
-                <span className="truncate">
-                  <strong className="text-black">{r.playerName}</strong> ({r.gameId}
-                  {r.detail ? ` · ${r.detail}` : ''})
-                </span>
-                <span className="font-bold text-[#15803D] tabular-nums shrink-0">
-                  +{r.points}
-                </span>
+                <div className="text-[11px] text-[#3C3C43]/65 truncate">
+                  {myStanding.wins} {myStanding.wins === 1 ? 'win' : 'wins'} · Tap for full scoreboard
+                </div>
               </div>
-            ))}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs font-extrabold text-black tabular-nums">
+                {myStanding.totalPoints} pts
+              </span>
+              <ChevronRight className="w-4 h-4 text-[#8E8E93]" />
+            </div>
+          </button>
+
+          {/* First-Time TikTok/YouTube-style Tap Hint Overlay */}
+          <AnimatePresence>
+            {showTapHint && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: [0, -4, 0] }}
+                exit={{ opacity: 0 }}
+                transition={{
+                  y: { repeat: Infinity, duration: 1.4, ease: 'easeInOut' },
+                  opacity: { duration: 0.2 },
+                }}
+                onClick={openFullScoreboard}
+                className="absolute -top-3 right-4 px-2.5 py-1 rounded-full bg-black text-white text-[10px] font-bold shadow-lg inline-flex items-center gap-1 cursor-pointer pointer-events-auto"
+              >
+                <Hand className="w-3 h-3 text-[#FF9500]" />
+                <span>Tap to view all</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
+
+      {/* FULL SCOREBOARD TAB (Podium #1 -> Smooth Scroll to Your Rank + Sticky Rank Bar) */}
+      {view === 'scoreboard' && (
+        <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-3 relative">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-black inline-flex items-center gap-1.5">
+              <Trophy className="w-4 h-4 text-[#FF9500]" />
+              Live Table &amp; Room Scoreboard
+            </h3>
+            <span className="text-[11px] text-[#3C3C43]/65">
+              {scrollLockedForPodium ? '1st Place...' : `${standings.length} ranked`}
+            </span>
           </div>
-        )}
-      </div>
+
+          {standings.length === 0 ? (
+            <p className="text-xs text-[#3C3C43]/65 py-4 text-center">
+              No scores yet — play a quick round to put {defaultName} on top!
+            </p>
+          ) : (
+            <div className="relative">
+              <div
+                ref={scoreboardListRef}
+                className={`max-h-72 divide-y divide-black/6 pr-1 ${
+                  scrollLockedForPodium ? 'overflow-hidden' : 'overflow-y-auto'
+                }`}
+              >
+                {standings.map((row, idx) => {
+                  const isMe = row.tableNumber === tableNumber && row.locationType === locationType;
+                  const isRoom = row.locationType === 'room';
+                  return (
+                    <div
+                      key={`${row.locationType}:${row.tableNumber}`}
+                      ref={isMe ? myRowRef : undefined}
+                      className={`py-2.5 px-2 rounded-xl flex items-center justify-between gap-3 ${
+                        isMe ? 'bg-[#007AFF]/8 font-bold' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                            idx === 0
+                              ? 'bg-[#FF9500] text-white'
+                              : 'bg-[#F2F2F7] text-black'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-black flex items-center gap-1.5">
+                            <span className={isRoom ? 'text-[#9333EA]' : 'text-[#007AFF]'}>
+                              {formatLocationTitle(row.locationType, row.tableNumber)}
+                            </span>
+                            {isMe && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-black text-white text-[9px] font-bold">
+                                YOU
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[#3C3C43]/65 truncate">
+                            {row.wins} {row.wins === 1 ? 'win' : 'wins'} · Last: {row.lastPlayer}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-extrabold text-black tabular-nums shrink-0">
+                        {row.totalPoints} pts
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Sticky "Your Place" Bar (hidden automatically when your row is visible) */}
+              {myStanding && !myRowVisible && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    myRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  }
+                  className="mt-2 w-full px-3.5 py-2 rounded-xl bg-black text-white text-xs font-bold flex items-center justify-between gap-2 shadow-lg cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2 truncate">
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#007AFF] text-[10px] tabular-nums">
+                      #{myStandingIdx + 1}
+                    </span>
+                    <span className="truncate">{defaultName} (You)</span>
+                  </span>
+                  <span className="tabular-nums shrink-0">{myStanding.totalPoints} pts</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {recent.length > 0 && (
+            <div className="pt-2 border-t border-black/6 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#3C3C43]/60">
+                Recent Rounds
+              </div>
+              {recent.slice(0, 5).map((r) => (
+                <div key={r.id} className="flex items-center justify-between text-xs text-[#3C3C43]">
+                  <span className="truncate">
+                    <strong className="text-black">{r.playerName}</strong> ({r.gameId}
+                    {r.detail ? ` · ${r.detail}` : ''})
+                  </span>
+                  <span
+                    className={`font-bold tabular-nums shrink-0 ${
+                      r.points >= 0 ? 'text-[#15803D]' : 'text-[#FF3B30]'
+                    }`}
+                  >
+                    {r.points >= 0 ? `+${r.points}` : r.points}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Centered Nickname Popup Over Table Games Sheet */}
       <AnimatePresence>
