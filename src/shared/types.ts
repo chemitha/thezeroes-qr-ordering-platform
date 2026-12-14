@@ -264,6 +264,7 @@ export interface GameScoreEntry {
   playerName: string;
   points: number;
   detail?: string;
+  isSandbox?: boolean;
   createdAt: string;
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Gamepad2, RotateCcw, Trophy, Users, Zap } from 'lucide-react';
+import { Bot, Dices, Gamepad2, Pencil, RotateCcw, Sparkles, Trophy, UserCheck, Users, Zap } from 'lucide-react';
 import { formatLocationTitle } from '../shared/orderLogic';
 import type { GameId, GameScoreEntry, ServiceLocationType } from '../shared/types';
 import { apiRequest } from '../utils/api';
@@ -9,6 +9,41 @@ interface TableGamesTabProps {
   tableCode: string;
   tableNumber: string;
   locationType: ServiceLocationType;
+  sandboxAuthToken?: string;
+  sandboxPreviewToken?: string;
+}
+
+const DICE_ADJECTIVES = [
+  'Spicy',
+  'Crispy',
+  'Golden',
+  'Ceylon',
+  'Highland',
+  'Tropical',
+  'Bold',
+  'Velvet',
+];
+const DICE_NOUNS = [
+  'Hopper',
+  'Kottu',
+  'Tiger',
+  'Roast',
+  'Mango',
+  'Brew',
+  'Chef',
+  'Comet',
+];
+
+function rollFunNickname(): string {
+  const adj = DICE_ADJECTIVES[Math.floor(Math.random() * DICE_ADJECTIVES.length)];
+  const noun = DICE_NOUNS[Math.floor(Math.random() * DICE_NOUNS.length)];
+  const num = Math.floor(10 + Math.random() * 89);
+  return `${adj} ${noun} ${num}`;
+}
+
+function makeGuestNickname(tableNumber: string): string {
+  const code = Math.floor(100 + Math.random() * 899);
+  return `${tableNumber} · G-${code}`;
 }
 
 interface StandingRow {
@@ -92,13 +127,31 @@ export function TableGamesTab({
   tableCode,
   tableNumber,
   locationType,
+  sandboxAuthToken,
+  sandboxPreviewToken,
 }: TableGamesTabProps) {
+  const isSandboxPreview = tableCode.toLowerCase() === 'preview';
   const defaultName = formatLocationTitle(locationType, tableNumber);
+  const nicknameStorageKey = `tz_game_nick:${slug}:${tableNumber}`;
   const [view, setView] = useState<GameView>('tictactoe');
-  const [playerName, setPlayerName] = useState('');
+  const [playerName, setPlayerName] = useState<string>(() => {
+    try {
+      return window.sessionStorage.getItem(nicknameStorageKey) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [nicknameConfirmed, setNicknameConfirmed] = useState<boolean>(() => {
+    try {
+      return Boolean((window.sessionStorage.getItem(nicknameStorageKey) ?? '').trim());
+    } catch {
+      return false;
+    }
+  });
+  const [nicknameError, setNicknameError] = useState<string | null>(null);
   const [standings, setStandings] = useState<StandingRow[]>([]);
   const [recent, setRecent] = useState<GameScoreEntry[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Tic-Tac-Toe state
   const [tttMode, setTttMode] = useState<'bot' | '2p'>('bot');
@@ -120,15 +173,22 @@ export function TableGamesTab({
 
   const loadLeaderboard = useCallback(async () => {
     try {
+      const qs = new URLSearchParams();
+      if (isSandboxPreview) {
+        qs.set('sandbox', '1');
+        if (sandboxPreviewToken) qs.set('previewToken', sandboxPreviewToken);
+      }
+      const query = qs.toString() ? `?${qs.toString()}` : '';
       const res = await apiRequest<LeaderboardResponse>(
-        `/api/public/games/leaderboard/${encodeURIComponent(slug)}`,
+        `/api/public/games/leaderboard/${encodeURIComponent(slug)}${query}`,
+        isSandboxPreview && sandboxAuthToken ? { token: sandboxAuthToken } : undefined,
       );
       setStandings(Array.isArray(res?.standings) ? res.standings : []);
       setRecent(Array.isArray(res?.recent) ? res.recent : []);
     } catch {
       // Ignore transient leaderboard errors
     }
-  }, [slug]);
+  }, [slug, isSandboxPreview, sandboxAuthToken, sandboxPreviewToken]);
 
   useEffect(() => {
     void loadLeaderboard();
@@ -140,11 +200,28 @@ export function TableGamesTab({
     };
   }, []);
 
+  const confirmNickname = (nameToSave: string) => {
+    const clean = nameToSave.trim().slice(0, 24);
+    if (!clean) {
+      setNicknameError('Enter a nickname, roll the dice, or tap Play as Guest.');
+      return;
+    }
+    setPlayerName(clean);
+    setNicknameConfirmed(true);
+    setNicknameError(null);
+    try {
+      window.sessionStorage.setItem(nicknameStorageKey, clean);
+    } catch {
+      // ignore
+    }
+  };
+
   const submitScore = async (gameId: GameId, points: number, detail: string) => {
     if (points <= 0) return;
     try {
       await apiRequest('/api/public/games/score', {
         method: 'POST',
+        token: isSandboxPreview ? sandboxAuthToken : undefined,
         body: {
           slug,
           tableCode,
@@ -152,13 +229,19 @@ export function TableGamesTab({
           playerName: playerName.trim() || defaultName,
           points,
           detail,
+          ...(isSandboxPreview && sandboxPreviewToken ? { previewToken: sandboxPreviewToken } : {}),
+          ...(isSandboxPreview ? { locationType } : {}),
         },
       });
-      setToast(`+${points} pts added to ${defaultName}!`);
+      setToast({ ok: true, text: `+${points} pts added for ${playerName.trim() || defaultName}!` });
       window.setTimeout(() => setToast(null), 2600);
       await loadLeaderboard();
-    } catch {
-      // Ignore score post errors
+    } catch (err) {
+      setToast({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Could not save score to scoreboard.',
+      });
+      window.setTimeout(() => setToast(null), 3200);
     }
   };
 
@@ -294,14 +377,22 @@ export function TableGamesTab({
               </p>
             </div>
           </div>
-          <input
-            type="text"
-            maxLength={20}
-            value={playerName}
-            onChange={(e) => setPlayerName(e.target.value)}
-            placeholder={`Nickname (${defaultName})`}
-            className="h-9 px-3.5 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black placeholder:text-[#3C3C43]/50 focus:outline-none focus:ring-2 focus:ring-[#007AFF] sm:w-44"
-          />
+          {nicknameConfirmed ? (
+            <button
+              type="button"
+              onClick={() => setNicknameConfirmed(false)}
+              className="h-9 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              title="Change player nickname"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-[#34C759]" />
+              <span className="max-w-[140px] truncate">{playerName}</span>
+              <Pencil className="w-3 h-3 opacity-55" />
+            </button>
+          ) : (
+            <span className="px-3 py-1.5 rounded-full bg-[#FF9500]/15 text-[#B45309] text-[11px] font-bold shrink-0">
+              Pick a Nickname to Play
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -329,14 +420,91 @@ export function TableGamesTab({
         </div>
 
         {toast && (
-          <div className="px-3.5 py-2 rounded-full bg-[#34C759]/15 text-[#15803D] text-xs font-bold text-center">
-            {toast}
+          <div
+            className={`px-3.5 py-2 rounded-full text-xs font-bold text-center ${
+              toast.ok
+                ? 'bg-[#34C759]/15 text-[#15803D]'
+                : 'bg-[#FF3B30]/12 text-[#FF3B30]'
+            }`}
+          >
+            {toast.text}
           </div>
         )}
       </div>
 
+      {/* NICKNAME GATE (shown before playing any game; scoreboard stays viewable) */}
+      {!nicknameConfirmed && view !== 'scoreboard' ? (
+        <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-black">Choose Your Player Nickname</h3>
+              <p className="text-xs text-[#3C3C43]/75 mt-0.5">
+                Required to track your wins on the live {defaultName} scoreboard — roll the dice or jump in as Guest.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={24}
+              value={playerName}
+              onChange={(e) => {
+                setPlayerName(e.target.value);
+                setNicknameError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  confirmNickname(playerName);
+                }
+              }}
+              placeholder="Enter nickname (e.g. Spicy Hopper)"
+              className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm font-semibold text-black placeholder:text-[#3C3C43]/45 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const rolled = rollFunNickname();
+                setPlayerName(rolled);
+                setNicknameError(null);
+              }}
+              title="Roll a random cool nickname"
+              className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ios-press"
+            >
+              <Dices className="w-4 h-4 text-[#007AFF]" />
+              <span>Roll</span>
+            </button>
+          </div>
+
+          {nicknameError && (
+            <p className="text-xs font-semibold text-[#FF3B30]">{nicknameError}</p>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => confirmNickname(playerName)}
+              className="flex-1 h-10 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold cursor-pointer ios-press"
+            >
+              Start Playing
+            </button>
+            <button
+              type="button"
+              onClick={() => confirmNickname(makeGuestNickname(tableNumber))}
+              className="h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] text-xs font-semibold cursor-pointer ios-press"
+            >
+              Play as Guest ({tableNumber})
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* GAME 1: TIC-TAC-TOE */}
-      {view === 'tictactoe' && (
+      {nicknameConfirmed && view === 'tictactoe' && (
         <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="inline-flex p-1 rounded-full bg-[#F2F2F7]">
@@ -406,7 +574,7 @@ export function TableGamesTab({
       )}
 
       {/* GAME 2: MEMORY MATCH */}
-      {view === 'memory' && (
+      {nicknameConfirmed && view === 'memory' && (
         <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#3C3C43] tabular-nums">
@@ -448,7 +616,7 @@ export function TableGamesTab({
       )}
 
       {/* GAME 3: QUICK REFLEX */}
-      {view === 'reflex' && (
+      {nicknameConfirmed && view === 'reflex' && (
         <div className="bg-white rounded-[22px] ios-shadow-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#3C3C43] inline-flex items-center gap-1.5">

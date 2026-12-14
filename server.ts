@@ -1069,8 +1069,10 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'Restaurant unavailable.' });
       return;
     }
+    const includeSandbox =
+      req.query.sandbox === '1' && resolveSandboxAuth(req, db, restaurant).authorized;
     const scores = (db.gameScores ?? [])
-      .filter((s) => s.restaurantId === restaurant.id)
+      .filter((s) => s.restaurantId === restaurant.id && (includeSandbox ? Boolean(s.isSandbox) : !s.isSandbox))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
     const standingsMap = new Map<
@@ -1098,14 +1100,16 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/public/games/score', (req, res) => {
-    const { slug, tableCode, gameId, playerName, points, detail } = req.body as {
+    const { slug, tableCode, gameId, playerName, points, detail, locationType: requestedLocType } = req.body as {
       slug?: string;
       tableCode?: string;
       gameId?: 'tictactoe' | 'memory' | 'reflex';
       playerName?: string;
       points?: number;
       detail?: string;
+      locationType?: string;
     };
+    const isSandboxPreview = String(tableCode ?? '').trim().toLowerCase() === 'preview';
     if (gameId !== 'tictactoe' && gameId !== 'memory' && gameId !== 'reflex') {
       res.status(400).json({ error: 'Invalid game.' });
       return;
@@ -1117,12 +1121,18 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'Restaurant unavailable.' });
       return;
     }
-    const table = db.tables.find(
-      (t) =>
-        t.restaurantId === restaurant.id &&
-        t.active &&
-        matchesQrLocationToken(t, tableCode),
-    );
+    if (isSandboxPreview && !resolveSandboxAuth(req, db, restaurant).authorized) {
+      res.status(401).json({ error: 'Admin Preview authorization required.' });
+      return;
+    }
+    const table = isSandboxPreview
+      ? getVirtualSandboxTable(restaurant, requestedLocType)
+      : db.tables.find(
+          (t) =>
+            t.restaurantId === restaurant.id &&
+            t.active &&
+            matchesQrLocationToken(t, tableCode),
+        );
     if (!table) {
       res.status(404).json({ error: 'Invalid or expired QR link.' });
       return;
@@ -1138,6 +1148,7 @@ export function createApiApp(): express.Express {
       playerName: cleanPlayer,
       points: cleanPoints,
       detail: detail ? String(detail).trim().slice(0, 60) : undefined,
+      ...(isSandboxPreview ? { isSandbox: true } : {}),
       createdAt: new Date().toISOString(),
     };
     if (!Array.isArray(db.gameScores)) db.gameScores = [];
@@ -1146,10 +1157,17 @@ export function createApiApp(): express.Express {
       db.gameScores = db.gameScores.slice(0, 250);
     }
     saveDb(db);
-    broadcastToRestaurant(restaurant.id, {
-      type: 'game:score',
-      payload: { entry },
-    });
+    if (isSandboxPreview) {
+      broadcastToSandboxOwners(restaurant.id, {
+        type: 'game:score',
+        payload: { entry },
+      });
+    } else {
+      broadcastToRestaurant(restaurant.id, {
+        type: 'game:score',
+        payload: { entry },
+      });
+    }
     res.status(201).json({ entry });
   });
 

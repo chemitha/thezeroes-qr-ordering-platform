@@ -3083,9 +3083,11 @@ export function GuestMenuView({
           </div>
           <TableGamesTab
             slug={data.restaurant.slug}
-            tableCode={data.table.qrCodeToken ?? tableCode}
+            tableCode={isSandboxPreview ? 'preview' : (data.table.qrCodeToken ?? tableCode)}
             tableNumber={data.table.number}
             locationType={normalizeLocationType(data.table.locationType, data.table.number)}
+            sandboxAuthToken={sandboxAuthToken}
+            sandboxPreviewToken={sandboxPreviewToken}
           />
         </div>
       </IosSheet>
