@@ -260,9 +260,18 @@ function requireAuth(allowedRoles?: UserRole[]) {
       res.status(403).json({ error: 'Insufficient role permissions.' });
       return;
     }
+    const allowedRestaurantIds = new Set([
+      ...(user.restaurantId ? [user.restaurantId] : []),
+      ...(user.managedRestaurantIds ?? []),
+    ]);
+    const effectiveRestaurantId =
+      payload.restaurantId && allowedRestaurantIds.has(payload.restaurantId)
+        ? payload.restaurantId
+        : user.restaurantId;
+
     req.authUser = {
       userId: user.id,
-      restaurantId: user.restaurantId,
+      restaurantId: effectiveRestaurantId,
       role: user.role,
       serviceScope:
         user.role === 'super_admin' || user.role === 'restaurant_owner'
