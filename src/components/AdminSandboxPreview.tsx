@@ -804,8 +804,9 @@ export function AdminSandboxPreview({
         </div>
       </div>
 
-      {/* Active Sandbox Viewport (acts as isolated browser viewport below tab bar) */}
-      <div className="flex-1 min-h-0 overflow-y-auto relative [transform:translateZ(0)]">
+      {/* Active Sandbox Viewport (non-scrolling transformed frame so fixed bars stay pinned) */}
+      <div className="flex-1 min-h-0 relative overflow-hidden [transform:translateZ(0)]">
+        <div className="h-full overflow-y-auto">
         {activeTab.kind === 'guest' && restaurantSlug && (
           <GuestMenuView
             key={`sandbox-guest-${restaurantSlug}-${locationType}-${guestReloadKey}`}
@@ -856,6 +857,7 @@ export function AdminSandboxPreview({
             previewStaff={activeTab.staff}
           />
         )}
+        </div>
       </div>
 
       {/* Mobile Bottom-Sheet Tab & Staff Switcher */}
