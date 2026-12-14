@@ -181,6 +181,7 @@ export function SuperAdminConsole({
   const [stepUpError, setStepUpError] = useState<string | null>(null);
   const [privacyFilter, setPrivacyFilter] = useState<'all' | 'open' | 'completed'>('all');
   const [selectedPrivacyRequest, setSelectedPrivacyRequest] = useState<PrivacyRequest | null>(null);
+  const [selectedBackups, setSelectedBackups] = useState<string[]>([]);
   const [, setPasskeyTick] = useState(0);
 
   useEffect(() => {
@@ -826,6 +827,35 @@ export function SuperAdminConsole({
     }
   };
 
+  const fetchAndSaveBackup = async (filename: string, passkey: string) => {
+    const response = await fetch(
+      `/api/super/backups/${encodeURIComponent(filename)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+          'x-sa-passkey': passkey,
+        },
+      },
+    );
+    if (!response.ok) {
+      const errData = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+      throw new ApiError(
+        typeof errData.error === 'string' ? errData.error : 'Download failed',
+        response.status,
+        errData,
+      );
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleDownloadBackup = (filename: string) => {
     setStepUpPasskey('');
     setStepUpError(null);
@@ -835,32 +865,29 @@ export function SuperAdminConsole({
       actionLabel: 'Download JSON',
       execute: async (passkey) => {
         setErrorMsg(null);
-        const response = await fetch(
-          `/api/super/backups/${encodeURIComponent(filename)}`,
-          {
-            headers: {
-              Authorization: `Bearer ${session.token}`,
-              'x-sa-passkey': passkey,
-            },
-          },
-        );
-        if (!response.ok) {
-          const errData = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-          throw new ApiError(
-            typeof errData.error === 'string' ? errData.error : 'Download failed',
-            response.status,
-            errData,
-          );
+        await fetchAndSaveBackup(filename, passkey);
+      },
+    });
+  };
+
+  const handleDownloadSelectedBackups = () => {
+    if (selectedBackups.length === 0) return;
+    const targets = [...selectedBackups];
+    setStepUpPasskey('');
+    setStepUpError(null);
+    setStepUpAction({
+      title: `Download ${targets.length} Backup File${targets.length > 1 ? 's' : ''}`,
+      description: 'Confirm your Super Admin passkey once to download all selected JSON snapshots.',
+      actionLabel: `Download (${targets.length})`,
+      execute: async (passkey) => {
+        setErrorMsg(null);
+        for (let i = 0; i < targets.length; i++) {
+          await fetchAndSaveBackup(targets[i], passkey);
+          if (i < targets.length - 1) {
+            await new Promise((r) => setTimeout(r, 180));
+          }
         }
-        const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
+        setSelectedBackups([]);
       },
     });
   };
@@ -1813,10 +1840,52 @@ export function SuperAdminConsole({
         {/* Backups Table */}
         {tab === 'backups' && (
           <div className="bg-white border border-black/8 rounded-[22px] overflow-hidden">
+            {selectedBackups.length > 0 && (
+              <div className="px-4 py-2.5 bg-[#007AFF]/8 border-b border-black/6 flex items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-black">
+                  {selectedBackups.length} snapshot{selectedBackups.length > 1 ? 's' : ''} selected
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBackups([])}
+                    className="h-8 px-3 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSelectedBackups}
+                    className="h-8 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download Selected ({selectedBackups.length})
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-[#F2F2F7]/70 text-xs text-[#3C3C43]/75 border-b border-black/6">
                   <tr>
+                    <th className="py-3 pl-4 pr-2 w-9">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all backups"
+                        checked={
+                          (data?.backups ?? []).length > 0 &&
+                          (data?.backups ?? []).every((b) => selectedBackups.includes(b.filename))
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedBackups((data?.backups ?? []).map((b) => b.filename));
+                          } else {
+                            setSelectedBackups([]);
+                          }
+                        }}
+                        className="w-4 h-4 rounded accent-[#007AFF] cursor-pointer align-middle"
+                      />
+                    </th>
                     <th className="py-3 px-4 font-semibold">Snapshot File</th>
                     <th className="py-3 px-4 font-semibold">Created</th>
                     <th className="py-3 px-4 font-semibold">Restaurants</th>
@@ -1826,35 +1895,60 @@ export function SuperAdminConsole({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-black/6">
-                  {(data?.backups ?? []).map((b) => (
-                    <tr key={b.filename} className="hover:bg-[#F2F2F7]/50 transition-colors">
-                      <td className="py-3 px-4 font-mono text-xs font-semibold text-black">
-                        {b.filename}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[#3C3C43]/75 tabular-nums">
-                        {new Date(b.createdAt).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs tabular-nums text-[#3C3C43]">
-                        {b.restaurantCount}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs tabular-nums text-[#3C3C43]">
-                        {b.orderCount}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-[#3C3C43]">
-                        {(b.sizeBytes / 1024).toFixed(1)} KB
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadBackup(b.filename)}
-                          className="h-8 px-3 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/18 inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF] cursor-pointer ios-press"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          JSON
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {(data?.backups ?? []).map((b) => {
+                    const checked = selectedBackups.includes(b.filename);
+                    return (
+                      <tr
+                        key={b.filename}
+                        className={`transition-colors ${
+                          checked ? 'bg-[#007AFF]/5' : 'hover:bg-[#F2F2F7]/50'
+                        }`}
+                      >
+                        <td className="py-3 pl-4 pr-2">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${b.filename}`}
+                            checked={checked}
+                            onChange={(e) => {
+                              setSelectedBackups((prev) =>
+                                e.target.checked
+                                  ? prev.includes(b.filename)
+                                    ? prev
+                                    : [...prev, b.filename]
+                                  : prev.filter((f) => f !== b.filename),
+                              );
+                            }}
+                            className="w-4 h-4 rounded accent-[#007AFF] cursor-pointer align-middle"
+                          />
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs font-semibold text-black">
+                          {b.filename}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[#3C3C43]/75 tabular-nums">
+                          {new Date(b.createdAt).toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs tabular-nums text-[#3C3C43]">
+                          {b.restaurantCount}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs tabular-nums text-[#3C3C43]">
+                          {b.orderCount}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-[#3C3C43]">
+                          {(b.sizeBytes / 1024).toFixed(1)} KB
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadBackup(b.filename)}
+                            className="h-8 px-3 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/18 inline-flex items-center gap-1 text-xs font-semibold text-[#007AFF] cursor-pointer ios-press"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            JSON
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
