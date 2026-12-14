@@ -258,6 +258,8 @@ export function LoginModal({
         setLockedUntil(Date.now() + 15 * 60 * 1000);
       }
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      setPassword('');
+      setPasskey('');
     } finally {
       setSubmitting(false);
     }
@@ -272,6 +274,8 @@ export function LoginModal({
       await onLogin(demoEmail, demoPass);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      setPassword('');
+      setPasskey('');
     } finally {
       setSubmitting(false);
     }
@@ -411,7 +415,7 @@ export function LoginModal({
                       Super Admin Passkey
                     </label>
                     <span className="text-[11px] text-slate-500">
-                      Re-verified every 15 mins
+                      Re-verified every 15m or 5m idle
                     </span>
                   </div>
                   <PasswordInput

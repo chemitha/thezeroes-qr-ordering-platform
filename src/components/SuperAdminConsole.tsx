@@ -332,6 +332,7 @@ export function SuperAdminConsole({
         }
       }
       setPasskeyError(msg);
+      setPasskeyInput('');
     } finally {
       setPasskeyBusy(false);
     }
@@ -2465,92 +2466,115 @@ export function SuperAdminConsole({
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {passkeyRequired && !accountBlockedReason && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4"
-          >
-            <motion.form
-              onSubmit={handleVerifyPasskey}
-              initial={{ opacity: 0, scale: 0.94, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 8 }}
-              className="max-w-sm w-full rounded-[26px] bg-white dark:bg-[#1C1C1E] border border-black/10 dark:border-white/10 p-6 shadow-2xl space-y-4"
-            >
-              <div className="mx-auto w-12 h-12 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
-                <Lock className="w-6 h-6" />
+      <IosSheet
+        open={Boolean(passkeyRequired && !accountBlockedReason)}
+        onClose={() => {
+          if (
+            passkeyLockReason === 'manual' &&
+            session.saPasskeyVerifiedAt &&
+            Date.now() - session.saPasskeyVerifiedAt < SA_PASSKEY_TTL_MS
+          ) {
+            setPasskeyRequired(false);
+            setPasskeyError(null);
+          }
+        }}
+        ariaLabel="Super Admin Passkey Verification"
+        maxWidthClass="max-w-sm"
+      >
+        <form onSubmit={handleVerifyPasskey} className="space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="text-center space-y-1">
+            <h2 className="text-lg font-bold tracking-tight text-black">
+              Super Admin Passkey
+            </h2>
+            <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
+              {passkeyLockReason === 'idle'
+                ? 'Locked after 5 minutes of inactivity. Enter your passkey to resume.'
+                : 'Required every 15 minutes — or after 5 minutes of inactivity — to keep Super Admin active.'}
+            </p>
+          </div>
+
+          {passkeyBlocked ? (
+            <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2.5 text-center space-y-0.5">
+              <div className="text-xs font-semibold text-[#FF3B30]">Access Blocked</div>
+              <div className="text-[11px] text-[#3C3C43]/75">
+                Check the developer alert email to unlock.
               </div>
-              <div className="text-center space-y-1">
-                <h2 className="text-lg font-bold tracking-tight text-black dark:text-white">
-                  Super Admin Passkey
-                </h2>
-                <p className="text-xs text-[#3C3C43]/75 dark:text-[#EBEBF5]/65">
-                  {passkeyLockReason === 'idle'
-                    ? 'Locked after 5 minutes of inactivity. Enter your passkey to resume.'
-                    : 'Re-verify your passkey every 15 minutes to continue managing the platform.'}
-                </p>
-              </div>
-              {passkeyError && (
-                <div className="rounded-xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3 py-2 text-xs text-[#FF3B30] font-medium">
-                  {passkeyError}
+            </div>
+          ) : passkeyLockedUntil && passkeyLockedUntil > Date.now() ? (
+            (() => {
+              const secs = Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 1000));
+              const mm = Math.floor(secs / 60);
+              const ss = String(secs % 60).padStart(2, '0');
+              return (
+                <div className="rounded-2xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2.5 text-center space-y-0.5">
+                  <div className="text-xs font-semibold text-[#C96A00] tabular-nums">
+                    Temporarily Locked · {mm}:{ss}
+                  </div>
+                  <div className="text-[11px] text-[#3C3C43]/75">
+                    Too many incorrect attempts. Try again shortly.
+                  </div>
                 </div>
-              )}
-              <PasswordInput
-                required
-                autoFocus
-                disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
-                value={passkeyInput}
-                onChange={(e) => setPasskeyInput(e.target.value)}
-                placeholder="Enter Super Admin passkey"
-                className="w-full h-11 px-3.5 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-black/30 text-sm text-black dark:text-white focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
-              />
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={
-                    passkeyLockReason === 'manual' &&
-                    session.saPasskeyVerifiedAt &&
-                    Date.now() - session.saPasskeyVerifiedAt < SA_PASSKEY_TTL_MS
-                      ? () => {
-                          setPasskeyRequired(false);
-                          setPasskeyError(null);
-                        }
-                      : onLogout
-                  }
-                  className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black dark:text-white text-sm font-semibold transition-colors cursor-pointer ios-press"
-                >
-                  {passkeyLockReason === 'manual' &&
-                  session.saPasskeyVerifiedAt &&
-                  Date.now() - session.saPasskeyVerifiedAt < SA_PASSKEY_TTL_MS
-                    ? 'Later'
-                    : 'Sign Out'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    passkeyBusy ||
-                    passkeyBlocked ||
-                    Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
-                  }
-                  className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press"
-                >
-                  {passkeyBlocked
-                    ? 'Blocked'
-                    : passkeyLockedUntil && passkeyLockedUntil > Date.now()
-                      ? `Locked (${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m)`
-                      : passkeyBusy
-                        ? 'Verifying...'
-                        : 'Verify'}
-                </button>
-              </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              );
+            })()
+          ) : passkeyError ? (
+            <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2 text-center text-xs text-[#FF3B30] font-medium">
+              Incorrect passkey. Please try again.
+            </div>
+          ) : null}
+
+          <PasswordInput
+            required
+            autoFocus
+            disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
+            value={passkeyInput}
+            onChange={(e) => setPasskeyInput(e.target.value)}
+            placeholder="Enter Super Admin passkey"
+            className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
+          />
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={
+                passkeyLockReason === 'manual' &&
+                session.saPasskeyVerifiedAt &&
+                Date.now() - session.saPasskeyVerifiedAt < SA_PASSKEY_TTL_MS
+                  ? () => {
+                      setPasskeyRequired(false);
+                      setPasskeyError(null);
+                    }
+                  : onLogout
+              }
+              className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+            >
+              {passkeyLockReason === 'manual' &&
+              session.saPasskeyVerifiedAt &&
+              Date.now() - session.saPasskeyVerifiedAt < SA_PASSKEY_TTL_MS
+                ? 'Later'
+                : 'Sign Out'}
+            </button>
+            <button
+              type="submit"
+              disabled={
+                passkeyBusy ||
+                passkeyBlocked ||
+                Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
+              }
+              className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press"
+            >
+              {passkeyBlocked
+                ? 'Blocked'
+                : passkeyLockedUntil && passkeyLockedUntil > Date.now()
+                  ? `Wait ${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m`
+                  : passkeyBusy
+                    ? 'Verifying...'
+                    : 'Verify'}
+            </button>
+          </div>
+        </form>
+      </IosSheet>
 
       <AnimatePresence>
         {accountBlockedReason && (
