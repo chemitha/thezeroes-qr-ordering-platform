@@ -4361,6 +4361,41 @@ ${compactItems}`;
   );
 
   app.post(
+    '/api/auth/change-password',
+    requireAuth(['super_admin', 'restaurant_owner', 'kitchen', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const { currentPassword, newPassword } = req.body as {
+        currentPassword?: string;
+        newPassword?: string;
+      };
+      const curr = String(currentPassword ?? '');
+      const next = String(newPassword ?? '');
+      if (!curr) {
+        res.status(400).json({ error: 'Current password is required.' });
+        return;
+      }
+      if (next.length < 6) {
+        res.status(400).json({ error: 'New password must be at least 6 characters.' });
+        return;
+      }
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      if (!verifyPassword(curr, user.passwordHash)) {
+        res.status(401).json({ error: 'Current password is incorrect.' });
+        return;
+      }
+      user.passwordHash = hashPassword(next);
+      user.mustChangePassword = false;
+      saveDb(db);
+      res.json({ ok: true, user: toPublicUser(user) });
+    },
+  );
+
+  app.post(
     '/api/auth/switch-property',
     requireAuth(['restaurant_owner']),
     (req: AuthedRequest, res) => {

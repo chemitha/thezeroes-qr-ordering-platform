@@ -39,6 +39,7 @@ import { playWaiterChime } from '../utils/sound';
 import { IosSheet } from './IosSheet';
 import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 
 interface WorkspaceResponse {
   restaurant: Restaurant;
@@ -528,22 +529,16 @@ export function WaiterScreen({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('/kitchen')}
-            className="h-9 px-3 rounded-full bg-black hover:bg-black/85 text-xs font-semibold text-white cursor-pointer ios-press whitespace-nowrap"
-          >
-            <span className="sm:hidden">Kitchen</span>
-            <span className="hidden sm:inline">Kitchen View</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onLogout}
-            className="h-9 px-2.5 sm:px-3 rounded-full border border-[#C6C6C8] bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer ios-press whitespace-nowrap"
-          >
-            Sign Out
-          </button>
+          {!embeddedInSandbox && (
+            <UniversalProfileMenu
+              mode="staff"
+              session={session}
+              currentPath="/waiter"
+              onNavigate={onNavigate}
+              onLogout={onLogout}
+              theme={theme}
+            />
+          )}
         </div>
       </header>
 

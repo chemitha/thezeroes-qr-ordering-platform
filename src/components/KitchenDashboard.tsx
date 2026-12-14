@@ -36,6 +36,7 @@ import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { useOwnerActionGuard } from './OwnerActionGuard';
 import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import { playKitchenChime } from '../utils/sound';
 
 interface WorkspaceResponse {
@@ -486,29 +487,17 @@ export function KitchenDashboard({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('/waiter')}
-            className={`h-9 px-3.5 rounded-full text-xs font-semibold cursor-pointer whitespace-nowrap ios-press transition-colors ${
-              isLight
-                ? '!bg-black hover:!bg-black/85 !text-white'
-                : '!bg-white hover:!bg-[#E5E5EA] !text-black'
-            }`}
-          >
-            Waiter View
-          </button>
-
-          <button
-            type="button"
-            onClick={onLogout}
-            className={`h-9 px-3 rounded-full border text-xs font-semibold cursor-pointer whitespace-nowrap ios-press transition-colors ${
-              isLight
-                ? '!border-black/15 !bg-white hover:!bg-[#F2F2F7] !text-slate-900'
-                : '!border-white/15 !bg-white/8 hover:!bg-white/15 !text-white'
-            }`}
-          >
-            Sign Out
-          </button>
+          {!embeddedInSandbox && (
+            <UniversalProfileMenu
+              mode="staff"
+              session={session}
+              currentPath="/kitchen"
+              onNavigate={onNavigate}
+              onLogout={onLogout}
+              theme={theme}
+              avatarVariant={isLight ? 'default' : 'darkSurface'}
+            />
+          )}
         </div>
       </header>
 

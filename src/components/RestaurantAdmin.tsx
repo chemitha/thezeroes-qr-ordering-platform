@@ -84,6 +84,7 @@ import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
+import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 
 interface WorkspaceData {
   restaurant: Restaurant;
@@ -1443,18 +1444,6 @@ export function RestaurantAdmin({
               <Users className="w-4 h-4 shrink-0" />
               {!sidebarCollapsed && <span className="truncate">Open Waiter &amp; Runner</span>}
             </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className={`w-full h-9 px-3 rounded-[10px] border border-black/10 hover:bg-black/5 text-xs font-medium text-[#3C3C43] flex items-center ${
-                sidebarCollapsed ? 'justify-center' : 'justify-start gap-2'
-              } cursor-pointer`}
-            >
-              <LogOut className="w-4 h-4 shrink-0" />
-              {!sidebarCollapsed && <span className="truncate">Sign Out</span>}
-            </button>
           </>
         }
       />
@@ -1520,6 +1509,16 @@ export function RestaurantAdmin({
             >
               {data.restaurant.isOpen ? 'Open' : 'Closed'}
             </button>
+            <UniversalProfileMenu
+              mode="staff"
+              session={session}
+              currentPath="/admin"
+              onNavigate={onNavigate}
+              onLogout={onLogout}
+              theme={theme}
+              managedRestaurants={data.managedRestaurants ?? []}
+              onSwitchSession={onSwitchSession}
+            />
           </div>
         }
       />
@@ -1614,6 +1613,16 @@ export function RestaurantAdmin({
               <span>Preview Guest Menu</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
+            <UniversalProfileMenu
+              mode="staff"
+              session={session}
+              currentPath="/admin"
+              onNavigate={onNavigate}
+              onLogout={onLogout}
+              theme={theme}
+              managedRestaurants={data.managedRestaurants ?? []}
+              onSwitchSession={onSwitchSession}
+            />
           </div>
         </header>
 

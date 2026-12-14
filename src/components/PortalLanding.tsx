@@ -19,6 +19,7 @@ import {
 import type { AuthSession, PlatformConfig, ServiceLocationType, ServiceMode } from '../shared/types';
 import { apiRequest } from '../utils/api';
 import { CustomDropdown } from './ui/CustomDropdown';
+import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 
 interface PublicRestaurantSummary {
   slug: string;
@@ -45,6 +46,7 @@ interface PortalLandingProps {
   demoMode?: boolean;
   business?: Omit<PlatformConfig, 'demoMode' | 'demoEndedAt'>;
   onNavigate: (path: string) => void;
+  onLogout: () => void;
   onQuickDemoLogin: (email: string, password: string, targetPath: string) => Promise<void>;
 }
 
@@ -53,6 +55,7 @@ export function PortalLanding({
   demoMode = true,
   business,
   onNavigate,
+  onLogout,
   onQuickDemoLogin,
 }: PortalLandingProps) {
   const [restaurants, setRestaurants] = useState<PublicRestaurantSummary[]>([]);
@@ -252,13 +255,13 @@ export function PortalLanding({
 
           <div className="shrink-0">
             {session ? (
-              <button
-                type="button"
-                onClick={() => onNavigate(primaryStaffPath)}
-                className="h-9 px-4 text-[13px] font-semibold text-white bg-black rounded-full hover:bg-black/85 transition-colors whitespace-nowrap shrink-0 cursor-pointer ios-press"
-              >
-                Open Workspace
-              </button>
+              <UniversalProfileMenu
+                mode="staff"
+                session={session}
+                currentPath="/"
+                onNavigate={onNavigate}
+                onLogout={onLogout}
+              />
             ) : (
               <button
                 type="button"

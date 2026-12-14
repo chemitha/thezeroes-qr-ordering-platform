@@ -43,6 +43,7 @@ import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
+import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 
 interface SuperRestaurantRow extends Restaurant {
   stats: {
@@ -731,21 +732,14 @@ export function SuperAdminConsole({
           {onToggleTheme && (
             <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
           )}
-          {isCoSuper && (
-            <span className="px-2.5 py-1 rounded-full bg-[#FF9500]/15 text-[#FF9500] text-[11px] font-bold">
-              Co-Super Admin
-            </span>
-          )}
-          <span className="hidden md:inline px-3 py-1.5 rounded-full bg-[#F2F2F7] text-xs font-semibold text-[#3C3C43]">
-            {session.user.name}
-          </span>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="h-9 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer ios-press whitespace-nowrap"
-          >
-            Sign Out
-          </button>
+          <UniversalProfileMenu
+            mode="staff"
+            session={session}
+            currentPath="/superadmin"
+            onNavigate={onNavigate}
+            onLogout={onLogout}
+            theme={theme}
+          />
         </div>
       </header>
 

@@ -823,6 +823,7 @@ export function AdminSandboxPreview({
               void loadWorkspace();
             }}
             onExit={() => onNavigate('/admin')}
+            onNavigate={onNavigate}
             theme={theme}
             onToggleTheme={onToggleTheme}
             onSyncTheme={onSyncTheme}

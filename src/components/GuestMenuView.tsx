@@ -65,6 +65,7 @@ import { IosSwitch } from './ui/IosSwitch';
 import { MobileBottomBar } from './ui/MobileBottomBar';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import { applyThemeClass, syncGuestSessionTheme } from '../utils/theme';
 
 function ServiceBellIcon({ className = 'w-5 h-5' }: { className?: string }) {
@@ -133,6 +134,7 @@ interface GuestMenuViewProps {
   slug: string;
   tableCode: string;
   onExit: () => void;
+  onNavigate?: (path: string) => void;
   demoMode?: boolean;
   theme: ThemePreference;
   onToggleTheme: (next: ThemePreference) => void;
@@ -173,6 +175,7 @@ export function GuestMenuView({
   slug,
   tableCode,
   onExit,
+  onNavigate,
   demoMode = true,
   theme,
   onToggleTheme,
@@ -1005,6 +1008,26 @@ export function GuestMenuView({
                   theme={theme}
                   onToggle={onToggleTheme}
                   className="!bg-black/55 hover:!bg-black/75 backdrop-blur-md !text-white"
+                />
+
+                <UniversalProfileMenu
+                  mode="guest"
+                  locationType={isRoom ? 'room' : 'table'}
+                  locationLabel={locationText}
+                  zoneLabel={data.table.label || (isRoom ? t.roomZoneLabel : t.diningZoneLabel)}
+                  tableNumber={data.table.number}
+                  verified={data.tableSession.verified}
+                  hasActiveSession={data.tableSession.hasActiveSession}
+                  pendingPin={data.tableSession.latestRequest?.status === 'pending'}
+                  pinCode={data.tableSession.code}
+                  isSandbox={isSandboxPreview}
+                  onGetPin={() => {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  onOpenShareCode={() => setTableCodeSheetOpen(true)}
+                  onOpenWaiterBill={() => setServiceSheetOpen(true)}
+                  onNavigatePrivacy={() => (onNavigate ? onNavigate('/privacy') : onExit())}
+                  theme={theme}
                 />
               </>
             }

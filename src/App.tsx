@@ -381,6 +381,7 @@ export default function App() {
           sandboxAuthToken={session?.token}
           sandboxPreviewToken={previewTokenParam}
           sandboxLocationType={sandboxLocationType}
+          onNavigate={navigate}
           onExit={() =>
             navigate(tableCode.toLowerCase() === 'preview' ? '/admin' : '/')
           }
@@ -562,6 +563,7 @@ export default function App() {
         demoMode={platformStatus.demoMode}
         business={platformStatus.business}
         onNavigate={navigate}
+        onLogout={handleLogout}
         onQuickDemoLogin={(email, password, targetPath) =>
           performLogin(email, password, targetPath)
         }
