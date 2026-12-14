@@ -1840,7 +1840,7 @@ export function SuperAdminConsole({
                   className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                   Opening Hours
                 </label>
@@ -1851,7 +1851,7 @@ export function SuperAdminConsole({
                   }
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                   Plan Name
                 </label>

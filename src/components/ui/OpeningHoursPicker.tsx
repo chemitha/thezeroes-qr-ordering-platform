@@ -54,14 +54,14 @@ export function OpeningHoursPicker({
 
   return (
     <div className={`space-y-1.5 ${className}`}>
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex flex-wrap items-center gap-2">
         {is24h ? (
-          <div className="flex-1 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm flex items-center gap-2 text-black">
+          <div className="flex-1 min-w-[200px] h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm flex items-center gap-2 text-black">
             <Clock className="w-3.5 h-3.5 text-[#007AFF] shrink-0" />
             <span className="font-medium">Open 24 Hours</span>
           </div>
         ) : (
-          <div className="flex-1 flex items-center gap-1.5 min-w-0">
+          <div className="flex-1 min-w-[240px] flex flex-wrap sm:flex-nowrap items-center gap-2">
             <input
               type="time"
               aria-label="Opening time"
@@ -71,9 +71,9 @@ export function OpeningHoursPicker({
                 const nextOpen = e.target.value || '08:00';
                 onChange(`${to12Hour(nextOpen)} – ${to12Hour(closeTime)}`);
               }}
-              className="flex-1 min-w-0 h-10 px-2.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs sm:text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              className="flex-1 min-w-[126px] h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
             />
-            <span className="text-xs text-[#3C3C43]/60 shrink-0">to</span>
+            <span className="text-xs font-medium text-[#3C3C43]/60 shrink-0">to</span>
             <input
               type="time"
               aria-label="Closing time"
@@ -83,7 +83,7 @@ export function OpeningHoursPicker({
                 const nextClose = e.target.value || '22:00';
                 onChange(`${to12Hour(openTime)} – ${to12Hour(nextClose)}`);
               }}
-              className="flex-1 min-w-0 h-10 px-2.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs sm:text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              className="flex-1 min-w-[126px] h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
             />
           </div>
         )}
@@ -93,7 +93,7 @@ export function OpeningHoursPicker({
           onClick={() =>
             onChange(is24h ? `${to12Hour('08:00')} – ${to12Hour('22:00')}` : 'Open 24 Hours')
           }
-          className={`h-10 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-60 disabled:cursor-not-allowed ${
+          className={`h-10 px-3.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-60 disabled:cursor-not-allowed ${
             is24h
               ? 'bg-[#007AFF] text-white'
               : 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] border border-black/6'

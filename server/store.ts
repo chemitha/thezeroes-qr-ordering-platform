@@ -121,6 +121,8 @@ function createInitialSeedState(): DatabaseState {
       contactPhone: '+94 11 234 5678',
       contactEmail: 'hello@ceylonroast.lk',
       openingHours: '07:00 AM – 10:30 PM',
+      wifiSsid: 'CeylonRoast_Guest',
+      wifiPassword: 'ceylonroast2026',
       logoColor: '#2563EB',
       logoInitials: 'CR',
       isOpen: true,
@@ -142,6 +144,8 @@ function createInitialSeedState(): DatabaseState {
       contactPhone: '+94 81 223 9044',
       contactEmail: 'orders@kandyspice.lk',
       openingHours: '08:00 AM – 10:00 PM',
+      wifiSsid: 'KandySpice_Guest',
+      wifiPassword: 'kandyspice2026',
       logoColor: '#0F172A',
       logoInitials: 'KS',
       isOpen: true,
@@ -1220,14 +1224,6 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   if (!Array.isArray(state.feedbacks)) {
     state.feedbacks = [];
     changed = true;
-  }
-
-  for (const r of state.restaurants) {
-    if (!r.wifiSsid) {
-      r.wifiSsid = `${r.name.split(' ').slice(0, 2).join('')}_Guest`;
-      r.wifiPassword = `${r.slug.replace(/[^a-z0-9]/gi, '')}2026`;
-      changed = true;
-    }
   }
 
   const seedMenuMeta: Record<

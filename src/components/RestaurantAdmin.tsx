@@ -2583,6 +2583,21 @@ export function RestaurantAdmin({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                        Google Review Link (Optional)
+                      </label>
+                      <input
+                        type="url"
+                        disabled={!isEditingProfile}
+                        value={settingsForm.googleReviewUrl}
+                        onChange={(e) =>
+                          setSettingsForm((s) => ({ ...s, googleReviewUrl: e.target.value }))
+                        }
+                        placeholder="https://g.page/r/.../review"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                         Opening Hours
                       </label>
                       <OpeningHoursPicker
@@ -2604,21 +2619,6 @@ export function RestaurantAdmin({
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, address: e.target.value }))
                         }
-                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                        Google Review Link (Optional)
-                      </label>
-                      <input
-                        type="url"
-                        disabled={!isEditingProfile}
-                        value={settingsForm.googleReviewUrl}
-                        onChange={(e) =>
-                          setSettingsForm((s) => ({ ...s, googleReviewUrl: e.target.value }))
-                        }
-                        placeholder="https://g.page/r/.../review"
                         className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
@@ -3835,6 +3835,18 @@ export function RestaurantAdmin({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Google Review Link (Optional)
+                </label>
+                <input
+                  type="url"
+                  value={settingsForm.googleReviewUrl}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, googleReviewUrl: e.target.value }))}
+                  placeholder="https://g.page/r/.../review"
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                   Opening Hours
                 </label>
                 <OpeningHoursPicker
@@ -3853,15 +3865,27 @@ export function RestaurantAdmin({
                   className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                  Google Review Link (Optional)
+                  Guest Wi-Fi Name / SSID (Optional)
                 </label>
                 <input
-                  type="url"
-                  value={settingsForm.googleReviewUrl}
-                  onChange={(e) => setSettingsForm((s) => ({ ...s, googleReviewUrl: e.target.value }))}
-                  placeholder="https://g.page/r/.../review"
+                  type="text"
+                  value={settingsForm.wifiSsid}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, wifiSsid: e.target.value }))}
+                  placeholder="Leave blank to hide Wi-Fi in Hub"
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Guest Wi-Fi Password (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={settingsForm.wifiPassword}
+                  onChange={(e) => setSettingsForm((s) => ({ ...s, wifiPassword: e.target.value }))}
+                  placeholder="Wi-Fi password"
                   className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
                 />
               </div>
