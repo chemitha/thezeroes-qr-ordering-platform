@@ -2423,10 +2423,14 @@ ${compactItems}`;
       res.status(404).json({ error: 'User not found.' });
       return;
     }
-    const restaurant = user.restaurantId
-      ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
+    const activeRestaurantId = req.authUser?.restaurantId ?? user.restaurantId;
+    const restaurant = activeRestaurantId
+      ? db.restaurants.find((r) => r.id === activeRestaurantId) ?? null
       : null;
-    res.json({ user: toPublicUser(user), restaurant });
+    res.json({
+      user: { ...toPublicUser(user), restaurantId: activeRestaurantId },
+      restaurant,
+    });
   });
 
   app.patch(

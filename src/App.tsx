@@ -27,13 +27,29 @@ import { PasswordInput } from './components/ui/PasswordInput';
 import { LegalPages, type LegalPageSlug } from './components/LegalPages';
 import { CookieNoticeBanner } from './components/CookieNoticeBanner';
 
+const SESSION_STORAGE_KEY = 'tz_staff_session';
+
+function loadStoredSession(): AuthSession | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSession;
+    if (parsed && typeof parsed.token === 'string' && parsed.user?.id && parsed.user?.role) {
+      return parsed;
+    }
+  } catch {
+    // ignore corrupt storage
+  }
+  return null;
+}
+
 function resolveInitialPath(): string {
   return window.location.pathname || '/';
 }
 
 export default function App() {
   const [pathname, setPathname] = useState<string>(resolveInitialPath);
-  const [session, setSession] = useState<AuthSession | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(loadStoredSession);
   const surface = getThemeSurface(pathname);
   const scopeKey = getSurfaceScopeKey(surface, pathname, session?.user.id);
   const [theme, setTheme] = useState<ThemePreference>(() =>
@@ -74,6 +90,50 @@ export default function App() {
     },
     [session?.token, surface, scopeKey],
   );
+
+  useEffect(() => {
+    try {
+      if (session) {
+        window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      } else {
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [session]);
+
+  // Verify restored session against server on mount and sync logout across tabs
+  useEffect(() => {
+    const stored = loadStoredSession();
+    if (stored?.token) {
+      void apiRequest<{ user: AuthSession['user']; restaurant: AuthSession['restaurant'] }>(
+        '/api/auth/me',
+        { token: stored.token },
+      )
+        .then((res) => {
+          setSession((prev) =>
+            prev && prev.token === stored.token
+              ? { ...prev, user: res.user, restaurant: res.restaurant }
+              : prev,
+          );
+        })
+        .catch((err) => {
+          const status = (err as { status?: number })?.status;
+          if (status === 401 || status === 403 || status === 404) {
+            setSession(null);
+          }
+        });
+    }
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SESSION_STORAGE_KEY) {
+        setSession(loadStoredSession());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     const onPopState = () => {
@@ -470,7 +530,7 @@ export default function App() {
       );
     }
 
-    if (pathname === '/superadmin') {
+    if (pathname === '/superadmin' || pathname === '/super-admin') {
       if (!session || session.user.role !== 'super_admin') {
         return (
           <LoginModal
