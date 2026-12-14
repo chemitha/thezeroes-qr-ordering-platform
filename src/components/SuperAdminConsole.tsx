@@ -2357,10 +2357,10 @@ export function SuperAdminConsole({
         open={Boolean(selectedPrivacyRequest)}
         onClose={() => setSelectedPrivacyRequest(null)}
         ariaLabel="Privacy or Grievance Request Details"
-        maxWidthClass="max-w-lg"
+        maxWidthClass="sm:max-w-lg"
       >
         {selectedPrivacyRequest && (
-          <div className="space-y-4">
+          <div className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-black truncate">
                 {selectedPrivacyRequest.requesterName} · Request Details
@@ -2479,9 +2479,9 @@ export function SuperAdminConsole({
           }
         }}
         ariaLabel="Super Admin Passkey Verification"
-        maxWidthClass="max-w-sm"
+        maxWidthClass="sm:max-w-sm"
       >
-        <form onSubmit={handleVerifyPasskey} className="space-y-4">
+        <form onSubmit={handleVerifyPasskey} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
           <div className="mx-auto w-12 h-12 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
             <Lock className="w-6 h-6" />
           </div>
