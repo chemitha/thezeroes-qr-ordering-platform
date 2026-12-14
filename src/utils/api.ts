@@ -81,6 +81,7 @@ export function useRestaurantSocket(
     let ws: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
+    let everOpened = false;
 
     const connect = () => {
       if (closed) return;
@@ -89,6 +90,7 @@ export function useRestaurantSocket(
       ws = new WebSocket(url);
 
       ws.onopen = () => {
+        everOpened = true;
         attempt = 0;
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
         if (subscription.mode === 'guest') {
@@ -120,6 +122,10 @@ export function useRestaurantSocket(
 
       ws.onclose = () => {
         if (closed) return;
+        // On serverless hosts (e.g. Vercel) /ws is unavailable; stop retrying after 2 failed handshakes
+        if (!everOpened && attempt >= 2) {
+          return;
+        }
         const delay = Math.min(8000, 1000 * Math.pow(1.6, attempt));
         attempt += 1;
         retryTimer = setTimeout(connect, delay);
