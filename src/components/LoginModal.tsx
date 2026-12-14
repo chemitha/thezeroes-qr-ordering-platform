@@ -415,7 +415,7 @@ export function LoginModal({
                       Super Admin Passkey
                     </label>
                     <span className="text-[11px] text-slate-500">
-                      Re-verified every 15m or 5m idle
+                      Re-verified every 15 mins
                     </span>
                   </div>
                   <PasswordInput

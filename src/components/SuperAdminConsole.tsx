@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -76,7 +76,6 @@ interface SuperAdminConsoleProps {
 }
 
 const SA_PASSKEY_TTL_MS = 15 * 60 * 1000;
-const SA_IDLE_LOCK_MS = 5 * 60 * 1000;
 const SA_PASSKEY_WARNING_MS = 60 * 1000;
 
 export function SuperAdminConsole({
@@ -166,30 +165,20 @@ export function SuperAdminConsole({
   const [passkeyLockedUntil, setPasskeyLockedUntil] = useState<number | null>(null);
   const [passkeyBlocked, setPasskeyBlocked] = useState(false);
   const [passkeyWarningSeconds, setPasskeyWarningSeconds] = useState<number | null>(null);
-  const [passkeyLockReason, setPasskeyLockReason] = useState<'expired' | 'idle' | 'manual'>('expired');
+  const [passkeyLockReason, setPasskeyLockReason] = useState<'expired' | 'manual'>('expired');
+  const [stepUpAction, setStepUpAction] = useState<{
+    title: string;
+    description: string;
+    actionLabel: string;
+    tone?: 'primary' | 'danger';
+    execute: (passkey: string) => Promise<void>;
+  } | null>(null);
+  const [stepUpPasskey, setStepUpPasskey] = useState('');
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
   const [privacyFilter, setPrivacyFilter] = useState<'all' | 'open' | 'completed'>('all');
   const [selectedPrivacyRequest, setSelectedPrivacyRequest] = useState<PrivacyRequest | null>(null);
-  const lastActivityAtRef = useRef<number>(Date.now());
   const [, setPasskeyTick] = useState(0);
-
-  useEffect(() => {
-    const bumpActivity = () => {
-      if (!passkeyRequired) {
-        lastActivityAtRef.current = Date.now();
-      }
-    };
-    const events: Array<keyof WindowEventMap> = [
-      'mousemove',
-      'keydown',
-      'mousedown',
-      'touchstart',
-      'scroll',
-    ];
-    events.forEach((ev) => window.addEventListener(ev, bumpActivity, { passive: true }));
-    return () => {
-      events.forEach((ev) => window.removeEventListener(ev, bumpActivity));
-    };
-  }, [passkeyRequired]);
 
   useEffect(() => {
     const verifiedAt = session.saPasskeyVerifiedAt;
@@ -201,21 +190,18 @@ export function SuperAdminConsole({
     }
 
     const checkTimers = () => {
-      const now = Date.now();
-      const ttlRemaining = SA_PASSKEY_TTL_MS - (now - verifiedAt);
-      const idleRemaining = SA_IDLE_LOCK_MS - (now - lastActivityAtRef.current);
-      const effectiveRemaining = Math.min(ttlRemaining, idleRemaining);
+      const ttlRemaining = SA_PASSKEY_TTL_MS - (Date.now() - verifiedAt);
 
-      if (effectiveRemaining <= 0) {
-        setPasskeyLockReason(idleRemaining <= 0 && ttlRemaining > 0 ? 'idle' : 'expired');
+      if (ttlRemaining <= 0) {
+        setPasskeyLockReason('expired');
         setPasskeyWarningSeconds(null);
         setPasskeyRequired(true);
         setData(null);
         return;
       }
 
-      if (!passkeyRequired && effectiveRemaining <= SA_PASSKEY_WARNING_MS) {
-        setPasskeyWarningSeconds(Math.max(1, Math.ceil(effectiveRemaining / 1000)));
+      if (!passkeyRequired && ttlRemaining <= SA_PASSKEY_WARNING_MS) {
+        setPasskeyWarningSeconds(Math.max(1, Math.ceil(ttlRemaining / 1000)));
       } else {
         setPasskeyWarningSeconds(null);
       }
@@ -314,7 +300,6 @@ export function SuperAdminConsole({
       setPasskeyLockedUntil(null);
       setPasskeyBlocked(false);
       setPasskeyWarningSeconds(null);
-      lastActivityAtRef.current = Date.now();
       setPasskeyRequired(false);
       onUpdateSession?.(updated);
     } catch (err) {
@@ -368,33 +353,82 @@ export function SuperAdminConsole({
     };
   }, [loadOverview, hasPendingCoAdmins, isCoSuper, accountBlockedReason, accountRestored]);
 
-  const handleToggleDemoMode = async () => {
-    const nextDemoMode = data?.platformConfig?.demoMode === false;
-    setDemoBusy(true);
-    setErrorMsg(null);
-    try {
-      await apiRequest('/api/super/platform-mode', {
-        method: 'PATCH',
-        token: session.token,
-        body: {
-          demoMode: nextDemoMode,
-          deactivateDemoData: !nextDemoMode && deactivateDemoData,
-          deactivateRestaurantIds:
-            !nextDemoMode && deactivateDemoData ? selectedDeactivateIds : [],
-        },
-      });
-      setDemoSheetOpen(false);
-      setBanner(
-        nextDemoMode
-          ? 'Demo Mode enabled. Quick Demo Logins & QR Simulator are now visible.'
-          : 'Live Production Mode active. Demo auto-logins, Quick Demo Accounts, and public QR simulator are disabled.',
-      );
-      await loadOverview();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to switch platform mode.');
-    } finally {
-      setDemoBusy(false);
+  const handleStepUpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!stepUpAction || passkeyBlocked || (passkeyLockedUntil && passkeyLockedUntil > Date.now())) {
+      return;
     }
+    setStepUpBusy(true);
+    setStepUpError(null);
+    try {
+      await stepUpAction.execute(stepUpPasskey.trim());
+      setStepUpAction(null);
+      setStepUpPasskey('');
+      setStepUpError(null);
+      setPasskeyLockedUntil(null);
+      setPasskeyBlocked(false);
+    } catch (err) {
+      setStepUpPasskey('');
+      if (err instanceof ApiError) {
+        if (err.status === 423 || err.data?.blocked) {
+          setPasskeyBlocked(true);
+          setPasskeyLockedUntil(null);
+          setStepUpError('Access blocked. Check developer alert email.');
+        } else if (err.status === 429) {
+          const until =
+            typeof err.data?.lockedUntil === 'number'
+              ? err.data.lockedUntil
+              : Date.now() + 5 * 60 * 1000;
+          setPasskeyLockedUntil(until);
+          setStepUpError('Too many incorrect attempts. Try again shortly.');
+        } else if (err.status === 401 && err.data?.requiresStepUp) {
+          setStepUpError('Incorrect passkey. Please try again.');
+        } else {
+          setStepUpError(err.message);
+        }
+      } else {
+        setStepUpError(err instanceof Error ? err.message : 'Action failed.');
+      }
+    } finally {
+      setStepUpBusy(false);
+    }
+  };
+
+  const handleToggleDemoMode = () => {
+    const nextDemoMode = data?.platformConfig?.demoMode === false;
+    setDemoSheetOpen(false);
+    setStepUpPasskey('');
+    setStepUpError(null);
+    setStepUpAction({
+      title: nextDemoMode ? 'Enable Demo Mode' : 'Go Live Production',
+      description: 'Confirm your Super Admin passkey to switch platform mode.',
+      actionLabel: nextDemoMode ? 'Enable Demo Mode' : 'Confirm · Go Live',
+      execute: async (passkey) => {
+        setDemoBusy(true);
+        setErrorMsg(null);
+        try {
+          await apiRequest('/api/super/platform-mode', {
+            method: 'PATCH',
+            token: session.token,
+            body: {
+              demoMode: nextDemoMode,
+              deactivateDemoData: !nextDemoMode && deactivateDemoData,
+              deactivateRestaurantIds:
+                !nextDemoMode && deactivateDemoData ? selectedDeactivateIds : [],
+              passkey,
+            },
+          });
+          setBanner(
+            nextDemoMode
+              ? 'Demo Mode enabled. Quick Demo Logins & QR Simulator are now visible.'
+              : 'Live Production Mode active. Demo auto-logins, Quick Demo Accounts, and public QR simulator are disabled.',
+          );
+          await loadOverview();
+        } finally {
+          setDemoBusy(false);
+        }
+      },
+    });
   };
 
   const handleSaveBusinessDetails = async (e: FormEvent) => {
@@ -497,25 +531,35 @@ export function SuperAdminConsole({
     }
   };
 
-  const handleDeleteProperty = async (e: FormEvent) => {
+  const handleDeleteProperty = (e: FormEvent) => {
     e.preventDefault();
     if (!deleteTarget || deleteConfirmInput.trim() !== deleteTarget.slug) return;
-    setDeleteBusy(true);
-    setErrorMsg(null);
-    try {
-      await apiRequest(`/api/super/restaurants/${encodeURIComponent(deleteTarget.id)}`, {
-        method: 'DELETE',
-        token: session.token,
-      });
-      setBanner(`Permanently deleted "${deleteTarget.name}" (/${deleteTarget.slug}).`);
-      setDeleteTarget(null);
-      setDeleteConfirmInput('');
-      await loadOverview();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete property.');
-    } finally {
-      setDeleteBusy(false);
-    }
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    setDeleteConfirmInput('');
+    setStepUpPasskey('');
+    setStepUpError(null);
+    setStepUpAction({
+      title: 'Delete Property Permanently',
+      description: `Confirm your Super Admin passkey to permanently delete "${target.name}".`,
+      actionLabel: 'Delete Permanently',
+      tone: 'danger',
+      execute: async (passkey) => {
+        setDeleteBusy(true);
+        setErrorMsg(null);
+        try {
+          await apiRequest(`/api/super/restaurants/${encodeURIComponent(target.id)}`, {
+            method: 'DELETE',
+            token: session.token,
+            body: { passkey },
+          });
+          setBanner(`Permanently deleted "${target.name}" (/${target.slug}).`);
+          await loadOverview();
+        } finally {
+          setDeleteBusy(false);
+        }
+      },
+    });
   };
 
   const handleResendUnlockEmail = async (r: SuperRestaurantRow) => {
@@ -643,30 +687,41 @@ export function SuperAdminConsole({
     }
   };
 
-  const handleCreateCoSuperAdmin = async (e: FormEvent) => {
+  const handleCreateCoSuperAdmin = (e: FormEvent) => {
     e.preventDefault();
-    setCoBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await apiRequest<{ admin: StaffUser; emailSent?: boolean; emailError?: string }>('/api/super/admins', {
-        method: 'POST',
-        token: session.token,
-        body: { name: coName, email: coEmail, password: coPassword },
-      });
-      setCoName('');
-      setCoEmail('');
-      setCoPassword('');
-      setBanner(
-        res.emailSent
-          ? `Invitation sent to ${res.admin.email}. Pending email confirmation.`
-          : `Co-Super Admin created for ${res.admin.email} (Pending confirmation${res.emailError ? `: ${res.emailError}` : ''}).`,
-      );
-      await loadOverview();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to add Co-Super Admin.');
-    } finally {
-      setCoBusy(false);
-    }
+    const payload = { name: coName, email: coEmail, password: coPassword };
+    setStepUpPasskey('');
+    setStepUpError(null);
+    setStepUpAction({
+      title: 'Add Co-Super Admin',
+      description: `Confirm your Super Admin passkey to invite ${coEmail.trim()}.`,
+      actionLabel: 'Create Co-Admin',
+      execute: async (passkey) => {
+        setCoBusy(true);
+        setErrorMsg(null);
+        try {
+          const res = await apiRequest<{ admin: StaffUser; emailSent?: boolean; emailError?: string }>(
+            '/api/super/admins',
+            {
+              method: 'POST',
+              token: session.token,
+              body: { ...payload, passkey },
+            },
+          );
+          setCoName('');
+          setCoEmail('');
+          setCoPassword('');
+          setBanner(
+            res.emailSent
+              ? `Invitation sent to ${res.admin.email}. Pending email confirmation.`
+              : `Co-Super Admin created for ${res.admin.email} (Pending confirmation${res.emailError ? `: ${res.emailError}` : ''}).`,
+          );
+          await loadOverview();
+        } finally {
+          setCoBusy(false);
+        }
+      },
+    });
   };
 
   const handleResendCoAdminVerify = async (admin: StaffUser) => {
@@ -687,32 +742,45 @@ export function SuperAdminConsole({
   };
 
   const handleRemoveCoAdmin = async (admin: StaffUser) => {
-    setErrorMsg(null);
-    try {
-      await apiRequest(`/api/super/admins/${encodeURIComponent(admin.id)}`, {
-        method: 'DELETE',
-        token: session.token,
-      });
-      setBanner(`Removed Co-Super Admin ${admin.name} (${admin.email}).`);
-      await loadOverview();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not remove Co-Super Admin.');
-    }
+    setStepUpPasskey('');
+    setStepUpError(null);
+    setStepUpAction({
+      title: 'Remove Co-Super Admin',
+      description: `Confirm your Super Admin passkey to remove ${admin.name} (${admin.email}).`,
+      actionLabel: 'Remove Co-Admin',
+      tone: 'danger',
+      execute: async (passkey) => {
+        setErrorMsg(null);
+        await apiRequest(`/api/super/admins/${encodeURIComponent(admin.id)}`, {
+          method: 'DELETE',
+          token: session.token,
+          body: { passkey },
+        });
+        setBanner(`Removed Co-Super Admin ${admin.name} (${admin.email}).`);
+        await loadOverview();
+      },
+    });
   };
 
   const handleToggleCoAdminActive = async (admin: StaffUser) => {
-    setErrorMsg(null);
-    try {
-      await apiRequest(`/api/super/admins/${encodeURIComponent(admin.id)}`, {
-        method: 'PATCH',
-        token: session.token,
-        body: { active: !admin.active },
-      });
-      setBanner(`${admin.name} is now ${!admin.active ? 'Active' : 'Suspended'}.`);
-      await loadOverview();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not update Co-Super Admin.');
-    }
+    setStepUpPasskey('');
+    setStepUpError(null);
+    setStepUpAction({
+      title: admin.active ? 'Suspend Co-Super Admin' : 'Restore Co-Super Admin',
+      description: `Confirm your Super Admin passkey to ${admin.active ? 'suspend' : 'restore'} ${admin.name}.`,
+      actionLabel: admin.active ? 'Suspend' : 'Restore',
+      tone: admin.active ? 'danger' : 'primary',
+      execute: async (passkey) => {
+        setErrorMsg(null);
+        await apiRequest(`/api/super/admins/${encodeURIComponent(admin.id)}`, {
+          method: 'PATCH',
+          token: session.token,
+          body: { active: !admin.active, passkey },
+        });
+        setBanner(`${admin.name} is now ${!admin.active ? 'Active' : 'Suspended'}.`);
+        await loadOverview();
+      },
+    });
   };
 
   const handleCreateBackup = async () => {
@@ -728,27 +796,43 @@ export function SuperAdminConsole({
     }
   };
 
-  const handleDownloadBackup = async (filename: string) => {
-    try {
-      const response = await fetch(
-        `/api/super/backups/${encodeURIComponent(filename)}`,
-        {
-          headers: { Authorization: `Bearer ${session.token}` },
-        },
-      );
-      if (!response.ok) throw new Error('Download failed');
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not download backup.');
-    }
+  const handleDownloadBackup = (filename: string) => {
+    setStepUpPasskey('');
+    setStepUpError(null);
+    setStepUpAction({
+      title: 'Download Backup JSON',
+      description: `Confirm your Super Admin passkey to download ${filename}.`,
+      actionLabel: 'Download JSON',
+      execute: async (passkey) => {
+        setErrorMsg(null);
+        const response = await fetch(
+          `/api/super/backups/${encodeURIComponent(filename)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${session.token}`,
+              'x-sa-passkey': passkey,
+            },
+          },
+        );
+        if (!response.ok) {
+          const errData = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+          throw new ApiError(
+            typeof errData.error === 'string' ? errData.error : 'Download failed',
+            response.status,
+            errData,
+          );
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      },
+    });
   };
 
   const totalOrders = (data?.restaurants ?? []).reduce(
@@ -907,30 +991,45 @@ export function SuperAdminConsole({
         )}
 
         {/* Platform KPIs */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <KpiCard
-            label="Registered Properties"
-            value={data?.restaurants.length ?? 0}
-            subtitle="Provisioned tenants"
-          />
-          <KpiCard
-            label="Active Tenants"
-            value={activeCount}
-            subtitle="Open & accessible"
-            tone="green"
-          />
-          <KpiCard
-            label="Platform Orders"
-            value={totalOrders}
-            subtitle="All-time tracked"
-            tone="blue"
-          />
-          <KpiCard
-            label="Tracked Volume"
-            value={formatLkr(totalGmv)}
-            subtitle="Cumulative GMV"
-          />
-        </div>
+        {passkeyRequired && !data ? (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-hidden="true">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="bg-white border border-black/8 rounded-[22px] p-5 space-y-3 animate-pulse"
+              >
+                <div className="h-3 w-24 rounded-full bg-black/8" />
+                <div className="h-7 w-16 rounded-lg bg-black/10" />
+                <div className="h-2.5 w-20 rounded-full bg-black/6" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <KpiCard
+              label="Registered Properties"
+              value={data?.restaurants.length ?? 0}
+              subtitle="Provisioned tenants"
+            />
+            <KpiCard
+              label="Active Tenants"
+              value={activeCount}
+              subtitle="Open & accessible"
+              tone="green"
+            />
+            <KpiCard
+              label="Platform Orders"
+              value={totalOrders}
+              subtitle="All-time tracked"
+              tone="blue"
+            />
+            <KpiCard
+              label="Tracked Volume"
+              value={formatLkr(totalGmv)}
+              subtitle="Cumulative GMV"
+            />
+          </div>
+        )}
 
         {/* Navigation Tabs + Primary Action */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2490,9 +2589,7 @@ export function SuperAdminConsole({
               Super Admin Passkey
             </h2>
             <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
-              {passkeyLockReason === 'idle'
-                ? 'Locked after 5 minutes of inactivity. Enter your passkey to resume.'
-                : 'Required every 15 minutes — or after 5 minutes of inactivity — to keep Super Admin active.'}
+              Re-verify your passkey every 15 minutes to keep Super Admin active.
             </p>
           </div>
 
@@ -2574,6 +2671,115 @@ export function SuperAdminConsole({
             </button>
           </div>
         </form>
+      </IosSheet>
+
+      <IosSheet
+        open={Boolean(stepUpAction && !passkeyRequired && !accountBlockedReason)}
+        onClose={() => {
+          if (!stepUpBusy) {
+            setStepUpAction(null);
+            setStepUpPasskey('');
+            setStepUpError(null);
+          }
+        }}
+        ariaLabel="Confirm Sensitive Action"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {stepUpAction && (
+          <form onSubmit={handleStepUpSubmit} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
+            <div
+              className={`mx-auto w-12 h-12 rounded-2xl flex items-center justify-center ${
+                stepUpAction.tone === 'danger'
+                  ? 'bg-[#FF3B30]/12 text-[#FF3B30]'
+                  : 'bg-[#007AFF]/12 text-[#007AFF]'
+              }`}
+            >
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="text-center space-y-1">
+              <h2 className="text-lg font-bold tracking-tight text-black">
+                {stepUpAction.title}
+              </h2>
+              <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
+                {stepUpAction.description}
+              </p>
+            </div>
+
+            {passkeyBlocked ? (
+              <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2.5 text-center space-y-0.5">
+                <div className="text-xs font-semibold text-[#FF3B30]">Access Blocked</div>
+                <div className="text-[11px] text-[#3C3C43]/75">
+                  Check the developer alert email to unlock.
+                </div>
+              </div>
+            ) : passkeyLockedUntil && passkeyLockedUntil > Date.now() ? (
+              (() => {
+                const secs = Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 1000));
+                const mm = Math.floor(secs / 60);
+                const ss = String(secs % 60).padStart(2, '0');
+                return (
+                  <div className="rounded-2xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2.5 text-center space-y-0.5">
+                    <div className="text-xs font-semibold text-[#C96A00] tabular-nums">
+                      Temporarily Locked · {mm}:{ss}
+                    </div>
+                    <div className="text-[11px] text-[#3C3C43]/75">
+                      Too many incorrect attempts. Try again shortly.
+                    </div>
+                  </div>
+                );
+              })()
+            ) : stepUpError ? (
+              <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2 text-center text-xs text-[#FF3B30] font-medium">
+                {stepUpError}
+              </div>
+            ) : null}
+
+            <PasswordInput
+              required
+              autoFocus
+              disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
+              value={stepUpPasskey}
+              onChange={(e) => setStepUpPasskey(e.target.value)}
+              placeholder="Enter Super Admin passkey"
+              className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
+            />
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={stepUpBusy}
+                onClick={() => {
+                  setStepUpAction(null);
+                  setStepUpPasskey('');
+                  setStepUpError(null);
+                }}
+                className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  stepUpBusy ||
+                  passkeyBlocked ||
+                  Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
+                }
+                className={`h-11 rounded-full text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press ${
+                  stepUpAction.tone === 'danger'
+                    ? 'bg-[#FF3B30] hover:bg-[#E0352B]'
+                    : 'bg-[#007AFF] hover:bg-[#0066D6]'
+                }`}
+              >
+                {passkeyBlocked
+                  ? 'Blocked'
+                  : passkeyLockedUntil && passkeyLockedUntil > Date.now()
+                    ? `Wait ${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m`
+                    : stepUpBusy
+                      ? 'Verifying...'
+                      : stepUpAction.actionLabel}
+              </button>
+            </div>
+          </form>
+        )}
       </IosSheet>
 
       <AnimatePresence>

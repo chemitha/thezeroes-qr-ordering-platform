@@ -2213,6 +2213,59 @@ ${compactItems}`;
     };
   };
 
+  const verifyStepUpPasskey = async (
+    db: ReturnType<typeof loadDb>,
+    req: AuthedRequest,
+    res: Response,
+    user: { id: string; email: string; name: string },
+    rawPasskeyInput: unknown,
+  ): Promise<boolean> => {
+    const rawPasskey = typeof rawPasskeyInput === 'string' ? rawPasskeyInput.trim() : '';
+    const sec = db.superAdminSecurity?.[user.id];
+    const now = Date.now();
+    if (sec?.blocked) {
+      res.status(423).json({
+        blocked: true,
+        requiresStepUp: true,
+        error: 'Super Admin access is blocked. Use the developer unlock email to restore access.',
+      });
+      return false;
+    }
+    if (sec && sec.lockedUntil > now) {
+      const minsLeft = Math.ceil((sec.lockedUntil - now) / 60000);
+      res.status(429).json({
+        lockedUntil: sec.lockedUntil,
+        requiresStepUp: true,
+        error: `Super Admin is locked. Try again in ${minsLeft} minute(s).`,
+      });
+      return false;
+    }
+    if (!rawPasskey) {
+      res.status(401).json({
+        requiresStepUp: true,
+        error: 'Passkey confirmation is required for this sensitive action.',
+      });
+      return false;
+    }
+    if (!verifySuperAdminPasskey(rawPasskey)) {
+      const failRes = await recordSuperAdminFailure(db, req, user, rawPasskey);
+      res.status(failRes.status).json({
+        error: failRes.error,
+        requiresStepUp: true,
+        ...(failRes.lockedUntil ? { lockedUntil: failRes.lockedUntil } : {}),
+        ...(failRes.blocked ? { blocked: true } : {}),
+      });
+      return false;
+    }
+    if (db.superAdminSecurity?.[user.id]) {
+      db.superAdminSecurity[user.id].failedAttempts = 0;
+      db.superAdminSecurity[user.id].consecutiveLockouts = 0;
+      db.superAdminSecurity[user.id].lockedUntil = 0;
+      saveDb(db);
+    }
+    return true;
+  };
+
   const buildVerifyEmailHtml = ({
     recipientName,
     roleLabel,
@@ -4825,18 +4878,20 @@ ${compactItems}`;
   app.patch(
     '/api/super/platform-mode',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const db = loadDb();
       const requester = db.users.find((u) => u.id === req.authUser?.userId);
-      if (requester?.isCoSuperAdmin) {
+      if (!requester || requester.isCoSuperAdmin) {
         res.status(403).json({ error: 'Only the Primary Super Admin can switch Platform Mode.' });
         return;
       }
-      const { demoMode, deactivateDemoData, deactivateRestaurantIds } = req.body as {
+      const { demoMode, deactivateDemoData, deactivateRestaurantIds, passkey } = req.body as {
         demoMode?: boolean;
         deactivateDemoData?: boolean;
         deactivateRestaurantIds?: string[];
+        passkey?: string;
       };
+      if (!(await verifyStepUpPasskey(db, req, res, requester, passkey))) return;
       if (typeof demoMode !== 'boolean') {
         res.status(400).json({ error: 'demoMode boolean is required.' });
         return;
@@ -5364,13 +5419,15 @@ ${compactItems}`;
   app.delete(
     '/api/super/restaurants/:id',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const db = loadDb();
       const requester = db.users.find((u) => u.id === req.authUser?.userId);
-      if (requester?.isCoSuperAdmin) {
+      if (!requester || requester.isCoSuperAdmin) {
         res.status(403).json({ error: 'Only Primary Super Admin can permanently delete properties.' });
         return;
       }
+      const { passkey } = (req.body ?? {}) as { passkey?: string };
+      if (!(await verifyStepUpPasskey(db, req, res, requester, passkey))) return;
       const restaurant = db.restaurants.find((r) => r.id === req.params.id);
       if (!restaurant) {
         res.status(404).json({ error: 'Property not found.' });
@@ -5418,15 +5475,17 @@ ${compactItems}`;
     async (req: AuthedRequest, res) => {
       const db = loadDb();
       const requester = db.users.find((u) => u.id === req.authUser?.userId);
-      if (requester?.isCoSuperAdmin) {
+      if (!requester || requester.isCoSuperAdmin) {
         res.status(403).json({ error: 'Only Primary Super Admin can add Co-Super Admins.' });
         return;
       }
-      const { name, email, password } = req.body as {
+      const { name, email, password, passkey } = req.body as {
         name?: string;
         email?: string;
         password?: string;
+        passkey?: string;
       };
+      if (!(await verifyStepUpPasskey(db, req, res, requester, passkey))) return;
       const cleanName = String(name ?? '').trim();
       const cleanEmail = String(email ?? '').trim().toLowerCase();
       const rawPassword = String(password ?? '');
@@ -5512,13 +5571,15 @@ ${compactItems}`;
   app.delete(
     '/api/super/admins/:id',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const db = loadDb();
       const requester = db.users.find((u) => u.id === req.authUser?.userId);
-      if (requester?.isCoSuperAdmin) {
+      if (!requester || requester.isCoSuperAdmin) {
         res.status(403).json({ error: 'Only Primary Super Admin can manage Co-Super Admins.' });
         return;
       }
+      const { passkey } = (req.body ?? {}) as { passkey?: string };
+      if (!(await verifyStepUpPasskey(db, req, res, requester, passkey))) return;
       const target = db.users.find((u) => u.id === req.params.id && u.role === 'super_admin');
       if (!target || !target.isCoSuperAdmin) {
         res.status(404).json({ error: 'Co-Super Admin not found.' });
@@ -5534,19 +5595,20 @@ ${compactItems}`;
   app.patch(
     '/api/super/admins/:id',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const db = loadDb();
       const requester = db.users.find((u) => u.id === req.authUser?.userId);
-      if (requester?.isCoSuperAdmin) {
+      if (!requester || requester.isCoSuperAdmin) {
         res.status(403).json({ error: 'Only Primary Super Admin can manage Co-Super Admins.' });
         return;
       }
+      const { active, passkey } = req.body as { active?: boolean; passkey?: string };
+      if (!(await verifyStepUpPasskey(db, req, res, requester, passkey))) return;
       const target = db.users.find((u) => u.id === req.params.id && u.role === 'super_admin');
       if (!target || !target.isCoSuperAdmin) {
         res.status(404).json({ error: 'Co-Super Admin not found.' });
         return;
       }
-      const { active } = req.body as { active?: boolean };
       if (typeof active === 'boolean') {
         target.active = active;
       }
@@ -5568,7 +5630,15 @@ ${compactItems}`;
   app.get(
     '/api/super/backups/:filename',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!requester) {
+        res.status(401).json({ error: 'Unauthorized.' });
+        return;
+      }
+      const headerPasskey = req.headers['x-sa-passkey'];
+      if (!(await verifyStepUpPasskey(db, req, res, requester, headerPasskey))) return;
       const content = readBackupFile(req.params.filename);
       if (!content) {
         res.status(404).json({ error: 'Backup file not found.' });
