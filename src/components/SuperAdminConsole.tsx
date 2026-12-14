@@ -167,6 +167,8 @@ export function SuperAdminConsole({
   const [passkeyBlocked, setPasskeyBlocked] = useState(false);
   const [passkeyWarningSeconds, setPasskeyWarningSeconds] = useState<number | null>(null);
   const [passkeyLockReason, setPasskeyLockReason] = useState<'expired' | 'idle' | 'manual'>('expired');
+  const [privacyFilter, setPrivacyFilter] = useState<'all' | 'open' | 'completed'>('all');
+  const [selectedPrivacyRequest, setSelectedPrivacyRequest] = useState<PrivacyRequest | null>(null);
   const lastActivityAtRef = useRef<number>(Date.now());
   const [, setPasskeyTick] = useState(0);
 
@@ -1558,60 +1560,122 @@ export function SuperAdminConsole({
               </button>
             </form>
 
-            <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
+            <div className="lg:col-span-7 bg-white dark:bg-[#1C1C1E] border border-black/8 dark:border-white/10 rounded-[22px] p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-black">
+                  <h2 className="text-base font-bold text-black dark:text-white">
                     Data &amp; Grievance Requests ({data?.privacyRequests?.length ?? 0})
                   </h2>
-                  <p className="text-xs text-[#3C3C43]/70">
+                  <p className="text-xs text-[#3C3C43]/70 dark:text-[#EBEBF5]/65">
                     PDPA data export, deletion, correction, and CAA consumer grievance requests.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('/privacy')}
-                  className="h-8 px-3 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer"
+                  className="h-8 px-3 rounded-full bg-[#F2F2F7] dark:bg-white/10 text-xs font-semibold text-black dark:text-white cursor-pointer shrink-0"
                 >
                   View Legal Pages
                 </button>
               </div>
-              {(data?.privacyRequests ?? []).length === 0 ? (
-                <p className="text-xs text-[#3C3C43]/70 py-4">No privacy or grievance requests submitted yet.</p>
-              ) : (
-                <div className="divide-y divide-black/6">
-                  {(data?.privacyRequests ?? []).map((item) => (
-                    <div key={item.id} className="py-3 flex items-start justify-between gap-3 text-xs">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-black">{item.requesterName}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[10px] font-bold uppercase">
-                            {item.type}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              item.status === 'completed'
-                                ? 'bg-[#34C759]/15 text-[#15803D]'
-                                : 'bg-[#FF9500]/15 text-[#FF9500]'
+              {(() => {
+                const allReqs = data?.privacyRequests ?? [];
+                const pendingCount = allReqs.filter((r) => r.status === 'open').length;
+                const resolvedCount = allReqs.filter((r) => r.status === 'completed').length;
+                const filteredReqs = allReqs.filter((r) =>
+                  privacyFilter === 'all' ? true : r.status === privacyFilter,
+                );
+                return (
+                  <>
+                    <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F2F2F7] dark:bg-white/8">
+                      {(
+                        [
+                          { id: 'all', label: `All (${allReqs.length})` },
+                          { id: 'open', label: `Pending (${pendingCount})` },
+                          { id: 'completed', label: `Resolved (${resolvedCount})` },
+                        ] as const
+                      ).map((t) => {
+                        const active = privacyFilter === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setPrivacyFilter(t.id)}
+                            className={`h-7 px-3 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
+                                : 'text-[#3C3C43]/75 dark:text-[#EBEBF5]/70 hover:text-black dark:hover:text-white'
                             }`}
                           >
-                            {item.status}
-                          </span>
-                        </div>
-                        <div className="font-mono text-[#3C3C43]/70">{item.requesterEmail}</div>
-                        <p className="text-[#3C3C43]/85 leading-relaxed">{item.details}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleTogglePrivacyRequest(item)}
-                        className="h-7 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[11px] font-semibold text-black shrink-0 cursor-pointer"
-                      >
-                        {item.status === 'open' ? 'Mark Done' : 'Reopen'}
-                      </button>
+                            {t.label}
+                          </button>
+                        );
+                      })}
                     </div>
-                  ))}
-                </div>
-              )}
+                    {filteredReqs.length === 0 ? (
+                      <p className="text-xs text-[#3C3C43]/70 dark:text-[#EBEBF5]/60 py-6 text-center">
+                        {allReqs.length === 0
+                          ? 'No privacy or grievance requests submitted yet.'
+                          : `No ${privacyFilter === 'open' ? 'pending' : 'resolved'} requests.`}
+                      </p>
+                    ) : (
+                      <div className="max-h-[420px] overflow-y-auto pr-1 divide-y divide-black/6 dark:divide-white/8">
+                        {filteredReqs.map((item) => (
+                          <div
+                            key={item.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setSelectedPrivacyRequest(item)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedPrivacyRequest(item);
+                              }
+                            }}
+                            className="py-3 px-2 -mx-2 rounded-xl hover:bg-[#F2F2F7]/70 dark:hover:bg-white/5 transition-colors flex items-start justify-between gap-3 text-xs cursor-pointer"
+                          >
+                            <div className="min-w-0 space-y-1 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-black dark:text-white">
+                                  {item.requesterName}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[10px] font-bold uppercase">
+                                  {item.type}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    item.status === 'completed'
+                                      ? 'bg-[#34C759]/15 text-[#15803D] dark:text-[#4ADE80]'
+                                      : 'bg-[#FF9500]/15 text-[#FF9500]'
+                                  }`}
+                                >
+                                  {item.status === 'completed' ? 'Resolved' : 'Pending'}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[#3C3C43]/70 dark:text-[#EBEBF5]/60 truncate">
+                                {item.requesterEmail}
+                              </div>
+                              <p className="text-[#3C3C43]/85 dark:text-[#EBEBF5]/75 leading-relaxed line-clamp-2 break-words">
+                                {item.details}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleTogglePrivacyRequest(item);
+                              }}
+                              className="h-7 px-3 rounded-full bg-[#F2F2F7] dark:bg-white/10 hover:bg-[#E5E5EA] dark:hover:bg-white/20 text-[11px] font-semibold text-black dark:text-white shrink-0 cursor-pointer"
+                            >
+                              {item.status === 'open' ? 'Mark Done' : 'Reopen'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -2287,6 +2351,92 @@ export function SuperAdminConsole({
           );
         })}
       </nav>
+
+      <IosSheet
+        open={Boolean(selectedPrivacyRequest)}
+        onClose={() => setSelectedPrivacyRequest(null)}
+        ariaLabel="Privacy or Grievance Request Details"
+        maxWidthClass="max-w-lg"
+      >
+        {selectedPrivacyRequest && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-black dark:text-white truncate">
+                {selectedPrivacyRequest.requesterName} · Request Details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedPrivacyRequest(null)}
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] dark:bg-white/10 hover:bg-[#E5E5EA] dark:hover:bg-white/20 flex items-center justify-center text-black dark:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[11px] font-bold uppercase">
+                {selectedPrivacyRequest.type}
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                  selectedPrivacyRequest.status === 'completed'
+                    ? 'bg-[#34C759]/15 text-[#15803D] dark:text-[#4ADE80]'
+                    : 'bg-[#FF9500]/15 text-[#FF9500]'
+                }`}
+              >
+                {selectedPrivacyRequest.status === 'completed' ? 'Resolved' : 'Pending'}
+              </span>
+              {selectedPrivacyRequest.createdAt && (
+                <span className="text-[11px] text-[#3C3C43]/65 dark:text-[#EBEBF5]/60 ml-auto">
+                  {new Date(selectedPrivacyRequest.createdAt).toLocaleString()}
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-[#F2F2F7]/80 dark:bg-white/6 border border-black/6 dark:border-white/10 p-3.5 space-y-1 text-xs">
+              <div className="font-semibold text-black dark:text-white">
+                {selectedPrivacyRequest.requesterName}
+              </div>
+              <div className="font-mono text-[#3C3C43]/75 dark:text-[#EBEBF5]/70">
+                {selectedPrivacyRequest.requesterEmail}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#F2F2F7]/60 dark:bg-white/5 border border-black/6 dark:border-white/10 p-4 max-h-[45vh] overflow-y-auto">
+              <p className="text-xs leading-relaxed text-[#3C3C43] dark:text-[#EBEBF5]/90 whitespace-pre-wrap break-words">
+                {selectedPrivacyRequest.details}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setSelectedPrivacyRequest(null)}
+                className="h-10 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black dark:text-white text-xs font-semibold cursor-pointer ios-press"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const current = selectedPrivacyRequest;
+                  setSelectedPrivacyRequest({
+                    ...current,
+                    status: current.status === 'open' ? 'completed' : 'open',
+                  });
+                  void handleTogglePrivacyRequest(current);
+                }}
+                className={`h-10 rounded-full text-xs font-semibold cursor-pointer ios-press ${
+                  selectedPrivacyRequest.status === 'open'
+                    ? 'bg-[#34C759] hover:bg-[#2EB350] text-white'
+                    : 'bg-[#007AFF] hover:bg-[#0066D6] text-white'
+                }`}
+              >
+                {selectedPrivacyRequest.status === 'open' ? 'Mark Resolved' : 'Reopen Request'}
+              </button>
+            </div>
+          </div>
+        )}
+      </IosSheet>
 
       <AnimatePresence>
         {passkeyWarningSeconds !== null && !passkeyRequired && !accountBlockedReason && (
