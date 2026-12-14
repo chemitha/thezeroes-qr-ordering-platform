@@ -1429,20 +1429,42 @@ function loadLocalOrSeedState(): DatabaseState {
   return createInitialSeedState();
 }
 
-export async function initDb(options?: { forceRefresh?: boolean }): Promise<DatabaseState> {
+let lastPgRefreshMs = 0;
+let inflightPgInit: Promise<DatabaseState> | null = null;
+
+export async function initDb(options?: {
+  forceRefresh?: boolean;
+  bypassTtl?: boolean;
+}): Promise<DatabaseState> {
   if (isPgConfigured()) {
-    if (cachedState && !options?.forceRefresh) {
+    const now = Date.now();
+    if (
+      cachedState &&
+      (!options?.forceRefresh || (!options?.bypassTtl && now - lastPgRefreshMs < 1500))
+    ) {
       return cachedState;
     }
-    const pgState = await loadOrSeedPgState(createInitialSeedState);
-    if (pgState) {
-      const migrated = migrateAndNormalizeDb(pgState);
-      cachedState = pgState;
-      if (migrated) {
-        await enqueuePgWrite(cachedState);
+    if (inflightPgInit && !options?.bypassTtl) {
+      return inflightPgInit;
+    }
+    inflightPgInit = (async () => {
+      try {
+        const pgState = await loadOrSeedPgState(createInitialSeedState);
+        if (pgState) {
+          const migrated = migrateAndNormalizeDb(pgState);
+          cachedState = pgState;
+          lastPgRefreshMs = Date.now();
+          if (migrated) {
+            await enqueuePgWrite(cachedState);
+          }
+          return cachedState;
+        }
+        return loadDb();
+      } finally {
+        inflightPgInit = null;
       }
-      return cachedState;
-    }
+    })();
+    return inflightPgInit;
   }
   return loadDb();
 }

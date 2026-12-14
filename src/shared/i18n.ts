@@ -1,4 +1,4 @@
-import type { Language, OrderStatus } from './types';
+import type { Language, OrderStatus } from './types.js';
 
 export const GUEST_COPY: Record<
   Language,

@@ -1,5 +1,5 @@
-import { normalizeLocationType } from './orderLogic';
-import type { Category, MenuItem, Order, OrderStatus, ServiceLocationType } from './types';
+import { normalizeLocationType } from './orderLogic.js';
+import type { Category, MenuItem, Order, OrderStatus, ServiceLocationType } from './types.js';
 
 export type AnalyticsTimeframe = '7d' | '14d' | '28d' | '90d' | '365d' | 'all' | 'custom';
 

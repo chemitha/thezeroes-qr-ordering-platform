@@ -403,8 +403,12 @@ export function createApiApp(): express.Express {
 
   app.use('/api', async (req, res, next) => {
     try {
-      await initDb({ forceRefresh: process.env.VERCEL === '1' });
-      if (process.env.VERCEL === '1' && req.method !== 'GET' && req.method !== 'HEAD') {
+      const isMutation = req.method !== 'GET' && req.method !== 'HEAD';
+      await initDb({
+        forceRefresh: process.env.VERCEL === '1',
+        bypassTtl: process.env.VERCEL === '1' && isMutation,
+      });
+      if (process.env.VERCEL === '1' && isMutation) {
         const origEnd = res.end.bind(res);
         let flushed = false;
         res.end = ((...args: Parameters<Response['end']>) => {
