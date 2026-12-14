@@ -593,9 +593,9 @@ export function AdminSandboxPreview({
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F2F2F7]">
-      {/* Sticky Browser-Style Sandbox Bar */}
-      <div className="sticky top-0 z-50 bg-[#1C1C1E] text-white border-b border-white/10 shadow-md">
+    <div className="h-dvh flex flex-col overflow-hidden bg-[#F2F2F7]">
+      {/* Browser-Style Sandbox Bar */}
+      <div className="shrink-0 z-50 bg-[#1C1C1E] text-white border-b border-white/10 shadow-md">
         {/* Desktop Browser Tab Strip */}
         <div className="hidden md:flex items-center gap-1.5 px-2.5 h-12">
           {/* Far-Left Tab/Staff Switcher Chevron (⌄) */}
@@ -804,8 +804,8 @@ export function AdminSandboxPreview({
         </div>
       </div>
 
-      {/* Active Sandbox Viewport */}
-      <div className="flex-1 min-h-0">
+      {/* Active Sandbox Viewport (acts as isolated browser viewport below tab bar) */}
+      <div className="flex-1 min-h-0 overflow-y-auto relative [transform:translateZ(0)]">
         {activeTab.kind === 'guest' && restaurantSlug && (
           <GuestMenuView
             key={`sandbox-guest-${restaurantSlug}-${locationType}-${guestReloadKey}`}
