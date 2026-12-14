@@ -36,6 +36,7 @@ export interface StoredStaffUser extends StaffUser {
 export interface AuthEmailToken {
   id: string;
   userId: string;
+  restaurantId?: string;
   kind: 'verify_email' | 'reset_password' | 'unlock_property';
   token: string;
   expiresAt: string;

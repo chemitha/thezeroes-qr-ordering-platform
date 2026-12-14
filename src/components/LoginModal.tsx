@@ -5,7 +5,7 @@ import type { AuthSession } from '../shared/types';
 import { PasswordInput } from './ui/PasswordInput';
 
 interface LoginModalProps {
-  onLogin: (email: string, password: string) => Promise<void>;
+  onLogin: (email: string, password: string, unlockToken?: string) => Promise<void>;
   onGoogleSuccess?: (session: AuthSession) => void;
   onBack: () => void;
   onNavigate?: (path: string) => void;
@@ -77,6 +77,7 @@ export function LoginModal({
   const [unlockStatus, setUnlockStatus] = useState<'none' | 'checking' | 'valid' | 'invalid'>(
     unlockTokenParam ? 'checking' : 'none',
   );
+  const [unlockRestaurantName, setUnlockRestaurantName] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedCount, setFailedCount] = useState(0);
@@ -92,13 +93,14 @@ export function LoginModal({
   useEffect(() => {
     if (!unlockTokenParam) return;
     let active = true;
-    apiRequest<{ ok: boolean; email: string }>(
+    apiRequest<{ ok: boolean; email: string; restaurantName?: string | null }>(
       `/api/auth/unlock-info?token=${encodeURIComponent(unlockTokenParam)}`,
     )
       .then((res) => {
         if (!active) return;
         setEmail(res.email);
         setPassword('');
+        setUnlockRestaurantName(res.restaurantName ?? null);
         setUnlockStatus('valid');
       })
       .catch(() => {
@@ -225,7 +227,7 @@ export function LoginModal({
     setError(null);
     setSubmitting(true);
     try {
-      await onLogin(email, password);
+      await onLogin(email, password, unlockTokenParam || undefined);
       setFailedCount(0);
       setLockedUntil(null);
     } catch (err) {
@@ -291,7 +293,11 @@ export function LoginModal({
 
             {unlockStatus === 'valid' && (
               <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-800">
-                Sign in with the temporary password provided by your Super Admin to set your own password and unlock your property.
+                {unlockRestaurantName ? (
+                  <>Unlocking <strong>{unlockRestaurantName}</strong>: sign in with the temporary password provided by your Super Admin to continue.</>
+                ) : (
+                  <>Sign in with the temporary password provided by your Super Admin to set your own password and unlock your property.</>
+                )}
               </div>
             )}
 

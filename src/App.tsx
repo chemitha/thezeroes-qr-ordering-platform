@@ -263,10 +263,10 @@ export default function App() {
   );
 
   const performLogin = useCallback(
-    async (email: string, password: string, redirectPath?: string) => {
+    async (email: string, password: string, redirectPath?: string, unlockToken?: string) => {
       const authRes = await apiRequest<AuthSession>('/api/auth/login', {
         method: 'POST',
-        body: { email, password },
+        body: { email, password, ...(unlockToken ? { unlockToken } : {}) },
       });
       setSession(authRes);
       redirectByRole(authRes, redirectPath);
@@ -336,7 +336,7 @@ export default function App() {
       return (
         <LoginModal
           demoMode={platformStatus.demoMode}
-          onLogin={(email, password) => performLogin(email, password)}
+          onLogin={(email, password, unlockToken) => performLogin(email, password, undefined, unlockToken)}
           onGoogleSuccess={(authRes) => {
             setSession(authRes);
             redirectByRole(authRes);
@@ -352,7 +352,7 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
-            onLogin={(email, password) => performLogin(email, password, '/kitchen')}
+            onLogin={(email, password, unlockToken) => performLogin(email, password, '/kitchen', unlockToken)}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/kitchen');
@@ -378,7 +378,7 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
-            onLogin={(email, password) => performLogin(email, password, '/waiter')}
+            onLogin={(email, password, unlockToken) => performLogin(email, password, '/waiter', unlockToken)}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/waiter');
@@ -404,7 +404,7 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
-            onLogin={(email, password) => performLogin(email, password, '/admin')}
+            onLogin={(email, password, unlockToken) => performLogin(email, password, '/admin', unlockToken)}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/admin');
@@ -434,7 +434,7 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
-            onLogin={(email, password) => performLogin(email, password, '/superadmin')}
+            onLogin={(email, password, unlockToken) => performLogin(email, password, '/superadmin', unlockToken)}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
               redirectByRole(authRes, '/superadmin');

@@ -1783,13 +1783,22 @@ ${compactItems}`;
     userId: string,
     kind: 'verify_email' | 'reset_password' | 'unlock_property',
     ttlMs: number,
+    restaurantId?: string,
   ): string => {
     const token = crypto.randomBytes(24).toString('hex');
     const existing = Array.isArray(db.authTokens) ? db.authTokens : [];
-    db.authTokens = existing.filter((t) => !(t.userId === userId && t.kind === kind));
+    db.authTokens = existing.filter(
+      (t) =>
+        !(
+          t.userId === userId &&
+          t.kind === kind &&
+          (kind !== 'unlock_property' || t.restaurantId === restaurantId)
+        ),
+    );
     db.authTokens.push({
       id: `tok-${crypto.randomBytes(5).toString('hex')}`,
       userId,
+      ...(restaurantId ? { restaurantId } : {}),
       kind,
       token,
       expiresAt: new Date(Date.now() + ttlMs).toISOString(),
@@ -1859,7 +1868,11 @@ ${compactItems}`;
   const loginAttemptTracker = new Map<string, { count: number; lockedUntil: number }>();
 
   app.post('/api/auth/login', (req, res) => {
-    const { email, password } = req.body as { email?: string; password?: string };
+    const { email, password, unlockToken } = req.body as {
+      email?: string;
+      password?: string;
+      unlockToken?: string;
+    };
     const cleanEmail = String(email ?? '').trim().toLowerCase();
     const rawPassword = String(password ?? '');
 
@@ -1914,6 +1927,20 @@ ${compactItems}`;
       return;
     }
 
+    const cleanUnlockToken = String(unlockToken ?? '').trim();
+    const unlockRecord = cleanUnlockToken
+      ? (db.authTokens ?? []).find(
+          (t) =>
+            t.token === cleanUnlockToken &&
+            t.kind === 'unlock_property' &&
+            t.userId === user.id &&
+            Date.parse(t.expiresAt) >= Date.now(),
+        )
+      : undefined;
+    const tokenTargetRest = unlockRecord?.restaurantId
+      ? db.restaurants.find((r) => r.id === unlockRecord.restaurantId && isRestaurantAccessible(r)) ?? null
+      : null;
+
     const managedIds = Array.from(
       new Set([
         ...(user.restaurantId ? [user.restaurantId] : []),
@@ -1930,6 +1957,7 @@ ${compactItems}`;
       (r) => managedIds.includes(r.id) && isRestaurantAccessible(r),
     ) ?? null;
     const restaurant =
+      tokenTargetRest ??
       preferredLocked ??
       (primaryRest && isRestaurantAccessible(primaryRest) ? primaryRest : fallbackActive ?? primaryRest);
 
@@ -1973,7 +2001,16 @@ ${compactItems}`;
       res.status(404).json({ error: 'Unlock account not found.' });
       return;
     }
-    res.json({ ok: true, email: user.email, name: user.name });
+    const targetRest = record.restaurantId
+      ? db.restaurants.find((r) => r.id === record.restaurantId) ?? null
+      : null;
+    res.json({
+      ok: true,
+      email: user.email,
+      name: user.name,
+      restaurantId: targetRest?.id ?? null,
+      restaurantName: targetRest?.name ?? null,
+    });
   });
 
   app.post('/api/auth/verify-email', async (req, res) => {
@@ -4270,7 +4307,7 @@ ${compactItems}`;
       saveDb(db);
 
       const unlockToken = finalOwner
-        ? issueEmailToken(db, finalOwner.id, 'unlock_property', 72 * 60 * 60 * 1000)
+        ? issueEmailToken(db, finalOwner.id, 'unlock_property', 72 * 60 * 60 * 1000, restaurant.id)
         : '';
       const unlockUrl = `${getBaseOrigin(req)}/login?unlockToken=${encodeURIComponent(unlockToken)}`;
       const emailResult = await sendPlatformEmail({
@@ -4494,7 +4531,7 @@ ${compactItems}`;
         return;
       }
       const unlockToken = owner
-        ? issueEmailToken(db, owner.id, 'unlock_property', 72 * 60 * 60 * 1000)
+        ? issueEmailToken(db, owner.id, 'unlock_property', 72 * 60 * 60 * 1000, restaurant.id)
         : '';
       saveDb(db);
       const unlockUrl = `${getBaseOrigin(req)}/login?unlockToken=${encodeURIComponent(unlockToken)}`;
