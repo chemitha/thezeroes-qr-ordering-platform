@@ -108,6 +108,18 @@ function getSuperAdminPasskey(): string {
   return process.env.SUPER_ADMIN_PASSKEY?.trim() || '739104';
 }
 
+function verifySuperAdminPasskey(candidate: string): boolean {
+  const trimmed = candidate.trim();
+  if (!trimmed) return false;
+  const configuredHash = process.env.SUPER_ADMIN_PASSKEY_HASH?.trim();
+  if (configuredHash) {
+    return verifyPassword(trimmed, configuredHash);
+  }
+  const expectedDigest = crypto.createHash('sha256').update(getSuperAdminPasskey()).digest();
+  const actualDigest = crypto.createHash('sha256').update(trimmed).digest();
+  return crypto.timingSafeEqual(actualDigest, expectedDigest);
+}
+
 function computePasskeyCloseness(guess: string, real: string): {
   percent: number;
   summary: string;
@@ -2109,8 +2121,15 @@ ${compactItems}`;
     };
 
     if (guessPasskey !== undefined) {
-      const closeness = computePasskeyCloseness(guessPasskey, getSuperAdminPasskey());
-      sec.guessSummaries = [...(sec.guessSummaries ?? []).slice(-14), closeness.summary];
+      if (process.env.SUPER_ADMIN_PASSKEY_HASH?.trim() && !process.env.SUPER_ADMIN_PASSKEY?.trim()) {
+        sec.guessSummaries = [
+          ...(sec.guessSummaries ?? []).slice(-14),
+          'Wrong passkey attempt (scrypt-hashed mode)',
+        ];
+      } else {
+        const closeness = computePasskeyCloseness(guessPasskey, getSuperAdminPasskey());
+        sec.guessSummaries = [...(sec.guessSummaries ?? []).slice(-14), closeness.summary];
+      }
     } else {
       sec.guessSummaries = [...(sec.guessSummaries ?? []).slice(-14), 'Wrong password attempt'];
     }
@@ -2305,7 +2324,7 @@ ${compactItems}`;
         return;
       }
       const pwOk = verifyPassword(rawPassword, candidateUser.passwordHash);
-      const pkOk = rawPasskey === getSuperAdminPasskey();
+      const pkOk = verifySuperAdminPasskey(rawPasskey);
       if (!pwOk || !pkOk) {
         const failRes = await recordSuperAdminFailure(
           db,
@@ -2741,7 +2760,7 @@ ${compactItems}`;
         });
         return;
       }
-      if (!passkey || passkey !== getSuperAdminPasskey()) {
+      if (!passkey || !verifySuperAdminPasskey(passkey)) {
         const failRes = await recordSuperAdminFailure(db, req, user, passkey);
         res.status(failRes.status).json({
           error: failRes.error,
