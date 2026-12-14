@@ -73,6 +73,9 @@ export function LoginModal({
   const [passkey, setPasskey] = useState('');
   const [passkeyPromptActive, setPasskeyPromptActive] = useState(requirePasskey);
   const [isBlocked, setIsBlocked] = useState(false);
+  const [resendUnlockBusy, setResendUnlockBusy] = useState(false);
+  const [resendCooldownUntil, setResendCooldownUntil] = useState<number | null>(null);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [unlockStatus, setUnlockStatus] = useState<'none' | 'checking' | 'valid' | 'invalid'>(
     unlockTokenParam ? 'checking' : 'none',
   );
@@ -207,18 +210,46 @@ export function LoginModal({
   const isLockedOut = Boolean(lockedUntil && lockedUntil > Date.now());
 
   useEffect(() => {
-    if (!lockedUntil) return;
+    if (!lockedUntil && !resendCooldownUntil) return;
     const id = window.setInterval(() => {
-      if (Date.now() >= lockedUntil) {
+      if (lockedUntil && Date.now() >= lockedUntil) {
         setLockedUntil(null);
         setFailedCount(0);
         setError(null);
-      } else {
-        setTick((t) => t + 1);
       }
+      if (resendCooldownUntil && Date.now() >= resendCooldownUntil) {
+        setResendCooldownUntil(null);
+      }
+      setTick((t) => t + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [lockedUntil]);
+  }, [lockedUntil, resendCooldownUntil]);
+
+  const handleResendSaUnlock = async () => {
+    if (resendUnlockBusy || (resendCooldownUntil && resendCooldownUntil > Date.now())) return;
+    setResendUnlockBusy(true);
+    setResendNotice(null);
+    setError(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; cooldownSeconds?: number }>(
+        '/api/auth/sa-resend-unlock',
+        {
+          method: 'POST',
+          body: { email: email.trim() },
+        },
+      );
+      const secs = res.cooldownSeconds ?? 120;
+      setResendCooldownUntil(Date.now() + secs * 1000);
+      setResendNotice('Unlock email resent to the developer inbox.');
+    } catch (err) {
+      if (err instanceof ApiError && typeof err.data?.retryAfterSeconds === 'number') {
+        setResendCooldownUntil(Date.now() + err.data.retryAfterSeconds * 1000);
+      }
+      setError(err instanceof Error ? err.message : 'Could not resend unlock email.');
+    } finally {
+      setResendUnlockBusy(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -443,6 +474,29 @@ export function LoginModal({
                       ? 'Verifying Credentials...'
                       : 'Sign In'}
               </button>
+
+              {isBlocked && (
+                <div className="space-y-1.5 text-center">
+                  <button
+                    type="button"
+                    disabled={
+                      resendUnlockBusy ||
+                      Boolean(resendCooldownUntil && resendCooldownUntil > Date.now())
+                    }
+                    onClick={() => void handleResendSaUnlock()}
+                    className="w-full h-10 px-4 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {resendUnlockBusy
+                      ? 'Sending Unlock Email...'
+                      : resendCooldownUntil && resendCooldownUntil > Date.now()
+                        ? `Resend Unlock Email (${Math.ceil((resendCooldownUntil - Date.now()) / 1000)}s)`
+                        : 'Resend Unlock Email'}
+                  </button>
+                  {resendNotice && (
+                    <p className="text-[11px] font-medium text-emerald-700">{resendNotice}</p>
+                  )}
+                </div>
+              )}
             </form>
 
             {forgotMode && (

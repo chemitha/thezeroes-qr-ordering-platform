@@ -164,6 +164,9 @@ export function SuperAdminConsole({
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const [passkeyLockedUntil, setPasskeyLockedUntil] = useState<number | null>(null);
   const [passkeyBlocked, setPasskeyBlocked] = useState(false);
+  const [saResendBusy, setSaResendBusy] = useState(false);
+  const [saResendCooldownUntil, setSaResendCooldownUntil] = useState<number | null>(null);
+  const [saResendNotice, setSaResendNotice] = useState<string | null>(null);
   const [passkeyWarningSeconds, setPasskeyWarningSeconds] = useState<number | null>(null);
   const [passkeyLockReason, setPasskeyLockReason] = useState<'expired' | 'manual'>('expired');
   const [stepUpAction, setStepUpAction] = useState<{
@@ -213,17 +216,44 @@ export function SuperAdminConsole({
   }, [session.saPasskeyVerifiedAt, passkeyRequired]);
 
   useEffect(() => {
-    if (!passkeyLockedUntil) return;
+    if (!passkeyLockedUntil && !saResendCooldownUntil) return;
     const id = window.setInterval(() => {
-      if (Date.now() >= passkeyLockedUntil) {
+      if (passkeyLockedUntil && Date.now() >= passkeyLockedUntil) {
         setPasskeyLockedUntil(null);
         setPasskeyError(null);
-      } else {
-        setPasskeyTick((t) => t + 1);
       }
+      if (saResendCooldownUntil && Date.now() >= saResendCooldownUntil) {
+        setSaResendCooldownUntil(null);
+      }
+      setPasskeyTick((t) => t + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [passkeyLockedUntil]);
+  }, [passkeyLockedUntil, saResendCooldownUntil]);
+
+  const handleResendSaUnlock = async () => {
+    if (saResendBusy || (saResendCooldownUntil && saResendCooldownUntil > Date.now())) return;
+    setSaResendBusy(true);
+    setSaResendNotice(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; cooldownSeconds?: number }>(
+        '/api/auth/sa-resend-unlock',
+        {
+          method: 'POST',
+          token: session.token,
+        },
+      );
+      const secs = res.cooldownSeconds ?? 120;
+      setSaResendCooldownUntil(Date.now() + secs * 1000);
+      setSaResendNotice('Unlock email resent to the developer inbox.');
+    } catch (err) {
+      if (err instanceof ApiError && typeof err.data?.retryAfterSeconds === 'number') {
+        setSaResendCooldownUntil(Date.now() + err.data.retryAfterSeconds * 1000);
+      }
+      setSaResendNotice(err instanceof Error ? err.message : 'Could not resend unlock email.');
+    } finally {
+      setSaResendBusy(false);
+    }
+  };
 
   const loadOverview = useCallback(async () => {
     if (passkeyRequired) {
@@ -2594,11 +2624,29 @@ export function SuperAdminConsole({
           </div>
 
           {passkeyBlocked ? (
-            <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2.5 text-center space-y-0.5">
+            <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2.5 text-center space-y-2">
               <div className="text-xs font-semibold text-[#FF3B30]">Access Blocked</div>
               <div className="text-[11px] text-[#3C3C43]/75">
-                Check the developer alert email to unlock.
+                Check the developer alert email (`techwin383@gmail.com`) to unlock.
               </div>
+              <button
+                type="button"
+                disabled={
+                  saResendBusy ||
+                  Boolean(saResendCooldownUntil && saResendCooldownUntil > Date.now())
+                }
+                onClick={() => void handleResendSaUnlock()}
+                className="h-8 px-3.5 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-[11px] font-semibold text-black cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {saResendBusy
+                  ? 'Sending...'
+                  : saResendCooldownUntil && saResendCooldownUntil > Date.now()
+                    ? `Resend in ${Math.ceil((saResendCooldownUntil - Date.now()) / 1000)}s`
+                    : 'Resend Unlock Email'}
+              </button>
+              {saResendNotice && (
+                <div className="text-[11px] font-medium text-[#3C3C43]">{saResendNotice}</div>
+              )}
             </div>
           ) : passkeyLockedUntil && passkeyLockedUntil > Date.now() ? (
             (() => {

@@ -2143,6 +2143,8 @@ ${compactItems}`;
         sec.blocked = true;
         sec.blockedAt = new Date().toISOString();
         sec.lockedUntil = 0;
+        sec.lastUnlockEmailSentAt = Date.now();
+        sec.unlockEmailCount = 1;
         db.superAdminSecurity[user.id] = sec;
         const unlockToken = issueEmailToken(db, user.id, 'sa_unlock', 24 * 60 * 60 * 1000);
         saveDb(db);
@@ -2163,7 +2165,7 @@ ${compactItems}`;
                 ? `MODERATE (${highestSim}% peak passkey match) — partial character overlap.`
                 : `LOW SIMILARITY (${highestSim}% peak passkey match) — likely random/automated guessing.`;
 
-        void sendPlatformEmail({
+        await sendPlatformEmail({
           to: SA_DEV_ALERT_EMAIL,
           subject: `🚨 URGENT: Super Admin Blocked (${user.email}) — 3 Consecutive Lockouts`,
           html: `
@@ -2881,6 +2883,97 @@ ${compactItems}`;
     res.send(
       '<html><body style="font-family:Inter,sans-serif;padding:40px;text-align:center;background:#f8fafc;"><div style="max-width:440px;margin:0 auto;background:#fff;padding:28px;border-radius:16px;border:1px solid #e2e8f0;"><h2 style="color:#16a34a;margin-top:0;">Super Admin Unlocked</h2><p style="color:#334155;font-size:14px;">Lockout counters and block status have been reset. You can now sign in at <a href="/superadmin">/superadmin</a>.</p></div></body></html>',
     );
+  });
+
+  // Rate-limited Resend Unlock Email (2-min cooldown, max 3 resends per block)
+  app.post('/api/auth/sa-resend-unlock', async (req, res) => {
+    const SA_RESEND_COOLDOWN_MS = 2 * 60 * 1000;
+    const SA_RESEND_MAX_COUNT = 3;
+    const db = loadDb();
+
+    let targetUserId: string | null = null;
+    const authHeader = String(req.headers.authorization ?? '');
+    if (authHeader.startsWith('Bearer ')) {
+      const payload = verifyToken(authHeader.slice(7).trim());
+      if (payload?.role === 'super_admin') {
+        targetUserId = payload.userId;
+      }
+    }
+    const bodyEmail = String((req.body as { email?: string })?.email ?? '').trim().toLowerCase();
+    const user = targetUserId
+      ? db.users.find((u) => u.id === targetUserId && u.role === 'super_admin')
+      : db.users.find((u) => u.role === 'super_admin' && u.email.toLowerCase() === bodyEmail);
+
+    if (!user) {
+      res.status(404).json({ error: 'Super Admin account not found.' });
+      return;
+    }
+
+    const sec = db.superAdminSecurity?.[user.id];
+    if (!sec?.blocked) {
+      res.status(400).json({ error: 'Account is not currently blocked.' });
+      return;
+    }
+
+    const count = sec.unlockEmailCount ?? 0;
+    if (count >= 1 + SA_RESEND_MAX_COUNT) {
+      res.status(429).json({
+        limitReached: true,
+        error: 'Maximum resend limit reached (3/3). Check techwin383@gmail.com or spam folder.',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    const elapsed = now - (sec.lastUnlockEmailSentAt ?? 0);
+    if (elapsed < SA_RESEND_COOLDOWN_MS) {
+      const retryAfterSeconds = Math.ceil((SA_RESEND_COOLDOWN_MS - elapsed) / 1000);
+      res.status(429).json({
+        retryAfterSeconds,
+        error: `Please wait ${retryAfterSeconds}s before resending.`,
+      });
+      return;
+    }
+
+    sec.lastUnlockEmailSentAt = now;
+    sec.unlockEmailCount = count + 1;
+    db.superAdminSecurity![user.id] = sec;
+    const unlockToken = issueEmailToken(db, user.id, 'sa_unlock', 24 * 60 * 60 * 1000);
+    saveDb(db);
+
+    const { device, location } = getRequestDeviceAndLocation(req);
+    const unlockUrl = `${getBaseOrigin(req)}/api/auth/sa-unlock?token=${encodeURIComponent(unlockToken)}`;
+    const emailResult = await sendPlatformEmail({
+      to: SA_DEV_ALERT_EMAIL,
+      subject: `🔑 Resent: Super Admin Unlock Link (${user.email})`,
+      html: `
+        <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #fecaca;border-radius:16px;color:#0f172a;">
+          <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#dc2626;margin:0 0 8px;">TheZeroes Security Alert</p>
+          <h2 style="margin:0 0 12px;font-size:20px;font-weight:700;">Super Admin Unlock Link (Resent)</h2>
+          <p style="margin:0 0 12px;font-size:14px;color:#334155;">
+            A resend of the unlock link was requested for <strong>${user.email}</strong>.
+          </p>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;font-size:13px;line-height:1.6;margin-bottom:16px;">
+            <div><strong>Device:</strong> ${device}</div>
+            <div><strong>Location:</strong> ${location}</div>
+          </div>
+          <a href="${unlockUrl}" style="display:inline-block;padding:12px 20px;background:#0f172a;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;border-radius:10px;">
+            Unlock Super Admin Account
+          </a>
+        </div>
+      `,
+    });
+
+    if (!emailResult.ok) {
+      res.status(502).json({ error: emailResult.error || 'Failed to send email via Resend.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      cooldownSeconds: 120,
+      remainingResends: 1 + SA_RESEND_MAX_COUNT - sec.unlockEmailCount,
+    });
   });
 
   app.patch(

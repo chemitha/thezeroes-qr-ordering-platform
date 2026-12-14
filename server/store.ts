@@ -49,6 +49,8 @@ export interface SuperAdminSecurityState {
   consecutiveLockouts: number;
   blocked: boolean;
   blockedAt?: string;
+  lastUnlockEmailSentAt?: number;
+  unlockEmailCount?: number;
   guessSummaries: string[];
 }
 
