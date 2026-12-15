@@ -1660,14 +1660,17 @@ export function SuperAdminConsole({
             />
           </div>
 
-          {tab === 'tenants' ? (
+          {tab === 'tenants' && tenantsViewMode === 'accounts' ? (
             <button
               type="button"
-              onClick={() => setCreateOpen((v) => !v)}
-              className="h-9 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto ios-press"
+              onClick={() => {
+                setCreateAccountOpen((v) => !v);
+                if (!accPassword) setAccPassword(generateStrongPassword());
+              }}
+              className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ml-auto ios-press"
             >
-              <Plus className="w-4 h-4" />
-              Add Hotel / Restaurant
+              <UserPlus className="w-4 h-4" />
+              New Owner Account
             </button>
           ) : tab === 'backups' ? (
             <button
@@ -1954,18 +1957,82 @@ export function SuperAdminConsole({
                   All Properties ({data?.restaurants.length ?? 0})
                 </button>
               </div>
-              {tenantsViewMode === 'accounts' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreateAccountOpen((v) => !v);
-                    if (!accPassword) setAccPassword(generateStrongPassword());
-                  }}
-                  className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  New Owner Account
-                </button>
+              {tenantsViewMode === 'properties' && (data?.restaurants.length ?? 0) > 0 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rows = data?.restaurants ?? [];
+                      const headers = [
+                        'Name',
+                        'Slug',
+                        'Email',
+                        'Phone',
+                        'Status',
+                        'Onboarding',
+                        'Service Mode',
+                        'Plan',
+                        'Trial Ends',
+                        'Orders',
+                        'Revenue LKR',
+                      ];
+                      const escapeCsv = (val: unknown) =>
+                        `"${String(val ?? '').replace(/"/g, '""')}"`;
+                      const lines = [
+                        headers.join(','),
+                        ...rows.map((r) =>
+                          [
+                            r.name,
+                            r.slug,
+                            r.contactEmail,
+                            r.contactPhone,
+                            r.isActive ? 'Active' : 'Deactivated',
+                            r.onboardingCompleted === false ? 'Pending' : 'Completed',
+                            r.provisionedServiceMode ?? 'tables_rooms',
+                            r.planName,
+                            r.trialEndsAt,
+                            r.stats.totalOrders,
+                            r.stats.revenueLkr,
+                          ]
+                            .map(escapeCsv)
+                            .join(','),
+                        ),
+                      ];
+                      const blob = new Blob([lines.join('\n')], {
+                        type: 'text/csv;charset=utf-8;',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `thezeroes-properties-${new Date().toISOString().slice(0, 10)}.csv`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="h-9 px-3.5 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const blob = new Blob(
+                        [JSON.stringify(data?.restaurants ?? [], null, 2)],
+                        { type: 'application/json' },
+                      );
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `thezeroes-properties-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="h-9 px-3.5 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export JSON
+                  </button>
+                </div>
               )}
             </div>
 
@@ -3364,7 +3431,7 @@ export function SuperAdminConsole({
                           type="button"
                           onClick={() => {
                             setSelectedOwnerId(null);
-                            setDetailTarget(fullRow);
+                            window.setTimeout(() => setDetailTarget(fullRow), 120);
                           }}
                           className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer shrink-0"
                         >

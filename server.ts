@@ -84,6 +84,7 @@ import {
 } from './server/push.js';
 import {
   createBackupSnapshot,
+  ensureDailyBackup,
   flushDb,
   generateTablePinCode,
   generateUniqueQrUid,
@@ -5572,6 +5573,7 @@ ${compactItems}`;
     requireAuth(['super_admin']),
     (_req: AuthedRequest, res) => {
       const db = loadDb();
+      ensureDailyBackup(db);
       const restaurants = db.restaurants.map((r) => {
         const restOrders = db.orders.filter((o) => o.restaurantId === r.id && !o.isSandbox);
         const tenantLocations = db.tables.filter((t) => t.restaurantId === r.id && t.active);
@@ -5609,7 +5611,7 @@ ${compactItems}`;
         restaurants,
         coSuperAdmins,
         errorLogs: db.errorLogs.slice(0, 50),
-        backups: listBackups(),
+        backups: listBackups(db),
         platformConfig: db.platformConfig,
         privacyRequests: db.privacyRequests ?? [],
         saNotifications: (db.saNotifications ?? []).slice(0, 200),
@@ -7249,7 +7251,7 @@ ${compactItems}`;
     (_req: AuthedRequest, res) => {
       const db = loadDb();
       const backup = createBackupSnapshot(db);
-      res.status(201).json({ backup, backups: listBackups() });
+      res.status(201).json({ backup, backups: listBackups(db) });
     },
   );
 

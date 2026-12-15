@@ -95,6 +95,7 @@ export interface DatabaseState {
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
   saNotifications?: SuperAdminNotification[];
+  backupSnapshots?: Array<BackupMeta & { contentJson: string }>;
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
@@ -1266,6 +1267,10 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
     state.saNotifications = [];
     changed = true;
   }
+  if (!Array.isArray(state.backupSnapshots)) {
+    state.backupSnapshots = [];
+    changed = true;
+  }
   if (!state.superAdminSecurity || typeof state.superAdminSecurity !== 'object') {
     state.superAdminSecurity = {};
     changed = true;
@@ -1587,9 +1592,8 @@ export function saveDb(state: DatabaseState): void {
 export function ensureDailyBackup(state: DatabaseState): void {
   const today = new Date().toISOString().slice(0, 10);
   if (state.lastDailyBackupDate === today) return;
-  createBackupSnapshot(state, `backup-${today}.json`);
   state.lastDailyBackupDate = today;
-  saveDb(state);
+  createBackupSnapshot(state, `backup-${today}.json`);
 }
 
 export function createBackupSnapshot(
@@ -1599,49 +1603,53 @@ export function createBackupSnapshot(
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const filename = customFilename ?? `backup-${stamp}.json`;
   const safeName = path.basename(filename);
+  const { backupSnapshots: _omitSnapshots, ...stateWithoutSnapshots } = state;
   const sanitized = {
-    ...state,
+    ...stateWithoutSnapshots,
     users: state.users.map(({ passwordHash: _omit, ...rest }) => rest),
   };
   const payload = JSON.stringify(sanitized, null, 2);
-  let targetDir = BACKUP_DIR;
-  try {
-    ensureDirs();
-  } catch {
-    targetDir = path.join('/tmp', 'thezeroes-backups');
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true });
-    }
-  }
-  const fullPath = path.join(targetDir, safeName);
-  fs.writeFileSync(fullPath, payload, 'utf8');
-  const stats = fs.statSync(fullPath);
-  return {
+  const meta: BackupMeta = {
     filename: safeName,
     createdAt: new Date().toISOString(),
-    sizeBytes: stats.size,
+    sizeBytes: Buffer.byteLength(payload, 'utf8'),
     restaurantCount: state.restaurants.length,
     orderCount: state.orders.length,
   };
-}
 
-export function listBackups(): BackupMeta[] {
-  let targetDir = BACKUP_DIR;
+  if (!Array.isArray(state.backupSnapshots)) state.backupSnapshots = [];
+  state.backupSnapshots = [
+    { ...meta, contentJson: payload },
+    ...state.backupSnapshots.filter((b) => b.filename !== safeName),
+  ].slice(0, 14);
+  saveDb(state);
+
   try {
     ensureDirs();
+    fs.writeFileSync(path.join(BACKUP_DIR, safeName), payload, 'utf8');
   } catch {
-    targetDir = path.join('/tmp', 'thezeroes-backups');
-    if (!fs.existsSync(targetDir)) return [];
+    // Ignore disk write issues on read-only/ephemeral serverless filesystems
   }
+  return meta;
+}
+
+export function listBackups(state?: DatabaseState): BackupMeta[] {
+  const db = state ?? loadDb();
+  const dbSnaps: BackupMeta[] = (db.backupSnapshots ?? []).map(
+    ({ contentJson: _omit, ...meta }) => meta,
+  );
+  const seen = new Set(dbSnaps.map((b) => b.filename));
+  const diskSnaps: BackupMeta[] = [];
   try {
+    ensureDirs();
     const files = fs
-      .readdirSync(targetDir)
-      .filter((f) => f.endsWith('.json'))
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.endsWith('.json') && !seen.has(f))
       .sort()
       .reverse()
       .slice(0, 20);
-    return files.map((filename) => {
-      const fullPath = path.join(targetDir, filename);
+    for (const filename of files) {
+      const fullPath = path.join(BACKUP_DIR, filename);
       const stat = fs.statSync(fullPath);
       let restaurantCount = 0;
       let orderCount = 0;
@@ -1650,24 +1658,31 @@ export function listBackups(): BackupMeta[] {
         restaurantCount = parsed.restaurants?.length ?? 0;
         orderCount = parsed.orders?.length ?? 0;
       } catch {
-        // ignore parse errors on backup metadata
+        // ignore
       }
-      return {
+      diskSnaps.push({
         filename,
         createdAt: stat.mtime.toISOString(),
         sizeBytes: stat.size,
         restaurantCount,
         orderCount,
-      };
-    });
+      });
+    }
   } catch {
-    return [];
+    // ignore disk listing errors in serverless
   }
+  return [...dbSnaps, ...diskSnaps]
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 20);
 }
 
 export function readBackupFile(filename: string): string | null {
   try {
     const safeName = path.basename(filename);
+    const db = loadDb();
+    const fromDb = (db.backupSnapshots ?? []).find((b) => b.filename === safeName);
+    if (fromDb?.contentJson) return fromDb.contentJson;
+
     const resolved = path.resolve(BACKUP_DIR, safeName);
     if (resolved.startsWith(BACKUP_DIR + path.sep) && fs.existsSync(resolved)) {
       return fs.readFileSync(resolved, 'utf8');
