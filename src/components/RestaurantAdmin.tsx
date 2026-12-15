@@ -232,6 +232,9 @@ export function RestaurantAdmin({
   const [adminPasskeyLabel, setAdminPasskeyLabel] = useState('');
   const [adminPasskeySearch, setAdminPasskeySearch] = useState('');
   const [adminPasskeyMsg, setAdminPasskeyMsg] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
+  const [adminPasskeysLoaded, setAdminPasskeysLoaded] = useState(false);
+  const [passkeyEnrollOpen, setPasskeyEnrollOpen] = useState(false);
+  const [passkeyEnrollDismissed, setPasskeyEnrollDismissed] = useState(false);
   const [pwResetBusy, setPwResetBusy] = useState(false);
   const [pwResetMsg, setPwResetMsg] = useState<string | null>(null);
   const [transferTargetEmail, setTransferTargetEmail] = useState('');
@@ -262,14 +265,14 @@ export function RestaurantAdmin({
       setAdminPasskeys(res.passkeys ?? []);
     } catch {
       // ignore
+    } finally {
+      setAdminPasskeysLoaded(true);
     }
   }, [session.token]);
 
   useEffect(() => {
-    if (section === 'settings' || section === 'security') {
-      void loadAdminPasskeys();
-    }
-  }, [section, loadAdminPasskeys]);
+    void loadAdminPasskeys();
+  }, [loadAdminPasskeys]);
 
   const executeRegisterAdminPasskey = async () => {
     if (typeof window === 'undefined' || !window.PublicKeyCredential) {
@@ -299,6 +302,7 @@ export function RestaurantAdmin({
       );
       setAdminPasskeyLabel('');
       setAdminPasskeyMsg({ text: 'Google / Device Passkey registered successfully.', tone: 'info' });
+      setPasskeyEnrollOpen(false);
       onSwitchSession?.({
         ...session,
         user: { ...session.user, passkeyCount: regRes.passkeyCount },
@@ -1983,6 +1987,29 @@ export function RestaurantAdmin({
       : activeMode === 'rooms'
         ? 'Hotel Rooms'
         : 'Tables & Rooms';
+
+  useEffect(() => {
+    if (
+      !data ||
+      !adminPasskeysLoaded ||
+      session.user.mustChangePassword ||
+      data.restaurant.onboardingCompleted === false ||
+      hasAdminWebauthn ||
+      passkeyEnrollDismissed
+    ) {
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined') {
+      const timer = window.setTimeout(() => setPasskeyEnrollOpen(true), 250);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    data,
+    adminPasskeysLoaded,
+    session.user.mustChangePassword,
+    hasAdminWebauthn,
+    passkeyEnrollDismissed,
+  ]);
 
   const handleRequestPasswordChangeEmail = () => {
     requireAdminScope(
@@ -5651,6 +5678,72 @@ export function RestaurantAdmin({
             </button>
           </div>
         </form>
+      </IosSheet>
+
+      <IosSheet
+        open={Boolean(passkeyEnrollOpen && !hasAdminWebauthn && data?.restaurant.onboardingCompleted !== false)}
+        onClose={() => {
+          setPasskeyEnrollDismissed(true);
+          setPasskeyEnrollOpen(false);
+        }}
+        ariaLabel="Set Up Google or Device Passkey"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="px-6 pt-4 pb-6 sm:p-6 space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
+            <Fingerprint className="w-6 h-6" />
+          </div>
+          <div className="text-center space-y-1">
+            <h2 className="text-lg font-bold tracking-tight text-black">
+              Add a Google or Device Passkey
+            </h2>
+            <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
+              Secure Billing/VAT, Staff, QR codes &amp; Security changes with 1-tap Touch ID, Face ID, Windows Hello, or your Google Password Manager passkey.
+            </p>
+          </div>
+          <div>
+            <label
+              htmlFor="admin-enroll-passkey-label"
+              className="block text-[11px] font-semibold text-[#3C3C43]/75 mb-1"
+            >
+              Device Name (Optional)
+            </label>
+            <input
+              id="admin-enroll-passkey-label"
+              type="text"
+              value={adminPasskeyLabel}
+              onChange={(e) => setAdminPasskeyLabel(e.target.value)}
+              placeholder="e.g. Owner Phone or Reception PC"
+              className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+            />
+          </div>
+          {adminPasskeyMsg?.tone === 'error' && (
+            <div className="rounded-xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2 text-xs font-medium text-[#FF3B30]">
+              {adminPasskeyMsg.text}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={adminPasskeyBusy}
+              onClick={() => {
+                setPasskeyEnrollDismissed(true);
+                setPasskeyEnrollOpen(false);
+              }}
+              className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold cursor-pointer ios-press"
+            >
+              Skip for Now
+            </button>
+            <button
+              type="button"
+              disabled={adminPasskeyBusy}
+              onClick={() => void executeRegisterAdminPasskey()}
+              className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold cursor-pointer disabled:opacity-50 ios-press"
+            >
+              {adminPasskeyBusy ? 'Registering...' : 'Register Passkey'}
+            </button>
+          </div>
+        </div>
       </IosSheet>
 
       <InPlaceAuthModal
