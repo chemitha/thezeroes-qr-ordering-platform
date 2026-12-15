@@ -2877,15 +2877,16 @@ export function RestaurantAdmin({
                         aria-label="Optional Room Rate in LKR"
                         className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm w-44 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
-                      <select
+                      <CustomDropdown
                         value={newRoomRateUnit}
-                        onChange={(e) => setNewRoomRateUnit(e.target.value as RoomRateUnit)}
-                        aria-label="Room rate billing unit"
-                        className="h-10 px-3 rounded-xl border border-black/6 bg-[#F2F2F7] text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                      >
-                        <option value="per_night">Per Night</option>
-                        <option value="fixed_stay">Fixed Stay</option>
-                      </select>
+                        onChange={(val) => setNewRoomRateUnit(val as RoomRateUnit)}
+                        ariaLabel="Room rate billing unit"
+                        className="w-36"
+                        options={[
+                          { value: 'per_night', label: 'Per Night' },
+                          { value: 'fixed_stay', label: 'Fixed Stay' },
+                        ]}
+                      />
                     </>
                   )}
                   <button
@@ -3866,39 +3867,41 @@ export function RestaurantAdmin({
                         <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                           Connection Method
                         </label>
-                        <select
+                        <CustomDropdown
                           value={printerForm.mode}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setPrinterForm((p) => ({
                               ...p,
-                              mode: e.target.value as ThermalPrinterMode,
+                              mode: val as ThermalPrinterMode,
                             }))
                           }
-                          className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                        >
-                          <option value="browser">Standard 80mm / 58mm OS Printer Driver</option>
-                          <option value="escpos_usb">Direct USB ESC/POS (Web Serial · Silent)</option>
-                          <option value="rawbt">Android Bluetooth ESC/POS (RawBT)</option>
-                          <option value="bridge">Local LAN / POS Print Bridge Webhook</option>
-                        </select>
+                          ariaLabel="Thermal printer connection method"
+                          options={[
+                            { value: 'browser', label: 'Standard 80mm / 58mm OS Printer Driver' },
+                            { value: 'escpos_usb', label: 'Direct USB ESC/POS (Web Serial · Silent)' },
+                            { value: 'rawbt', label: 'Android Bluetooth ESC/POS (RawBT)' },
+                            { value: 'bridge', label: 'Local LAN / POS Print Bridge Webhook' },
+                          ]}
+                        />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                           Paper Roll Width
                         </label>
-                        <select
+                        <CustomDropdown
                           value={printerForm.paperWidth}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setPrinterForm((p) => ({
                               ...p,
-                              paperWidth: e.target.value === '58mm' ? '58mm' : '80mm',
+                              paperWidth: val === '58mm' ? '58mm' : '80mm',
                             }))
                           }
-                          className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                        >
-                          <option value="80mm">80mm (Standard Thermal POS / KOT)</option>
-                          <option value="58mm">58mm (Compact / Mobile Bluetooth)</option>
-                        </select>
+                          ariaLabel="Paper roll width"
+                          options={[
+                            { value: '80mm', label: '80mm (Standard Thermal POS / KOT)' },
+                            { value: '58mm', label: '58mm (Compact / Mobile Bluetooth)' },
+                          ]}
+                        />
                       </div>
                     </div>
 
@@ -4225,7 +4228,7 @@ export function RestaurantAdmin({
                           <label className="block text-[11px] font-semibold text-[#3C3C43]/75 mb-1">
                             Confirmed Co-Admins
                           </label>
-                          <select
+                          <CustomDropdown
                             value={
                               confirmedCoAdmins.some(
                                 (c) => c.email.toLowerCase() === transferTargetEmail.toLowerCase(),
@@ -4233,18 +4236,16 @@ export function RestaurantAdmin({
                                 ? transferTargetEmail
                                 : ''
                             }
-                            onChange={(e) => {
-                              if (e.target.value) setTransferTargetEmail(e.target.value);
+                            onChange={(val) => {
+                              if (val) setTransferTargetEmail(val);
                             }}
-                            className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-medium text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                          >
-                            <option value="">Choose a confirmed Co-Admin...</option>
-                            {confirmedCoAdmins.map((c) => (
-                              <option key={c.id} value={c.email}>
-                                {c.name} ({c.email})
-                              </option>
-                            ))}
-                          </select>
+                            placeholder="Choose a confirmed Co-Admin..."
+                            ariaLabel="Confirmed Co-Admins"
+                            options={confirmedCoAdmins.map((c) => ({
+                              value: c.email,
+                              label: `${c.name} (${c.email})`,
+                            }))}
+                          />
                         </div>
                       )}
                       <div className={confirmedCoAdmins.length > 0 ? 'sm:col-span-5' : 'sm:col-span-9'}>
@@ -5060,14 +5061,15 @@ export function RestaurantAdmin({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Billing Unit</label>
-                <select
+                <CustomDropdown
                   value={editRoomUnit}
-                  onChange={(e) => setEditRoomUnit(e.target.value as RoomRateUnit)}
-                  className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                >
-                  <option value="per_night">Per Night</option>
-                  <option value="fixed_stay">Fixed Stay</option>
-                </select>
+                  onChange={(val) => setEditRoomUnit(val as RoomRateUnit)}
+                  ariaLabel="Room billing unit"
+                  options={[
+                    { value: 'per_night', label: 'Per Night' },
+                    { value: 'fixed_stay', label: 'Fixed Stay' },
+                  ]}
+                />
               </div>
             </div>
             <div className="flex gap-2.5 pt-1">

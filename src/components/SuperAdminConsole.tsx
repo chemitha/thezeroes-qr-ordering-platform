@@ -3364,15 +3364,16 @@ export function SuperAdminConsole({
                     placeholder="Street Address"
                     className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs"
                   />
-                  <select
+                  <CustomDropdown
                     value={hubPropMode}
-                    onChange={(e) => setHubPropMode(e.target.value as ServiceMode)}
-                    className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs"
-                  >
-                    <option value="tables">Dining Tables Only</option>
-                    <option value="rooms">Hotel Rooms Only</option>
-                    <option value="tables_rooms">Tables + Rooms (Owner Choice)</option>
-                  </select>
+                    onChange={(val) => setHubPropMode(val as ServiceMode)}
+                    ariaLabel="Property service mode"
+                    options={[
+                      { value: 'tables', label: 'Dining Tables Only' },
+                      { value: 'rooms', label: 'Hotel Rooms Only' },
+                      { value: 'tables_rooms', label: 'Tables + Rooms (Owner Choice)' },
+                    ]}
+                  />
                   <input
                     type="number"
                     min={1}
