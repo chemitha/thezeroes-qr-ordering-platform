@@ -220,6 +220,25 @@ export function GuestMenuView({
   const { activeTab, selectTab, setActiveTab } = useTabBackNavigation<
     'menu' | 'orders' | 'service'
   >('menu', '__guestTab');
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(`tz_tab_guest:${slug}:${tableCode}`);
+      if (saved === 'menu' || saved === 'orders' || saved === 'service') {
+        setActiveTab(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [slug, tableCode, setActiveTab]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(`tz_tab_guest:${slug}:${tableCode}`, activeTab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [slug, tableCode, activeTab]);
   const [gamesSheetOpen, setGamesSheetOpen] = useState(false);
   const [toastChip, setToastChip] = useState<string | null>(null);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);

@@ -82,7 +82,23 @@ export function KitchenDashboard({
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
   const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>('all');
+  const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>(() => {
+    try {
+      const saved = sessionStorage.getItem('tz_tab_kds');
+      if (saved === 'all' || saved === 'table' || saved === 'room') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'all';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('tz_tab_kds', channelTab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [channelTab]);
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);

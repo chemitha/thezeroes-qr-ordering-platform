@@ -84,7 +84,23 @@ export function WaiterScreen({
   const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [selectedSession, setSelectedSession] = useState<TableSession | null>(null);
-  const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>('all');
+  const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>(() => {
+    try {
+      const saved = sessionStorage.getItem('tz_tab_waiter');
+      if (saved === 'all' || saved === 'table' || saved === 'room') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'all';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('tz_tab_waiter', channelTab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [channelTab]);
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);

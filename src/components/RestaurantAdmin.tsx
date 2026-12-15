@@ -164,7 +164,33 @@ export function RestaurantAdmin({
   theme,
   onToggleTheme,
 }: RestaurantAdminProps) {
-  const [section, setSection] = useState<AdminSection>('overview');
+  const [section, setSection] = useState<AdminSection>(() => {
+    try {
+      const saved = sessionStorage.getItem('tz_tab_admin');
+      if (
+        saved === 'overview' ||
+        saved === 'analytics' ||
+        saved === 'menu' ||
+        saved === 'tables' ||
+        saved === 'orders' ||
+        saved === 'suggestions' ||
+        saved === 'settings'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'overview';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('tz_tab_admin', section);
+    } catch {
+      // ignore storage errors
+    }
+  }, [section]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [storeCloseConfirmOpen, setStoreCloseConfirmOpen] = useState(false);
@@ -317,6 +343,15 @@ export function RestaurantAdmin({
       vatPercent: String(bc?.vatPercent ?? 0),
       applyServiceChargeToRooms: bc?.applyServiceChargeToRooms !== false,
     });
+  }, [
+    data?.restaurant?.id,
+    data?.restaurant?.billingConfig?.serviceChargePercent,
+    data?.restaurant?.billingConfig?.vatPercent,
+    data?.restaurant?.billingConfig?.applyServiceChargeToRooms,
+  ]);
+
+  useEffect(() => {
+    if (!data?.restaurant) return;
     const pc = data.restaurant.printerConfig;
     setPrinterForm({
       enabled: Boolean(pc?.enabled),
@@ -325,10 +360,37 @@ export function RestaurantAdmin({
       bridgeUrl: pc?.bridgeUrl ?? '',
       autoPrintKot: Boolean(pc?.autoPrintKot),
     });
-  }, [data?.restaurant]);
+  }, [
+    data?.restaurant?.id,
+    data?.restaurant?.printerConfig?.enabled,
+    data?.restaurant?.printerConfig?.paperWidth,
+    data?.restaurant?.printerConfig?.mode,
+    data?.restaurant?.printerConfig?.bridgeUrl,
+    data?.restaurant?.printerConfig?.autoPrintKot,
+  ]);
+
+  const isBillingDirty = Boolean(
+    data?.restaurant &&
+      (String(data.restaurant.billingConfig?.serviceChargePercent ?? 0) !==
+        billingForm.serviceChargePercent ||
+        String(data.restaurant.billingConfig?.vatPercent ?? 0) !== billingForm.vatPercent ||
+        (data.restaurant.billingConfig?.applyServiceChargeToRooms !== false) !==
+          billingForm.applyServiceChargeToRooms),
+  );
+
+  const isPrinterDirty = Boolean(
+    data?.restaurant &&
+      (Boolean(data.restaurant.printerConfig?.enabled) !== printerForm.enabled ||
+        (data.restaurant.printerConfig?.paperWidth === '58mm' ? '58mm' : '80mm') !==
+          printerForm.paperWidth ||
+        (data.restaurant.printerConfig?.mode ?? 'browser') !== printerForm.mode ||
+        (data.restaurant.printerConfig?.bridgeUrl ?? '') !== printerForm.bridgeUrl ||
+        Boolean(data.restaurant.printerConfig?.autoPrintKot) !== printerForm.autoPrintKot),
+  );
 
   const handleSaveBillingConfig = async (e: FormEvent) => {
     e.preventDefault();
+    if (!isBillingDirty) return;
     setBillingBusy(true);
     try {
       const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
@@ -353,6 +415,7 @@ export function RestaurantAdmin({
 
   const handleSavePrinterConfig = async (e: FormEvent) => {
     e.preventDefault();
+    if (!isPrinterDirty) return;
     setPrinterBusy(true);
     try {
       const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
@@ -3169,8 +3232,8 @@ export function RestaurantAdmin({
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={billingBusy}
-                    className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                    disabled={billingBusy || !isBillingDirty}
+                    className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ios-press"
                   >
                     {billingBusy ? 'Saving...' : 'Save Billing & Tax'}
                   </button>
@@ -3284,8 +3347,8 @@ export function RestaurantAdmin({
                   )}
                   <button
                     type="submit"
-                    disabled={printerBusy}
-                    className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                    disabled={printerBusy || !isPrinterDirty}
+                    className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ios-press"
                   >
                     {printerBusy ? 'Saving...' : 'Save Printer Settings'}
                   </button>

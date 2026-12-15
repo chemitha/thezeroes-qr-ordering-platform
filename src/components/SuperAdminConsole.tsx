@@ -90,7 +90,31 @@ export function SuperAdminConsole({
   const isCoSuper = Boolean(session.user.isCoSuperAdmin);
   const [data, setData] = useState<SuperOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'tenants' | 'admins' | 'backups' | 'logs' | 'legal'>('tenants');
+  const [tab, setTab] = useState<'tenants' | 'admins' | 'backups' | 'logs' | 'legal'>(() => {
+    try {
+      const saved = sessionStorage.getItem('tz_tab_superadmin');
+      if (
+        saved === 'tenants' ||
+        saved === 'admins' ||
+        saved === 'backups' ||
+        saved === 'logs' ||
+        saved === 'legal'
+      ) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'tenants';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('tz_tab_superadmin', tab);
+    } catch {
+      // ignore storage errors
+    }
+  }, [tab]);
   const [demoSheetOpen, setDemoSheetOpen] = useState(false);
   const [deactivateDemoData, setDeactivateDemoData] = useState(true);
   const [demoTenantsExpanded, setDemoTenantsExpanded] = useState(false);
