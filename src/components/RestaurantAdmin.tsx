@@ -198,7 +198,7 @@ export function RestaurantAdmin({
   const [searchOpen, setSearchOpen] = useState(false);
 
   // Task-scoped step-up verification (expires after 5m or immediately when switching task scope)
-  type AdminSensitiveScope = 'billing' | 'staff' | 'tables';
+  type AdminSensitiveScope = 'billing' | 'staff' | 'tables' | 'passkeys';
   const ADMIN_SCOPE_TTL_MS = 5 * 60 * 1000;
   const [adminScopeUnlock, setAdminScopeUnlock] = useState<{
     scope: AdminSensitiveScope;
@@ -227,7 +227,8 @@ export function RestaurantAdmin({
   >([]);
   const [adminPasskeyBusy, setAdminPasskeyBusy] = useState(false);
   const [adminPasskeyLabel, setAdminPasskeyLabel] = useState('');
-  const [adminPasskeyMsg, setAdminPasskeyMsg] = useState<string | null>(null);
+  const [adminPasskeySearch, setAdminPasskeySearch] = useState('');
+  const [adminPasskeyMsg, setAdminPasskeyMsg] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const hasAdminWebauthn =
     (session.user.passkeyCount ?? 0) > 0 || adminPasskeys.length > 0;
 
@@ -255,9 +256,9 @@ export function RestaurantAdmin({
     }
   }, [section, loadAdminPasskeys]);
 
-  const handleRegisterAdminPasskey = async () => {
+  const executeRegisterAdminPasskey = async () => {
     if (typeof window === 'undefined' || !window.PublicKeyCredential) {
-      setAdminPasskeyMsg('WebAuthn passkeys are not supported in this browser.');
+      setAdminPasskeyMsg({ text: 'WebAuthn passkeys are not supported in this browser.', tone: 'error' });
       return;
     }
     setAdminPasskeyBusy(true);
@@ -282,49 +283,75 @@ export function RestaurantAdmin({
         },
       );
       setAdminPasskeyLabel('');
-      setAdminPasskeyMsg('Google / Device Passkey registered successfully.');
+      setAdminPasskeyMsg({ text: 'Google / Device Passkey registered successfully.', tone: 'info' });
       onSwitchSession?.({
         ...session,
         user: { ...session.user, passkeyCount: regRes.passkeyCount },
       });
       await loadAdminPasskeys();
     } catch (err) {
-      setAdminPasskeyMsg(
+      const raw =
         err instanceof ApiError
           ? err.message
           : err instanceof Error
             ? err.message
-            : 'Failed to register passkey.',
-      );
+            : 'Failed to register passkey.';
+      const friendly =
+        err instanceof Error &&
+        (err.name === 'NotAllowedError' ||
+          raw.toLowerCase().includes('timed out') ||
+          raw.toLowerCase().includes('not allowed'))
+          ? 'Passkey registration was cancelled or timed out. Click Register Passkey to try again.'
+          : raw;
+      setAdminPasskeyMsg({ text: friendly, tone: 'error' });
     } finally {
       setAdminPasskeyBusy(false);
     }
   };
 
-  const handleDeleteAdminPasskey = async (credId: string) => {
-    setAdminPasskeyBusy(true);
-    setAdminPasskeyMsg(null);
-    try {
-      const delRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
-        `/api/auth/passkey/${encodeURIComponent(credId)}`,
-        {
-          method: 'DELETE',
-          token: session.token,
-        },
-      );
-      setAdminPasskeyMsg('Passkey removed.');
-      onSwitchSession?.({
-        ...session,
-        user: { ...session.user, passkeyCount: delRes.passkeyCount },
-      });
-      await loadAdminPasskeys();
-    } catch (err) {
-      setAdminPasskeyMsg(
-        err instanceof ApiError ? err.message : 'Failed to remove passkey.',
-      );
-    } finally {
-      setAdminPasskeyBusy(false);
-    }
+  const handleRegisterAdminPasskey = () => {
+    requireAdminScope(
+      'passkeys',
+      'Verify to Register Passkey',
+      'Confirm your passkey or password before binding a new Google or device passkey.',
+      'Continue',
+      executeRegisterAdminPasskey,
+    );
+  };
+
+  const handleDeleteAdminPasskey = (credId: string, label: string) => {
+    requireAdminScope(
+      'passkeys',
+      `Remove "${label}"?`,
+      'Confirm your passkey or password to revoke this Google or device passkey.',
+      'Remove Passkey',
+      async () => {
+        setAdminPasskeyBusy(true);
+        setAdminPasskeyMsg(null);
+        try {
+          const delRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
+            `/api/auth/passkey/${encodeURIComponent(credId)}`,
+            {
+              method: 'DELETE',
+              token: session.token,
+            },
+          );
+          setAdminPasskeyMsg({ text: `Passkey "${label}" removed.`, tone: 'info' });
+          onSwitchSession?.({
+            ...session,
+            user: { ...session.user, passkeyCount: delRes.passkeyCount },
+          });
+          await loadAdminPasskeys();
+        } catch (err) {
+          setAdminPasskeyMsg({
+            text: err instanceof ApiError ? err.message : 'Failed to remove passkey.',
+            tone: 'error',
+          });
+        } finally {
+          setAdminPasskeyBusy(false);
+        }
+      },
+    );
   };
 
   const requireAdminScope = (
@@ -3738,7 +3765,7 @@ export function RestaurantAdmin({
                     <button
                       type="button"
                       disabled={adminPasskeyBusy}
-                      onClick={() => void handleRegisterAdminPasskey()}
+                      onClick={handleRegisterAdminPasskey}
                       className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -3748,8 +3775,35 @@ export function RestaurantAdmin({
                 </div>
 
                 {adminPasskeyMsg && (
-                  <div className="rounded-xl bg-[#007AFF]/10 border border-[#007AFF]/20 px-3.5 py-2 text-xs font-medium text-[#007AFF]">
-                    {adminPasskeyMsg}
+                  <div
+                    className={`rounded-xl px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2 border ${
+                      adminPasskeyMsg.tone === 'error'
+                        ? 'bg-[#FF3B30]/10 border-[#FF3B30]/20 text-[#FF3B30]'
+                        : 'bg-[#007AFF]/10 border-[#007AFF]/20 text-[#007AFF]'
+                    }`}
+                  >
+                    <span>{adminPasskeyMsg.text}</span>
+                    <button
+                      type="button"
+                      aria-label="Dismiss message"
+                      onClick={() => setAdminPasskeyMsg(null)}
+                      className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {adminPasskeys.length > 0 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#3C3C43]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={adminPasskeySearch}
+                      onChange={(e) => setAdminPasskeySearch(e.target.value)}
+                      placeholder="Search registered passkeys by device name..."
+                      className="w-full sm:w-72 h-9 pl-8 pr-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
                   </div>
                 )}
 
@@ -3759,7 +3813,16 @@ export function RestaurantAdmin({
                   </div>
                 ) : (
                   <div className="divide-y divide-black/6">
-                    {adminPasskeys.map((pk) => (
+                    {adminPasskeys
+                      .filter((pk) => {
+                        const q = adminPasskeySearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          pk.label.toLowerCase().includes(q) ||
+                          pk.id.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((pk) => (
                       <div key={pk.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                         <div className="min-w-0">
                           <div className="font-semibold text-black flex items-center gap-2">
@@ -3778,7 +3841,7 @@ export function RestaurantAdmin({
                         <button
                           type="button"
                           disabled={adminPasskeyBusy}
-                          onClick={() => void handleDeleteAdminPasskey(pk.id)}
+                          onClick={() => handleDeleteAdminPasskey(pk.id, pk.label)}
                           className="h-8 px-2.5 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

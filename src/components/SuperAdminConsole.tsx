@@ -12,6 +12,7 @@ import {
   Lock,
   Pencil,
   Plus,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Store,
@@ -224,7 +225,8 @@ export function SuperAdminConsole({
   >([]);
   const [webauthnBusy, setWebauthnBusy] = useState(false);
   const [webauthnLabel, setWebauthnLabel] = useState('');
-  const [webauthnMsg, setWebauthnMsg] = useState<string | null>(null);
+  const [webauthnSearch, setWebauthnSearch] = useState('');
+  const [webauthnMsg, setWebauthnMsg] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [showRecovery15m, setShowRecovery15m] = useState(false);
   const [showRecoveryStepUp, setShowRecoveryStepUp] = useState(false);
   const hasWebauthnPasskey =
@@ -254,9 +256,9 @@ export function SuperAdminConsole({
     }
   }, [tab, passkeyRequired, loadWebauthnPasskeys]);
 
-  const handleRegisterWebauthn = async () => {
+  const executeRegisterWebauthn = async (stepUpPasskeyValue: string) => {
     if (typeof window === 'undefined' || !window.PublicKeyCredential) {
-      setWebauthnMsg('WebAuthn passkeys are not supported in this browser.');
+      setWebauthnMsg({ text: 'WebAuthn passkeys are not supported in this browser.', tone: 'error' });
       return;
     }
     setWebauthnBusy(true);
@@ -267,6 +269,7 @@ export function SuperAdminConsole({
       }>('/api/auth/passkey/register-options', {
         method: 'POST',
         token: session.token,
+        body: { passkey: stepUpPasskeyValue },
       });
       const regResponse = await startRegistration({ optionsJSON: options });
       const regRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
@@ -281,47 +284,75 @@ export function SuperAdminConsole({
         },
       );
       setWebauthnLabel('');
-      setWebauthnMsg('Google / Device Passkey registered successfully.');
+      setWebauthnMsg({ text: 'Google / Device Passkey registered successfully.', tone: 'info' });
       onUpdateSession?.({
         ...session,
         user: { ...session.user, passkeyCount: regRes.passkeyCount },
       });
       await loadWebauthnPasskeys();
     } catch (err) {
-      setWebauthnMsg(
+      const raw =
         err instanceof ApiError
           ? err.message
           : err instanceof Error
             ? err.message
-            : 'Failed to register passkey.',
-      );
+            : 'Failed to register passkey.';
+      const friendly =
+        err instanceof Error &&
+        (err.name === 'NotAllowedError' ||
+          raw.toLowerCase().includes('timed out') ||
+          raw.toLowerCase().includes('not allowed'))
+          ? 'Passkey registration was cancelled or timed out. Click Register Passkey to try again.'
+          : raw;
+      setWebauthnMsg({ text: friendly, tone: 'error' });
     } finally {
       setWebauthnBusy(false);
     }
   };
 
-  const handleDeleteWebauthn = async (credId: string) => {
-    setWebauthnBusy(true);
-    setWebauthnMsg(null);
-    try {
-      const delRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
-        `/api/auth/passkey/${encodeURIComponent(credId)}`,
-        {
-          method: 'DELETE',
-          token: session.token,
-        },
-      );
-      setWebauthnMsg('Passkey removed.');
-      onUpdateSession?.({
-        ...session,
-        user: { ...session.user, passkeyCount: delRes.passkeyCount },
-      });
-      await loadWebauthnPasskeys();
-    } catch (err) {
-      setWebauthnMsg(err instanceof ApiError ? err.message : 'Failed to remove passkey.');
-    } finally {
-      setWebauthnBusy(false);
-    }
+  const handleRegisterWebauthn = () => {
+    setStepUpAction({
+      title: 'Verify to Register Passkey',
+      description: 'Confirm your passkey before binding a new Google or device passkey to Super Admin.',
+      actionLabel: 'Continue',
+      execute: executeRegisterWebauthn,
+    });
+  };
+
+  const handleDeleteWebauthn = (credId: string, label: string) => {
+    setStepUpAction({
+      title: `Remove "${label}"?`,
+      description: 'Confirm your passkey to revoke this Google or device passkey.',
+      actionLabel: 'Remove Passkey',
+      tone: 'danger',
+      execute: async (stepUpPasskeyValue: string) => {
+        setWebauthnBusy(true);
+        setWebauthnMsg(null);
+        try {
+          const delRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
+            `/api/auth/passkey/${encodeURIComponent(credId)}`,
+            {
+              method: 'DELETE',
+              token: session.token,
+              body: { passkey: stepUpPasskeyValue },
+            },
+          );
+          setWebauthnMsg({ text: `Passkey "${label}" removed.`, tone: 'info' });
+          onUpdateSession?.({
+            ...session,
+            user: { ...session.user, passkeyCount: delRes.passkeyCount },
+          });
+          await loadWebauthnPasskeys();
+        } catch (err) {
+          setWebauthnMsg({
+            text: err instanceof ApiError ? err.message : 'Failed to remove passkey.',
+            tone: 'error',
+          });
+        } finally {
+          setWebauthnBusy(false);
+        }
+      },
+    });
   };
 
   useEffect(() => {
@@ -1816,7 +1847,7 @@ export function SuperAdminConsole({
                   <button
                     type="button"
                     disabled={webauthnBusy}
-                    onClick={() => void handleRegisterWebauthn()}
+                    onClick={handleRegisterWebauthn}
                     className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1826,8 +1857,35 @@ export function SuperAdminConsole({
               </div>
 
               {webauthnMsg && (
-                <div className="rounded-xl bg-[#007AFF]/10 border border-[#007AFF]/20 px-3.5 py-2 text-xs font-medium text-[#007AFF]">
-                  {webauthnMsg}
+                <div
+                  className={`rounded-xl px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2 border ${
+                    webauthnMsg.tone === 'error'
+                      ? 'bg-[#FF3B30]/10 border-[#FF3B30]/20 text-[#FF3B30]'
+                      : 'bg-[#007AFF]/10 border-[#007AFF]/20 text-[#007AFF]'
+                  }`}
+                >
+                  <span>{webauthnMsg.text}</span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss message"
+                    onClick={() => setWebauthnMsg(null)}
+                    className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {webauthnList.length > 0 && (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#3C3C43]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={webauthnSearch}
+                    onChange={(e) => setWebauthnSearch(e.target.value)}
+                    placeholder="Search registered passkeys by device name..."
+                    className="w-full sm:w-72 h-9 pl-8 pr-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
                 </div>
               )}
 
@@ -1837,7 +1895,16 @@ export function SuperAdminConsole({
                 </div>
               ) : (
                 <div className="divide-y divide-black/6">
-                  {webauthnList.map((pk) => (
+                  {webauthnList
+                    .filter((pk) => {
+                      const q = webauthnSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        pk.label.toLowerCase().includes(q) ||
+                        pk.id.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((pk) => (
                     <div key={pk.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                       <div className="min-w-0">
                         <div className="font-semibold text-black flex items-center gap-2">
@@ -1856,7 +1923,7 @@ export function SuperAdminConsole({
                       <button
                         type="button"
                         disabled={webauthnBusy}
-                        onClick={() => void handleDeleteWebauthn(pk.id)}
+                        onClick={() => handleDeleteWebauthn(pk.id, pk.label)}
                         className="h-8 px-2.5 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

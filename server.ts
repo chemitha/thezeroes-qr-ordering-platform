@@ -3050,6 +3050,31 @@ ${compactItems}`;
     },
   );
 
+  const detectUaDeviceLabel = (uaRaw: string | undefined, count: number): string => {
+    const ua = uaRaw ?? '';
+    const browser = /Edg\//.test(ua)
+      ? 'Edge'
+      : /Chrome\//.test(ua) && !/Edg\//.test(ua)
+        ? 'Chrome'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Safari\//.test(ua) && !/Chrome\//.test(ua)
+            ? 'Safari'
+            : 'Browser';
+    const os = /iPhone|iPad/.test(ua)
+      ? 'iOS'
+      : /Android/.test(ua)
+        ? 'Android'
+        : /Windows/.test(ua)
+          ? 'Windows'
+          : /Mac OS X|Macintosh/.test(ua)
+            ? 'macOS'
+            : /Linux/.test(ua)
+              ? 'Linux'
+              : 'Device';
+    return `${browser} on ${os} #${count + 1}`;
+  };
+
   app.post(
     '/api/auth/passkey/register-options',
     requireAuth(['super_admin', 'restaurant_owner']),
@@ -3059,6 +3084,10 @@ ${compactItems}`;
       if (!user) {
         res.status(404).json({ error: 'User not found.' });
         return;
+      }
+      if (user.role === 'super_admin') {
+        const passkey = (req.body as { passkey?: string } | undefined)?.passkey;
+        if (!(await verifyStepUpPasskey(db, req, res, user, passkey))) return;
       }
       const { rpID, rpName } = getWebAuthnRp(req);
       const options = await generateRegistrationOptions({
@@ -3133,7 +3162,9 @@ ${compactItems}`;
             transports: credential.transports,
             deviceType: credentialDeviceType,
             backedUp: credentialBackedUp,
-            label: String(label ?? '').trim() || 'Google / Device Passkey',
+            label:
+              String(label ?? '').trim() ||
+              detectUaDeviceLabel(req.headers['user-agent'], user.passkeys.length),
             createdAt: new Date().toISOString(),
           });
         }
@@ -3151,13 +3182,19 @@ ${compactItems}`;
   app.delete(
     '/api/auth/passkey/:credId',
     requireAuth(['super_admin', 'restaurant_owner']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const credId = String(req.params.credId ?? '').trim();
       const db = loadDb();
       const user = db.users.find((u) => u.id === req.authUser?.userId);
       if (!user) {
         res.status(404).json({ error: 'User not found.' });
         return;
+      }
+      if (user.role === 'super_admin') {
+        const passkey =
+          (req.body as { passkey?: string } | undefined)?.passkey ??
+          req.headers['x-sa-passkey'];
+        if (!(await verifyStepUpPasskey(db, req, res, user, passkey))) return;
       }
       user.passkeys = (user.passkeys ?? []).filter((p) => p.id !== credId);
       saveDb(db);
