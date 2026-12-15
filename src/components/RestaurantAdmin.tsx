@@ -3256,8 +3256,32 @@ export function RestaurantAdmin({
                   </div>
                   <IosSwitch
                     checked={printerForm.enabled}
+                    disabled={printerBusy}
                     ariaLabel="Enable Thermal Printer Integration"
-                    onToggle={() => setPrinterForm((p) => ({ ...p, enabled: !p.enabled }))}
+                    onToggle={() => {
+                      const nextEnabled = !printerForm.enabled;
+                      const nextConfig = { ...printerForm, enabled: nextEnabled };
+                      setPrinterForm(nextConfig);
+                      setPrinterBusy(true);
+                      void apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                        method: 'PATCH',
+                        token: session.token,
+                        body: { printerConfig: nextConfig },
+                      })
+                        .then((res) => {
+                          setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+                          setStatusNotice({
+                            message: nextEnabled
+                              ? `Thermal printer enabled (${nextConfig.paperWidth}, ${nextConfig.mode}).`
+                              : 'Thermal printer integration disabled.',
+                          });
+                        })
+                        .catch((err) => {
+                          setPrinterForm((p) => ({ ...p, enabled: !nextEnabled }));
+                          handleApiError(err, 'Could not update thermal printer toggle.');
+                        })
+                        .finally(() => setPrinterBusy(false));
+                    }}
                   />
                 </div>
 
@@ -3335,8 +3359,8 @@ export function RestaurantAdmin({
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2">
-                  {printerForm.enabled && (
+                {printerForm.enabled && (
+                  <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => void handleTestThermalPrint()}
@@ -3344,15 +3368,15 @@ export function RestaurantAdmin({
                     >
                       Test Print
                     </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={printerBusy || !isPrinterDirty}
-                    className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ios-press"
-                  >
-                    {printerBusy ? 'Saving...' : 'Save Printer Settings'}
-                  </button>
-                </div>
+                    <button
+                      type="submit"
+                      disabled={printerBusy || !isPrinterDirty}
+                      className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ios-press"
+                    >
+                      {printerBusy ? 'Saving...' : 'Save Printer Settings'}
+                    </button>
+                  </div>
+                )}
               </form>
 
               {/* Table Games & Live Scoreboard Controls */}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { startRegistration } from '@simplewebauthn/browser';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,12 +8,14 @@ import {
   ChevronDown,
   DatabaseBackup,
   Download,
+  Fingerprint,
   Lock,
   Pencil,
   Plus,
   ShieldAlert,
   ShieldCheck,
   Store,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -43,6 +46,7 @@ import { ThemeSwitch } from './ui/ThemeSwitch';
 import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
+import { WebAuthnPasskeyPrompt } from './ui/WebAuthnPasskeyPrompt';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
 import { SuperAdminTableSkeleton } from './ui/RoleSkeletons';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
@@ -208,6 +212,99 @@ export function SuperAdminConsole({
   const [selectedPrivacyRequest, setSelectedPrivacyRequest] = useState<PrivacyRequest | null>(null);
   const [selectedBackups, setSelectedBackups] = useState<string[]>([]);
   const [, setPasskeyTick] = useState(0);
+  const [webauthnList, setWebauthnList] = useState<
+    Array<{
+      id: string;
+      label: string;
+      deviceType: string;
+      backedUp: boolean;
+      createdAt: string;
+      lastUsedAt: string | null;
+    }>
+  >([]);
+  const [webauthnBusy, setWebauthnBusy] = useState(false);
+  const [webauthnLabel, setWebauthnLabel] = useState('');
+  const [webauthnMsg, setWebauthnMsg] = useState<string | null>(null);
+
+  const loadWebauthnPasskeys = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        passkeys: Array<{
+          id: string;
+          label: string;
+          deviceType: string;
+          backedUp: boolean;
+          createdAt: string;
+          lastUsedAt: string | null;
+        }>;
+      }>('/api/auth/passkey/list', { token: session.token });
+      setWebauthnList(res.passkeys ?? []);
+    } catch {
+      // ignore if passkey re-verification is pending
+    }
+  }, [session.token]);
+
+  useEffect(() => {
+    if (tab === 'admins' && !passkeyRequired) {
+      void loadWebauthnPasskeys();
+    }
+  }, [tab, passkeyRequired, loadWebauthnPasskeys]);
+
+  const handleRegisterWebauthn = async () => {
+    if (typeof window === 'undefined' || !window.PublicKeyCredential) {
+      setWebauthnMsg('WebAuthn passkeys are not supported in this browser.');
+      return;
+    }
+    setWebauthnBusy(true);
+    setWebauthnMsg(null);
+    try {
+      const { options } = await apiRequest<{
+        options: Parameters<typeof startRegistration>[0]['optionsJSON'];
+      }>('/api/auth/passkey/register-options', {
+        method: 'POST',
+        token: session.token,
+      });
+      const regResponse = await startRegistration({ optionsJSON: options });
+      await apiRequest('/api/auth/passkey/register-verify', {
+        method: 'POST',
+        token: session.token,
+        body: {
+          response: regResponse,
+          label: webauthnLabel.trim() || undefined,
+        },
+      });
+      setWebauthnLabel('');
+      setWebauthnMsg('Google / Device Passkey registered successfully.');
+      await loadWebauthnPasskeys();
+    } catch (err) {
+      setWebauthnMsg(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Failed to register passkey.',
+      );
+    } finally {
+      setWebauthnBusy(false);
+    }
+  };
+
+  const handleDeleteWebauthn = async (credId: string) => {
+    setWebauthnBusy(true);
+    setWebauthnMsg(null);
+    try {
+      await apiRequest(`/api/auth/passkey/${encodeURIComponent(credId)}`, {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setWebauthnMsg('Passkey removed.');
+      await loadWebauthnPasskeys();
+    } catch (err) {
+      setWebauthnMsg(err instanceof ApiError ? err.message : 'Failed to remove passkey.');
+    } finally {
+      setWebauthnBusy(false);
+    }
+  };
 
   useEffect(() => {
     const verifiedAt = session.saPasskeyVerifiedAt;
@@ -1672,6 +1769,81 @@ export function SuperAdminConsole({
                 {coBusy ? 'Creating...' : 'Create Co-Super Admin'}
               </button>
             </form>
+
+            {/* Google / Device Passkeys (WebAuthn) */}
+            <div className="lg:col-span-12 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-black flex items-center gap-2">
+                    <Fingerprint className="w-4 h-4 text-[#007AFF]" />
+                    Google &amp; Device Passkeys (WebAuthn)
+                  </h2>
+                  <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                    Register Touch ID, Face ID, Windows Hello, or your Google Password Manager passkey for 1-tap Super Admin sign-in &amp; 15-minute re-verification. Your static passkey remains active as recovery fallback.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="text"
+                    value={webauthnLabel}
+                    onChange={(e) => setWebauthnLabel(e.target.value)}
+                    placeholder="Device label (e.g. MacBook Pro)"
+                    className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs w-48 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                  <button
+                    type="button"
+                    disabled={webauthnBusy}
+                    onClick={() => void handleRegisterWebauthn()}
+                    className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {webauthnBusy ? 'Registering...' : 'Register Passkey'}
+                  </button>
+                </div>
+              </div>
+
+              {webauthnMsg && (
+                <div className="rounded-xl bg-[#007AFF]/10 border border-[#007AFF]/20 px-3.5 py-2 text-xs font-medium text-[#007AFF]">
+                  {webauthnMsg}
+                </div>
+              )}
+
+              {webauthnList.length === 0 ? (
+                <div className="rounded-2xl bg-[#F2F2F7] px-4 py-3 text-xs text-[#3C3C43]/70">
+                  No WebAuthn passkeys registered yet. Click &ldquo;Register Passkey&rdquo; to bind this device or your Google account.
+                </div>
+              ) : (
+                <div className="divide-y divide-black/6">
+                  {webauthnList.map((pk) => (
+                    <div key={pk.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-black flex items-center gap-2">
+                          <span>{pk.label}</span>
+                          {pk.backedUp && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                              Synced Passkey
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#3C3C43]/65">
+                          Added {new Date(pk.createdAt).toLocaleDateString()}
+                          {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={webauthnBusy}
+                        onClick={() => void handleDeleteWebauthn(pk.id)}
+                        className="h-8 px-2.5 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -2785,9 +2957,31 @@ export function SuperAdminConsole({
             })()
           ) : passkeyError ? (
             <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2 text-center text-xs text-[#FF3B30] font-medium">
-              Incorrect passkey. Please try again.
+              {passkeyError}
             </div>
           ) : null}
+
+          {!passkeyBlocked && !(passkeyLockedUntil && passkeyLockedUntil > Date.now()) && (
+            <div className="space-y-2.5">
+              <WebAuthnPasskeyPrompt
+                token={session.token}
+                onVerified={(updated) => {
+                  setPasskeyInput('');
+                  setPasskeyError(null);
+                  setPasskeyLockedUntil(null);
+                  setPasskeyBlocked(false);
+                  setPasskeyRequired(false);
+                  onUpdateSession?.(updated);
+                }}
+                onError={(msg) => setPasskeyError(msg)}
+              />
+              <div className="flex items-center gap-2 text-[11px] text-[#3C3C43]/50">
+                <div className="h-px flex-1 bg-black/8" />
+                <span>or recovery passkey</span>
+                <div className="h-px flex-1 bg-black/8" />
+              </div>
+            </div>
+          )}
 
           <PasswordInput
             required

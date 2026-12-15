@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, Lock, Mail } from 'lucide-react';
 import { ApiError, apiRequest } from '../utils/api';
 import type { AuthSession } from '../shared/types';
 import { PasswordInput } from './ui/PasswordInput';
+import { WebAuthnPasskeyPrompt } from './ui/WebAuthnPasskeyPrompt';
 
 interface LoginModalProps {
   onLogin: (email: string, password: string, unlockToken?: string, passkey?: string) => Promise<void>;
@@ -458,6 +459,16 @@ export function LoginModal({
                     className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-600"
                     placeholder="Enter Super Admin passkey"
                   />
+                  {!isLockedOut && !isBlocked && email.trim() && (
+                    <div className="pt-2.5">
+                      <WebAuthnPasskeyPrompt
+                        email={email}
+                        label="Or verify with Google / Device Passkey"
+                        onVerified={(authRes) => onGoogleSuccess?.(authRes)}
+                        onError={(msg) => setError(msg)}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

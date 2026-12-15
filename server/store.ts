@@ -29,8 +29,21 @@ import {
 import { hashPassword } from './auth.js';
 import { enqueuePgWrite, flushPgWrites, isPgConfigured, loadOrSeedPgState } from './pgStore.js';
 
+export interface WebAuthnCredentialRecord {
+  id: string;
+  publicKey: string;
+  counter: number;
+  transports?: string[];
+  deviceType?: string;
+  backedUp?: boolean;
+  label?: string;
+  createdAt: string;
+  lastUsedAt?: string;
+}
+
 export interface StoredStaffUser extends StaffUser {
   passwordHash: string;
+  passkeys?: WebAuthnCredentialRecord[];
 }
 
 export interface AuthEmailToken {
@@ -68,6 +81,7 @@ export interface DatabaseState {
   users: StoredStaffUser[];
   authTokens?: AuthEmailToken[];
   superAdminSecurity?: Record<string, SuperAdminSecurityState>;
+  webauthnChallenges?: Record<string, { challenge: string; expiresAt: number }>;
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
   errorLogs: ErrorLogEntry[];
@@ -1678,9 +1692,10 @@ export function recordErrorLog(
 }
 
 export function toPublicUser(user: StoredStaffUser): StaffUser {
-  const { passwordHash: _omit, ...publicFields } = user;
+  const { passwordHash: _omit, passkeys, ...publicFields } = user;
   return {
     ...publicFields,
+    passkeyCount: passkeys?.length ?? 0,
     serviceScope:
       publicFields.role === 'super_admin' || publicFields.role === 'restaurant_owner'
         ? 'both'

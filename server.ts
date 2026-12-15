@@ -3,6 +3,12 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+} from '@simplewebauthn/server';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -2989,6 +2995,304 @@ ${compactItems}`;
       });
     },
   );
+
+  // WebAuthn / Google Passkey Endpoints for Super Admin
+  const getWebAuthnRp = (req: express.Request) => {
+    const origin = getBaseOrigin(req);
+    let rpID = 'localhost';
+    try {
+      rpID = new URL(origin).hostname || 'localhost';
+    } catch {
+      rpID = 'localhost';
+    }
+    return {
+      origin,
+      rpID,
+      rpName: 'TheZeroes Platform',
+    };
+  };
+
+  app.get(
+    '/api/auth/passkey/list',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      res.json({
+        passkeys: (user.passkeys ?? []).map((p) => ({
+          id: p.id,
+          label: p.label || 'Passkey',
+          deviceType: p.deviceType,
+          backedUp: p.backedUp,
+          createdAt: p.createdAt,
+          lastUsedAt: p.lastUsedAt ?? null,
+        })),
+      });
+    },
+  );
+
+  app.post(
+    '/api/auth/passkey/register-options',
+    requireAuth(['super_admin']),
+    async (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      const { rpID, rpName } = getWebAuthnRp(req);
+      const options = await generateRegistrationOptions({
+        rpName,
+        rpID,
+        userName: user.email,
+        userDisplayName: user.name,
+        attestationType: 'none',
+        excludeCredentials: (user.passkeys ?? []).map((p) => ({
+          id: p.id,
+          transports: p.transports as any,
+        })),
+        authenticatorSelection: {
+          residentKey: 'preferred',
+          userVerification: 'preferred',
+        },
+      });
+      if (!db.webauthnChallenges) db.webauthnChallenges = {};
+      db.webauthnChallenges[`reg:${user.id}`] = {
+        challenge: options.challenge,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+      };
+      saveDb(db);
+      res.json({ options });
+    },
+  );
+
+  app.post(
+    '/api/auth/passkey/register-verify',
+    requireAuth(['super_admin']),
+    async (req: AuthedRequest, res) => {
+      const { response, label } = (req.body ?? {}) as {
+        response?: any;
+        label?: string;
+      };
+      if (!response) {
+        res.status(400).json({ error: 'Passkey registration response is required.' });
+        return;
+      }
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      const challengeRec = db.webauthnChallenges?.[`reg:${user.id}`];
+      if (!challengeRec || challengeRec.expiresAt < Date.now()) {
+        res.status(400).json({ error: 'Passkey registration challenge expired. Please try again.' });
+        return;
+      }
+      const { origin, rpID } = getWebAuthnRp(req);
+      try {
+        const verification = await verifyRegistrationResponse({
+          response,
+          expectedChallenge: challengeRec.challenge,
+          expectedOrigin: origin,
+          expectedRPID: rpID,
+          requireUserVerification: false,
+        });
+        if (!verification.verified || !verification.registrationInfo) {
+          res.status(400).json({ error: 'Passkey verification failed.' });
+          return;
+        }
+        const { credential, credentialDeviceType, credentialBackedUp } =
+          verification.registrationInfo;
+        if (!user.passkeys) user.passkeys = [];
+        if (!user.passkeys.some((p) => p.id === credential.id)) {
+          user.passkeys.push({
+            id: credential.id,
+            publicKey: Buffer.from(credential.publicKey).toString('base64url'),
+            counter: credential.counter,
+            transports: credential.transports,
+            deviceType: credentialDeviceType,
+            backedUp: credentialBackedUp,
+            label: String(label ?? '').trim() || 'Google / Device Passkey',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        delete db.webauthnChallenges![`reg:${user.id}`];
+        saveDb(db);
+        res.json({ ok: true, passkeyCount: user.passkeys.length });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Passkey registration failed.',
+        });
+      }
+    },
+  );
+
+  app.delete(
+    '/api/auth/passkey/:credId',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const credId = String(req.params.credId ?? '').trim();
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found.' });
+        return;
+      }
+      user.passkeys = (user.passkeys ?? []).filter((p) => p.id !== credId);
+      saveDb(db);
+      res.json({ ok: true, passkeyCount: user.passkeys.length });
+    },
+  );
+
+  app.post('/api/auth/passkey/auth-options', async (req, res) => {
+    const db = loadDb();
+    let user: (typeof db.users)[number] | undefined;
+    const authHeader = req.headers.authorization;
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const decoded = verifyToken(authHeader.slice(7));
+        if (decoded?.role === 'super_admin') {
+          user = db.users.find((u) => u.id === decoded.userId && u.role === 'super_admin');
+        }
+      } catch {
+        // ignore invalid bearer and fall back to email lookup
+      }
+    }
+    if (!user) {
+      const email = String(req.body?.email ?? '').trim().toLowerCase();
+      if (email) {
+        user = db.users.find(
+          (u) => u.email.toLowerCase() === email && u.role === 'super_admin',
+        );
+      }
+    }
+    if (!user) {
+      res.status(404).json({ error: 'Super Admin account not found.' });
+      return;
+    }
+    const sec = db.superAdminSecurity?.[user.id];
+    if (sec?.blocked) {
+      res.status(403).json({
+        error: 'Super Admin access is blocked due to repeated failed attempts. Use the developer unlock link.',
+        blocked: true,
+      });
+      return;
+    }
+    const passkeys = user.passkeys ?? [];
+    if (passkeys.length === 0) {
+      res.status(400).json({ error: 'No passkeys registered for this Super Admin account yet.' });
+      return;
+    }
+    const { rpID } = getWebAuthnRp(req);
+    const options = await generateAuthenticationOptions({
+      rpID,
+      allowCredentials: passkeys.map((p) => ({
+        id: p.id,
+        transports: p.transports as any,
+      })),
+      userVerification: 'preferred',
+    });
+    if (!db.webauthnChallenges) db.webauthnChallenges = {};
+    db.webauthnChallenges[`auth:${user.id}`] = {
+      challenge: options.challenge,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    };
+    saveDb(db);
+    res.json({ options, userId: user.id });
+  });
+
+  app.post('/api/auth/passkey/auth-verify', async (req, res) => {
+    const { userId, response } = (req.body ?? {}) as {
+      userId?: string;
+      response?: any;
+    };
+    if (!userId || !response?.id) {
+      res.status(400).json({ error: 'Invalid passkey authentication payload.' });
+      return;
+    }
+    const db = loadDb();
+    const user = db.users.find(
+      (u) => u.id === userId && u.role === 'super_admin' && u.active,
+    );
+    if (!user) {
+      res.status(404).json({ error: 'Super Admin account not found.' });
+      return;
+    }
+    const sec = db.superAdminSecurity?.[user.id];
+    if (sec?.blocked) {
+      res.status(403).json({
+        error: 'Super Admin access is blocked. Use the developer unlock link.',
+        blocked: true,
+      });
+      return;
+    }
+    const challengeRec = db.webauthnChallenges?.[`auth:${user.id}`];
+    if (!challengeRec || challengeRec.expiresAt < Date.now()) {
+      res.status(400).json({ error: 'Passkey challenge expired. Please try again.' });
+      return;
+    }
+    const cred = (user.passkeys ?? []).find((p) => p.id === response.id);
+    if (!cred) {
+      res.status(400).json({ error: 'Unrecognized passkey for this account.' });
+      return;
+    }
+    const { origin, rpID } = getWebAuthnRp(req);
+    try {
+      const verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: challengeRec.challenge,
+        expectedOrigin: origin,
+        expectedRPID: rpID,
+        credential: {
+          id: cred.id,
+          publicKey: Buffer.from(cred.publicKey, 'base64url'),
+          counter: cred.counter,
+          transports: cred.transports as any,
+        },
+        requireUserVerification: false,
+      });
+      if (!verification.verified) {
+        res.status(401).json({ error: 'Passkey verification failed.' });
+        return;
+      }
+      cred.counter = verification.authenticationInfo.newCounter;
+      cred.lastUsedAt = new Date().toISOString();
+      delete db.webauthnChallenges![`auth:${user.id}`];
+      if (db.superAdminSecurity?.[user.id]) {
+        db.superAdminSecurity[user.id] = {
+          failedAttempts: 0,
+          lockedUntil: 0,
+          consecutiveLockouts: 0,
+          blocked: false,
+          guessSummaries: [],
+        };
+      }
+      saveDb(db);
+      const saPasskeyVerifiedAt = Date.now();
+      const token = signToken({
+        userId: user.id,
+        restaurantId: null,
+        role: 'super_admin',
+        saPasskeyVerifiedAt,
+      });
+      res.json({
+        token,
+        user: toPublicUser(user),
+        restaurant: null,
+        saPasskeyVerifiedAt,
+      });
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Passkey authentication failed.',
+      });
+    }
+  });
 
   // Developer 1-Click Unlock for Blocked Super Admin
   app.get('/api/auth/sa-unlock', (req, res) => {

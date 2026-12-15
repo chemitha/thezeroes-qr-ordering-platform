@@ -186,6 +186,7 @@ export interface StaffUser {
   emailVerified?: boolean;
   emailVerifiedAt?: string;
   mustChangePassword?: boolean;
+  passkeyCount?: number;
   active: boolean;
   createdAt: string;
 }
