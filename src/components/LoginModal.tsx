@@ -10,6 +10,8 @@ interface LoginModalProps {
   onGoogleSuccess?: (session: AuthSession) => void;
   onBack: () => void;
   onNavigate?: (path: string) => void;
+  currentSession?: AuthSession | null;
+  onSignOut?: () => void;
   demoMode?: boolean;
   requirePasskey?: boolean;
 }
@@ -58,6 +60,8 @@ export function LoginModal({
   onGoogleSuccess,
   onBack,
   onNavigate,
+  currentSession,
+  onSignOut,
   demoMode = true,
   requirePasskey = false,
 }: LoginModalProps) {
@@ -341,8 +345,51 @@ export function LoginModal({
               </span>
             </div>
             <h1 className="text-[28px] font-bold text-black tracking-[-0.025em] leading-[1.15] mb-2">
-              Sign in to TheZeroes
+              {currentSession ? 'Switch Account' : 'Sign in to TheZeroes'}
             </h1>
+            {currentSession && (
+              <div className="mb-4 rounded-2xl bg-[#007AFF]/8 border border-[#007AFF]/20 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0 text-xs">
+                  <div className="font-semibold text-black truncate">
+                    Signed in as {currentSession.user.name}
+                  </div>
+                  <div className="font-mono text-[11px] text-[#3C3C43]/75 truncate">
+                    {currentSession.user.email}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const role = currentSession.user.role;
+                        onNavigate(
+                          role === 'super_admin'
+                            ? '/superadmin'
+                            : role === 'restaurant_owner'
+                              ? '/admin'
+                              : role === 'kitchen'
+                                ? '/kitchen'
+                                : '/waiter',
+                        );
+                      }}
+                      className="h-8 px-3 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Open Workspace
+                    </button>
+                  )}
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="h-8 px-3 rounded-full bg-white border border-black/10 hover:bg-black/5 text-black text-[11px] font-semibold cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <p className="text-[14px] text-[#3C3C43]/75 mb-6">
               Access your isolated restaurant dashboard, kitchen tablet, waiter screen, or platform super admin console.
             </p>
@@ -391,7 +438,27 @@ export function LoginModal({
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form
+              onSubmit={handleSubmit}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                const target = e.target as HTMLElement | null;
+                if (!target || target.tagName !== 'INPUT') return;
+                const form = e.currentTarget;
+                const requiredInputs = Array.from(
+                  form.querySelectorAll<HTMLInputElement>('input[required]:not(:disabled)'),
+                );
+                const idx = requiredInputs.indexOf(target as HTMLInputElement);
+                const nextEmpty =
+                  requiredInputs.slice(idx + 1).find((el) => !el.value.trim()) ??
+                  requiredInputs.find((el) => el !== target && !el.value.trim());
+                if (nextEmpty) {
+                  e.preventDefault();
+                  nextEmpty.focus();
+                }
+              }}
+              className="space-y-4"
+            >
               <div>
                 <label
                   htmlFor="login-email"

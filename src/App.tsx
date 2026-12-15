@@ -495,6 +495,8 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
+            currentSession={session}
+            onSignOut={handleLogout}
             onLogin={(email, password, unlockToken) =>
               performLogin(email, password, '/preview', unlockToken)
             }
@@ -536,6 +538,8 @@ export default function App() {
       return (
         <LoginModal
           demoMode={platformStatus.demoMode}
+          currentSession={session}
+          onSignOut={handleLogout}
           onLogin={(email, password, unlockToken, passkey) =>
             performLogin(email, password, undefined, unlockToken, passkey)
           }
@@ -554,6 +558,8 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
+            currentSession={session}
+            onSignOut={handleLogout}
             onLogin={(email, password, unlockToken) => performLogin(email, password, '/kitchen', unlockToken)}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
@@ -580,6 +586,8 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
+            currentSession={session}
+            onSignOut={handleLogout}
             onLogin={(email, password, unlockToken) => performLogin(email, password, '/waiter', unlockToken)}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
@@ -606,6 +614,8 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
+            currentSession={session}
+            onSignOut={handleLogout}
             onLogin={(email, password, unlockToken) => performLogin(email, password, '/admin', unlockToken)}
             onGoogleSuccess={(authRes) => {
               setSession(authRes);
@@ -636,6 +646,8 @@ export default function App() {
         return (
           <LoginModal
             demoMode={platformStatus.demoMode}
+            currentSession={session}
+            onSignOut={handleLogout}
             requirePasskey
             onLogin={(email, password, unlockToken, passkey) =>
               performLogin(email, password, '/superadmin', unlockToken, passkey)
