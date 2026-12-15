@@ -583,6 +583,29 @@ export function RestaurantAdmin({
   ]);
 
   useEffect(() => {
+    if (
+      !data ||
+      !adminPasskeysLoaded ||
+      session.user.mustChangePassword ||
+      data.restaurant.onboardingCompleted === false ||
+      hasAdminWebauthn ||
+      passkeyEnrollDismissed
+    ) {
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined') {
+      const timer = window.setTimeout(() => setPasskeyEnrollOpen(true), 250);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    data,
+    adminPasskeysLoaded,
+    session.user.mustChangePassword,
+    hasAdminWebauthn,
+    passkeyEnrollDismissed,
+  ]);
+
+  useEffect(() => {
     if (!data?.restaurant) return;
     const pc = data.restaurant.printerConfig;
     setPrinterForm({
@@ -1987,29 +2010,6 @@ export function RestaurantAdmin({
       : activeMode === 'rooms'
         ? 'Hotel Rooms'
         : 'Tables & Rooms';
-
-  useEffect(() => {
-    if (
-      !data ||
-      !adminPasskeysLoaded ||
-      session.user.mustChangePassword ||
-      data.restaurant.onboardingCompleted === false ||
-      hasAdminWebauthn ||
-      passkeyEnrollDismissed
-    ) {
-      return;
-    }
-    if (typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined') {
-      const timer = window.setTimeout(() => setPasskeyEnrollOpen(true), 250);
-      return () => window.clearTimeout(timer);
-    }
-  }, [
-    data,
-    adminPasskeysLoaded,
-    session.user.mustChangePassword,
-    hasAdminWebauthn,
-    passkeyEnrollDismissed,
-  ]);
 
   const handleRequestPasswordChangeEmail = () => {
     requireAdminScope(
