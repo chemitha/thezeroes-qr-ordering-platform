@@ -2202,7 +2202,9 @@ export function GuestMenuView({
 
                         {order.status === 'preparing' && (
                           <div className="pt-2 flex items-center justify-between gap-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200/70 rounded-xl px-3 py-2">
-                            <span>Kitchen is preparing this order.</span>
+                            <span>
+                              <strong>Cancel?</strong> Kitchen is preparing this order.
+                            </span>
                             <button
                               type="button"
                               onClick={() => void handleTableRequest('call_waiter')}
