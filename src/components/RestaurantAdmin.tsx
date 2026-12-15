@@ -474,6 +474,8 @@ export function RestaurantAdmin({
   const [newRoomRate, setNewRoomRate] = useState('');
   const [newRoomRateUnit, setNewRoomRateUnit] = useState<RoomRateUnit>('per_night');
   const [editingRoom, setEditingRoom] = useState<CafeTable | null>(null);
+  const [editLocNumber, setEditLocNumber] = useState('');
+  const [editLocSeats, setEditLocSeats] = useState('4');
   const [editRoomLabel, setEditRoomLabel] = useState('');
   const [editRoomRate, setEditRoomRate] = useState('');
   const [editRoomUnit, setEditRoomUnit] = useState<RoomRateUnit>('per_night');
@@ -781,38 +783,65 @@ export function RestaurantAdmin({
     }
   };
 
-  const handleSaveEditRoom = async (e: FormEvent) => {
+  const openEditLocation = (loc: CafeTable) => {
+    setEditingRoom(loc);
+    setEditLocNumber(loc.number);
+    setEditRoomLabel(loc.label);
+    setEditLocSeats(String(loc.seats));
+    setEditRoomRate(String(loc.roomRateLkr ?? 0));
+    setEditRoomUnit(loc.roomRateUnit ?? 'per_night');
+  };
+
+  const handleSaveEditRoom = (e: FormEvent) => {
     e.preventDefault();
     if (!editingRoom) return;
-    setEditRoomBusy(true);
-    try {
-      const res = await apiRequest<{ table: CafeTable }>(
-        `/api/tenant/tables/${encodeURIComponent(editingRoom.id)}`,
-        {
-          method: 'PATCH',
-          token: session.token,
-          body: {
-            label: editRoomLabel.trim(),
-            roomRateLkr: Math.max(0, Math.round(Number(editRoomRate) || 0)),
-            roomRateUnit: editRoomUnit,
-          },
-        },
-      );
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              tables: prev.tables.map((t) => (t.id === res.table.id ? res.table : t)),
-            }
-          : prev,
-      );
-      setEditingRoom(null);
-      setStatusNotice({ message: `Updated ${formatLocationTitle('room', res.table.number)} rate.` });
-    } catch (err) {
-      handleApiError(err, 'Could not update room rate.');
-    } finally {
-      setEditRoomBusy(false);
-    }
+    const targetLoc = editingRoom;
+    const locType = normalizeLocationType(targetLoc.locationType, targetLoc.number);
+    requireAdminScope(
+      'tables',
+      `Edit ${formatLocationTitle(locType, targetLoc.number)}`,
+      'Confirm your passkey to update this Table / Room QR details.',
+      'Save Changes',
+      async () => {
+        setEditRoomBusy(true);
+        try {
+          const res = await apiRequest<{ table: CafeTable }>(
+            `/api/tenant/tables/${encodeURIComponent(targetLoc.id)}`,
+            {
+              method: 'PATCH',
+              token: session.token,
+              body: {
+                number: editLocNumber.trim().toUpperCase(),
+                label: editRoomLabel.trim(),
+                seats: Math.max(1, Math.min(24, Math.round(Number(editLocSeats) || targetLoc.seats))),
+                ...(locType === 'room'
+                  ? {
+                      roomRateLkr: Math.max(0, Math.round(Number(editRoomRate) || 0)),
+                      roomRateUnit: editRoomUnit,
+                    }
+                  : {}),
+              },
+            },
+          );
+          setData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  tables: prev.tables.map((t) => (t.id === res.table.id ? res.table : t)),
+                }
+              : prev,
+          );
+          setEditingRoom(null);
+          setStatusNotice({
+            message: `Updated ${formatLocationTitle(res.table.locationType, res.table.number)}.`,
+          });
+        } catch (err) {
+          handleApiError(err, 'Could not update QR location.');
+        } finally {
+          setEditRoomBusy(false);
+        }
+      },
+    );
   };
 
   const handleToggleGames = async (next: boolean) => {
@@ -2991,6 +3020,15 @@ export function RestaurantAdmin({
                               </button>
                               <button
                                 type="button"
+                                onClick={() => openEditLocation(table)}
+                                aria-label={`Edit ${title}`}
+                                title="Edit Table QR"
+                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleDeleteTable(table)}
                                 aria-label={`Delete ${title}`}
                                 className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#FF3B30]/12 hover:text-[#FF3B30] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
@@ -3061,12 +3099,7 @@ export function RestaurantAdmin({
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setEditingRoom(room);
-                                    setEditRoomLabel(room.label);
-                                    setEditRoomRate(String(room.roomRateLkr ?? 0));
-                                    setEditRoomUnit(room.roomRateUnit ?? 'per_night');
-                                  }}
+                                  onClick={() => openEditLocation(room)}
                                   className="text-[11px] font-semibold text-[#007AFF] hover:underline cursor-pointer shrink-0"
                                 >
                                   Edit Rate
@@ -3095,6 +3128,15 @@ export function RestaurantAdmin({
                                 className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
                               >
                                 <ExternalLink className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditLocation(room)}
+                                aria-label={`Edit ${title}`}
+                                title="Edit Room QR"
+                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+                              >
+                                <Pencil className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
@@ -5015,81 +5057,119 @@ export function RestaurantAdmin({
         )}
       </IosSheet>
 
-      {/* Edit Room Rate Sheet */}
+      {/* Edit Table / Room QR Sheet */}
       <IosSheet
         open={Boolean(editingRoom)}
         onClose={() => setEditingRoom(null)}
-        ariaLabel="Edit Room Rate"
+        ariaLabel="Edit QR Location"
         maxWidthClass="sm:max-w-sm"
       >
-        {editingRoom && (
-          <form onSubmit={handleSaveEditRoom} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-black">
-                {formatLocationTitle('room', editingRoom.number)} · Rate
-              </h2>
-              <button
-                type="button"
-                onClick={() => setEditingRoom(null)}
-                className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Room Label</label>
-              <input
-                type="text"
-                value={editRoomLabel}
-                onChange={(e) => setEditRoomLabel(e.target.value)}
-                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+        {editingRoom && (() => {
+          const isRoom = normalizeLocationType(editingRoom.locationType, editingRoom.number) === 'room';
+          return (
+            <form onSubmit={handleSaveEditRoom} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-black">
+                  Edit {formatLocationTitle(editingRoom.locationType, editingRoom.number)}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setEditingRoom(null)}
+                  className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                    {isRoom ? 'Room Code' : 'Table Code'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={12}
+                    value={editLocNumber}
+                    onChange={(e) => setEditLocNumber(e.target.value.toUpperCase())}
+                    className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                    {isRoom ? 'Max Guests' : 'Seats'}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={24}
+                    value={editLocSeats}
+                    onChange={(e) => setEditLocSeats(e.target.value)}
+                    className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                </div>
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                  Rate (LKR, 0 = off)
+                  {isRoom ? 'Room Label' : 'Table Label'}
                 </label>
                 <input
-                  type="number"
-                  min={0}
-                  step={100}
-                  value={editRoomRate}
-                  onChange={(e) => setEditRoomRate(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  type="text"
+                  required
+                  maxLength={40}
+                  value={editRoomLabel}
+                  onChange={(e) => setEditRoomLabel(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Billing Unit</label>
-                <CustomDropdown
-                  value={editRoomUnit}
-                  onChange={(val) => setEditRoomUnit(val as RoomRateUnit)}
-                  ariaLabel="Room billing unit"
-                  options={[
-                    { value: 'per_night', label: 'Per Night' },
-                    { value: 'fixed_stay', label: 'Fixed Stay' },
-                  ]}
-                />
+              {isRoom && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                      Rate (LKR, 0 = off)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={100}
+                      value={editRoomRate}
+                      onChange={(e) => setEditRoomRate(e.target.value)}
+                      className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Billing Unit</label>
+                    <CustomDropdown
+                      value={editRoomUnit}
+                      onChange={(val) => setEditRoomUnit(val as RoomRateUnit)}
+                      ariaLabel="Room billing unit"
+                      options={[
+                        { value: 'per_night', label: 'Per Night' },
+                        { value: 'fixed_stay', label: 'Fixed Stay' },
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingRoom(null)}
+                  className="flex-1 h-11 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer ios-press"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editRoomBusy}
+                  className="flex-1 h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                >
+                  {editRoomBusy ? 'Saving...' : 'Save Changes'}
+                </button>
               </div>
-            </div>
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setEditingRoom(null)}
-                className="flex-1 h-11 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer ios-press"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={editRoomBusy}
-                className="flex-1 h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
-              >
-                {editRoomBusy ? 'Saving...' : 'Save Rate'}
-              </button>
-            </div>
-          </form>
-        )}
+            </form>
+          );
+        })()}
       </IosSheet>
 
       {/* Add Menu Item Sheet (matches Edit Menu Item UI) */}

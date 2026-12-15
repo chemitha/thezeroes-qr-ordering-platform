@@ -5027,12 +5027,29 @@ ${compactItems}`;
         res.status(404).json({ error: 'Table or room not found.' });
         return;
       }
-      const { label, seats, roomRateLkr, roomRateUnit } = (req.body ?? {}) as {
+      const { number, label, seats, roomRateLkr, roomRateUnit } = (req.body ?? {}) as {
+        number?: string;
         label?: string;
         seats?: number;
         roomRateLkr?: number;
         roomRateUnit?: 'per_night' | 'fixed_stay';
       };
+      if (typeof number === 'string' && number.trim().length > 0) {
+        const nextCode = number.trim().toUpperCase().slice(0, 12);
+        const locType = normalizeLocationType(table.locationType, table.number);
+        const dup = db.tables.some(
+          (t) =>
+            t.id !== table.id &&
+            t.restaurantId === restaurantId &&
+            normalizeLocationType(t.locationType, t.number) === locType &&
+            t.number.toUpperCase() === nextCode,
+        );
+        if (dup) {
+          res.status(409).json({ error: `${formatLocationTitle(locType, nextCode)} already exists.` });
+          return;
+        }
+        table.number = nextCode;
+      }
       if (typeof label === 'string' && label.trim().length > 0) {
         table.label = label.trim().slice(0, 40);
       }
