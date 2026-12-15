@@ -79,6 +79,8 @@ function getWorkspacePathForRole(role: AuthSession['user']['role']): string {
       return '/kitchen';
     case 'waiter':
       return '/waiter';
+    case 'cashier':
+      return '/cashier';
   }
 }
 

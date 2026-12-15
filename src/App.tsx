@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AdminSandboxPreview } from './components/AdminSandboxPreview';
+import { CashierView } from './components/CashierView';
 import { GuestMenuView } from './components/GuestMenuView';
 import { KitchenDashboard } from './components/KitchenDashboard';
 import { LoginModal } from './components/LoginModal';
@@ -394,6 +395,8 @@ export default function App() {
         navigate('/kitchen');
       } else if (authRes.user.role === 'waiter') {
         navigate('/waiter');
+      } else if (authRes.user.role === 'cashier') {
+        navigate('/cashier');
       } else {
         navigate('/admin');
       }
@@ -600,6 +603,36 @@ export default function App() {
       }
       return (
         <WaiterScreen
+          session={session}
+          onNavigate={navigate}
+          onLogout={handleLogout}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+        />
+      );
+    }
+
+    if (pathname === '/cashier') {
+      if (!session || (session.user.role !== 'restaurant_owner' && session.user.role !== 'cashier')) {
+        return (
+          <LoginModal
+            demoMode={platformStatus.demoMode}
+            currentSession={session}
+            onSignOut={handleLogout}
+            onLogin={(email, password, unlockToken) =>
+              performLogin(email, password, '/cashier', unlockToken)
+            }
+            onGoogleSuccess={(authRes) => {
+              setSession(authRes);
+              redirectByRole(authRes, '/cashier');
+            }}
+            onNavigate={navigate}
+            onBack={() => navigate('/')}
+          />
+        );
+      }
+      return (
+        <CashierView
           session={session}
           onNavigate={navigate}
           onLogout={handleLogout}

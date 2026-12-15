@@ -1,4 +1,4 @@
-export type UserRole = 'super_admin' | 'restaurant_owner' | 'kitchen' | 'waiter';
+export type UserRole = 'super_admin' | 'restaurant_owner' | 'kitchen' | 'waiter' | 'cashier';
 
 export type Language = 'en' | 'si';
 
@@ -269,7 +269,73 @@ export interface TableSession {
   verifiedDeviceIds: string[];
   nights?: number;
   waiveServiceCharge?: boolean;
+  settlement?: BillSettlement;
   isSandbox?: boolean;
+}
+
+export type PaymentMethod = 'cash' | 'card' | 'split';
+
+export interface BillSettlement {
+  method: PaymentMethod;
+  cashAmountLkr: number;
+  cardAmountLkr: number;
+  totalAmountLkr: number;
+  settledByName?: string;
+  settledAt: string;
+}
+
+export type CashMovementDirection = 'in' | 'out';
+
+export interface CashDrawerMovement {
+  id: string;
+  direction: CashMovementDirection;
+  amountLkr: number;
+  category: string;
+  note?: string;
+  recordedByName: string;
+  recordedByRole: UserRole;
+  createdAt: string;
+}
+
+export interface CashShiftRecord {
+  id: string;
+  restaurantId: string;
+  openedByName: string;
+  openedByUserId: string;
+  openedAt: string;
+  openingFloatLkr: number;
+  movements: CashDrawerMovement[];
+  status: 'open' | 'closed' | 'reconciled';
+  closedAt?: string;
+  closedByName?: string;
+  cashSalesLkr?: number;
+  cardSalesLkr?: number;
+  expectedCashLkr?: number;
+  countedCashLkr?: number;
+  varianceLkr?: number;
+  closingNote?: string;
+  reconciledByName?: string;
+  reconciledAt?: string;
+  reconciliationNote?: string;
+}
+
+export interface DailyZReport {
+  date: string;
+  restaurantName: string;
+  totalOrders: number;
+  cancelledOrders: number;
+  cancelledValueLkr: number;
+  grossFoodLkr: number;
+  roomChargesLkr: number;
+  serviceChargeLkr: number;
+  vatLkr: number;
+  grandTotalLkr: number;
+  cashCollectedLkr: number;
+  cardCollectedLkr: number;
+  unsettledOpenLkr: number;
+  settledBillsCount: number;
+  topItems: Array<{ name: string; quantity: number; revenueLkr: number }>;
+  shifts: CashShiftRecord[];
 }
 
 export interface TableAccessRequest {

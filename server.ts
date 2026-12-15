@@ -14,6 +14,7 @@ import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 import { resolveSmartFeaturedItemIds } from './src/shared/analytics.js';
 import {
+  calculateFinalBill,
   calculateItemUnitPrice,
   calculateLineTotal,
   calculateOrderSubtotal,
@@ -44,11 +45,14 @@ import {
 } from './src/shared/orderLogic.js';
 import type {
   CafeTable,
+  CashShiftRecord,
   Category,
+  DailyZReport,
   MenuItem,
   Order,
   OrderItem,
   OrderStatus,
+  PaymentMethod,
   PublicTableSessionState,
   Restaurant,
   SaNotificationKind,
@@ -3586,7 +3590,7 @@ ${compactItems}`;
   // Tenant-Isolated Kitchen / Waiter / Admin Endpoints
   app.get(
     '/api/tenant/workspace',
-    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter', 'cashier']),
     (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
@@ -3977,6 +3981,7 @@ ${compactItems}`;
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       if (
         req.authUser?.role !== 'restaurant_owner' &&
+        req.authUser?.role !== 'cashier' &&
         !canStaffAccessLocation(
           req.authUser?.role,
           currentStaff?.serviceScope ?? req.authUser?.serviceScope,
@@ -4191,6 +4196,7 @@ ${compactItems}`;
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       if (
         req.authUser?.role !== 'restaurant_owner' &&
+        req.authUser?.role !== 'cashier' &&
         !canStaffAccessLocation(
           req.authUser?.role,
           currentStaff?.serviceScope ?? req.authUser?.serviceScope,
@@ -4235,6 +4241,7 @@ ${compactItems}`;
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       if (
         req.authUser?.role !== 'restaurant_owner' &&
+        req.authUser?.role !== 'cashier' &&
         !canStaffAccessLocation(
           req.authUser?.role,
           currentStaff?.serviceScope ?? req.authUser?.serviceScope,
@@ -4385,6 +4392,7 @@ ${compactItems}`;
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       if (
         req.authUser?.role !== 'restaurant_owner' &&
+        req.authUser?.role !== 'cashier' &&
         !canStaffAccessLocation(
           req.authUser?.role,
           currentStaff?.serviceScope ?? req.authUser?.serviceScope,
@@ -4483,7 +4491,7 @@ ${compactItems}`;
   // Waiter / Staff: Bill Paid / Close Table Session (invalidates one-time code & all guest tokens)
   app.post(
     '/api/tenant/table-sessions/:sessionId/close',
-    requireAuth(['restaurant_owner', 'waiter']),
+    requireAuth(['restaurant_owner', 'waiter', 'cashier']),
     (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
@@ -4499,6 +4507,7 @@ ${compactItems}`;
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       if (
         req.authUser?.role !== 'restaurant_owner' &&
+        req.authUser?.role !== 'cashier' &&
         !canStaffAccessLocation(
           req.authUser?.role,
           currentStaff?.serviceScope ?? req.authUser?.serviceScope,
@@ -4514,8 +4523,63 @@ ${compactItems}`;
       }
 
       const nowIso = new Date().toISOString();
+      const { paymentMethod, cashAmountLkr, cardAmountLkr, totalAmountLkr } = (req.body ?? {}) as {
+        paymentMethod?: PaymentMethod;
+        cashAmountLkr?: number;
+        cardAmountLkr?: number;
+        totalAmountLkr?: number;
+      };
+      const tableRecord = db.tables.find((t) => t.id === session.tableId);
+      const sessionOrders = db.orders.filter(
+        (o) =>
+          o.restaurantId === restaurantId &&
+          o.tableId === session.tableId &&
+          !o.isSandbox &&
+          o.status !== 'cancelled' &&
+          Date.parse(o.createdAt) >= Date.parse(session.createdAt) - 5 * 60 * 1000,
+      );
+      const foodSubtotal = sessionOrders.reduce((s, o) => s + o.subtotal, 0);
+      const computedBill = calculateFinalBill({
+        foodSubtotal,
+        isRoom: normalizeLocationType(session.locationType, session.tableNumber) === 'room',
+        roomRateLkr: tableRecord?.roomRateLkr ?? 0,
+        roomRateUnit: tableRecord?.roomRateUnit ?? 'per_night',
+        nights: session.nights ?? 1,
+        serviceChargePercent: session.waiveServiceCharge
+          ? 0
+          : (restaurant.billingConfig?.serviceChargePercent ?? 0),
+        vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+        applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
+      });
+      const finalTotal =
+        typeof totalAmountLkr === 'number' && Number.isFinite(totalAmountLkr) && totalAmountLkr >= 0
+          ? Math.round(totalAmountLkr)
+          : computedBill.grandTotal;
+      const method: PaymentMethod =
+        paymentMethod === 'card' || paymentMethod === 'split' ? paymentMethod : 'cash';
+      let cashPart = finalTotal;
+      let cardPart = 0;
+      if (method === 'card') {
+        cashPart = 0;
+        cardPart = finalTotal;
+      } else if (method === 'split') {
+        cashPart = Math.max(0, Math.min(finalTotal, Math.round(Number(cashAmountLkr) || 0)));
+        cardPart =
+          typeof cardAmountLkr === 'number' && Number.isFinite(cardAmountLkr) && cardAmountLkr >= 0
+            ? Math.round(cardAmountLkr)
+            : Math.max(0, finalTotal - cashPart);
+      }
+
       session.status = 'closed';
       session.closedAt = nowIso;
+      session.settlement = {
+        method,
+        cashAmountLkr: cashPart,
+        cardAmountLkr: cardPart,
+        totalAmountLkr: finalTotal,
+        settledByName: currentStaff?.name ?? 'Staff',
+        settledAt: nowIso,
+      };
 
       // Acknowledge any open bill requests for this table when settling/closing
       for (const reqItem of db.tableRequests) {
@@ -4546,6 +4610,374 @@ ${compactItems}`;
       });
 
       res.json({ session });
+    },
+  );
+
+  // Cash Drawer Shift Reconciliation & End-of-Day Z-Report (Cashier + Owner)
+  const computeShiftSales = (
+    db: ReturnType<typeof loadDb>,
+    restaurantId: string,
+    openedAtIso: string,
+    closedAtIso?: string,
+  ) => {
+    const startMs = Date.parse(openedAtIso);
+    const endMs = closedAtIso ? Date.parse(closedAtIso) : Date.now() + 60_000;
+    let cashSalesLkr = 0;
+    let cardSalesLkr = 0;
+    for (const s of db.tableSessions) {
+      if (s.restaurantId !== restaurantId || s.isSandbox || !s.settlement) continue;
+      const settledMs = Date.parse(s.settlement.settledAt);
+      if (settledMs >= startMs && settledMs <= endMs) {
+        cashSalesLkr += s.settlement.cashAmountLkr;
+        cardSalesLkr += s.settlement.cardAmountLkr;
+      }
+    }
+    return { cashSalesLkr, cardSalesLkr };
+  };
+
+  app.get(
+    '/api/tenant/cash-shifts',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const shifts = (db.cashShifts ?? [])
+        .filter((s) => s.restaurantId === restaurantId)
+        .sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt))
+        .slice(0, 30);
+      const openShift = shifts.find((s) => s.status === 'open') ?? null;
+      let liveSummary: {
+        cashSalesLkr: number;
+        cardSalesLkr: number;
+        cashInLkr: number;
+        cashOutLkr: number;
+        expectedCashLkr: number;
+      } | null = null;
+      if (openShift) {
+        const { cashSalesLkr, cardSalesLkr } = computeShiftSales(
+          db,
+          restaurantId,
+          openShift.openedAt,
+        );
+        const cashInLkr = openShift.movements
+          .filter((m) => m.direction === 'in')
+          .reduce((sum, m) => sum + m.amountLkr, 0);
+        const cashOutLkr = openShift.movements
+          .filter((m) => m.direction === 'out')
+          .reduce((sum, m) => sum + m.amountLkr, 0);
+        liveSummary = {
+          cashSalesLkr,
+          cardSalesLkr,
+          cashInLkr,
+          cashOutLkr,
+          expectedCashLkr: openShift.openingFloatLkr + cashSalesLkr + cashInLkr - cashOutLkr,
+        };
+      }
+      res.json({ openShift, liveSummary, shifts });
+    },
+  );
+
+  app.post(
+    '/api/tenant/cash-shifts/open',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      if (!Array.isArray(db.cashShifts)) db.cashShifts = [];
+      const existing = db.cashShifts.find(
+        (s) => s.restaurantId === restaurantId && s.status === 'open',
+      );
+      if (existing) {
+        res.status(409).json({ error: 'A cash drawer shift is already open. Close it first.' });
+        return;
+      }
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      const openingFloatLkr = Math.max(
+        0,
+        Math.min(10_000_000, Math.round(Number((req.body ?? {}).openingFloatLkr) || 0)),
+      );
+      const shift: CashShiftRecord = {
+        id: `shift-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId,
+        openedByName: actor?.name ?? 'Cashier',
+        openedByUserId: actor?.id ?? req.authUser!.userId,
+        openedAt: new Date().toISOString(),
+        openingFloatLkr,
+        movements: [],
+        status: 'open',
+      };
+      db.cashShifts.unshift(shift);
+      saveDb(db);
+      res.status(201).json({ shift });
+    },
+  );
+
+  app.post(
+    '/api/tenant/cash-shifts/:id/movements',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const shift = (db.cashShifts ?? []).find(
+        (s) => s.id === req.params.id && s.restaurantId === restaurantId,
+      );
+      if (!shift || shift.status !== 'open') {
+        res.status(404).json({ error: 'Open cash shift not found.' });
+        return;
+      }
+      const { direction, amountLkr, category, note } = (req.body ?? {}) as {
+        direction?: 'in' | 'out';
+        amountLkr?: number;
+        category?: string;
+        note?: string;
+      };
+      const cleanAmount = Math.round(Number(amountLkr) || 0);
+      if ((direction !== 'in' && direction !== 'out') || cleanAmount <= 0) {
+        res.status(400).json({ error: 'Direction (in/out) and positive amount are required.' });
+        return;
+      }
+      const cleanCategory = String(category ?? '').trim().slice(0, 60) || 'Other';
+      const cleanNote = String(note ?? '').trim().slice(0, 200);
+      if (cleanCategory.toLowerCase() === 'other' && cleanNote.length < 2) {
+        res.status(400).json({ error: 'Please type a short reason when selecting Other.' });
+        return;
+      }
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      shift.movements.push({
+        id: `mov-${crypto.randomBytes(4).toString('hex')}`,
+        direction,
+        amountLkr: cleanAmount,
+        category: cleanCategory,
+        ...(cleanNote ? { note: cleanNote } : {}),
+        recordedByName: actor?.name ?? 'Cashier',
+        recordedByRole: actor?.role ?? req.authUser!.role,
+        createdAt: new Date().toISOString(),
+      });
+      saveDb(db);
+      res.status(201).json({ shift });
+    },
+  );
+
+  app.post(
+    '/api/tenant/cash-shifts/:id/close',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const shift = (db.cashShifts ?? []).find(
+        (s) => s.id === req.params.id && s.restaurantId === restaurantId && s.status === 'open',
+      );
+      if (!shift) {
+        res.status(404).json({ error: 'Open cash shift not found.' });
+        return;
+      }
+      const { countedCashLkr, closingNote } = (req.body ?? {}) as {
+        countedCashLkr?: number;
+        closingNote?: string;
+      };
+      const counted = Math.max(0, Math.round(Number(countedCashLkr) || 0));
+      const nowIso = new Date().toISOString();
+      const { cashSalesLkr, cardSalesLkr } = computeShiftSales(
+        db,
+        restaurantId,
+        shift.openedAt,
+        nowIso,
+      );
+      const cashInLkr = shift.movements
+        .filter((m) => m.direction === 'in')
+        .reduce((sum, m) => sum + m.amountLkr, 0);
+      const cashOutLkr = shift.movements
+        .filter((m) => m.direction === 'out')
+        .reduce((sum, m) => sum + m.amountLkr, 0);
+      const expectedCashLkr = shift.openingFloatLkr + cashSalesLkr + cashInLkr - cashOutLkr;
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+
+      shift.status = 'closed';
+      shift.closedAt = nowIso;
+      shift.closedByName = actor?.name ?? 'Cashier';
+      shift.cashSalesLkr = cashSalesLkr;
+      shift.cardSalesLkr = cardSalesLkr;
+      shift.expectedCashLkr = expectedCashLkr;
+      shift.countedCashLkr = counted;
+      shift.varianceLkr = counted - expectedCashLkr;
+      if (typeof closingNote === 'string' && closingNote.trim()) {
+        shift.closingNote = closingNote.trim().slice(0, 300);
+      }
+      saveDb(db);
+      res.json({ shift });
+    },
+  );
+
+  app.post(
+    '/api/tenant/cash-shifts/:id/reconcile',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const shift = (db.cashShifts ?? []).find(
+        (s) => s.id === req.params.id && s.restaurantId === restaurantId && s.status !== 'open',
+      );
+      if (!shift) {
+        res.status(404).json({ error: 'Closed cash shift not found.' });
+        return;
+      }
+      const { direction, amountLkr, category, note } = (req.body ?? {}) as {
+        direction?: 'in' | 'out';
+        amountLkr?: number;
+        category?: string;
+        note?: string;
+      };
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      const adjAmount = Math.round(Number(amountLkr) || 0);
+      if ((direction === 'in' || direction === 'out') && adjAmount > 0) {
+        shift.movements.push({
+          id: `mov-${crypto.randomBytes(4).toString('hex')}`,
+          direction,
+          amountLkr: adjAmount,
+          category: String(category ?? 'Owner Adjustment').trim().slice(0, 60),
+          note: String(note ?? '').trim().slice(0, 200) || 'Post-close owner reconciliation',
+          recordedByName: actor?.name ?? 'Owner',
+          recordedByRole: 'restaurant_owner',
+          createdAt: new Date().toISOString(),
+        });
+      }
+      const cashInLkr = shift.movements
+        .filter((m) => m.direction === 'in')
+        .reduce((sum, m) => sum + m.amountLkr, 0);
+      const cashOutLkr = shift.movements
+        .filter((m) => m.direction === 'out')
+        .reduce((sum, m) => sum + m.amountLkr, 0);
+      const expectedCashLkr =
+        shift.openingFloatLkr + (shift.cashSalesLkr ?? 0) + cashInLkr - cashOutLkr;
+      shift.expectedCashLkr = expectedCashLkr;
+      shift.varianceLkr = (shift.countedCashLkr ?? 0) - expectedCashLkr;
+      shift.status = 'reconciled';
+      shift.reconciledByName = actor?.name ?? 'Owner';
+      shift.reconciledAt = new Date().toISOString();
+      shift.reconciliationNote =
+        String(note ?? '').trim().slice(0, 300) || 'Reviewed & reconciled by Owner';
+      saveDb(db);
+      res.json({ shift });
+    },
+  );
+
+  app.get(
+    '/api/tenant/z-report',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const dateStr =
+        typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+          ? req.query.date
+          : new Date().toISOString().slice(0, 10);
+
+      const dayOrders = db.orders.filter(
+        (o) => o.restaurantId === restaurantId && !o.isSandbox && o.createdAt.slice(0, 10) === dateStr,
+      );
+      const validOrders = dayOrders.filter((o) => o.status !== 'cancelled');
+      const cancelledOrders = dayOrders.filter((o) => o.status === 'cancelled');
+
+      const grossFoodLkr = validOrders.reduce((s, o) => s + o.subtotal, 0);
+      const cancelledValueLkr = cancelledOrders.reduce((s, o) => s + o.subtotal, 0);
+
+      const daySessions = db.tableSessions.filter(
+        (s) =>
+          s.restaurantId === restaurantId &&
+          !s.isSandbox &&
+          (s.closedAt ?? s.createdAt).slice(0, 10) === dateStr,
+      );
+      let roomChargesLkr = 0;
+      let serviceChargeLkr = 0;
+      let vatLkr = 0;
+      let cashCollectedLkr = 0;
+      let cardCollectedLkr = 0;
+      let settledBillsCount = 0;
+
+      for (const s of daySessions) {
+        const tbl = db.tables.find((t) => t.id === s.tableId);
+        const isRoom = normalizeLocationType(s.locationType, s.tableNumber) === 'room';
+        const sOrders = validOrders.filter((o) => o.tableId === s.tableId);
+        const sFood = sOrders.reduce((sum, o) => sum + o.subtotal, 0);
+        const bill = calculateFinalBill({
+          foodSubtotal: sFood,
+          isRoom,
+          roomRateLkr: tbl?.roomRateLkr ?? 0,
+          roomRateUnit: tbl?.roomRateUnit ?? 'per_night',
+          nights: s.nights ?? 1,
+          serviceChargePercent: s.waiveServiceCharge
+            ? 0
+            : (restaurant.billingConfig?.serviceChargePercent ?? 0),
+          vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+          applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
+        });
+        if (s.status === 'closed' && s.settlement) {
+          settledBillsCount += 1;
+          cashCollectedLkr += s.settlement.cashAmountLkr;
+          cardCollectedLkr += s.settlement.cardAmountLkr;
+          roomChargesLkr += bill.roomCharge;
+          serviceChargeLkr += bill.serviceCharge;
+          vatLkr += bill.vat;
+        }
+      }
+
+      if (settledBillsCount === 0 && grossFoodLkr > 0) {
+        const est = calculateFinalBill({
+          foodSubtotal: grossFoodLkr,
+          isRoom: false,
+          serviceChargePercent: restaurant.billingConfig?.serviceChargePercent ?? 0,
+          vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+        });
+        serviceChargeLkr = est.serviceCharge;
+        vatLkr = est.vat;
+      }
+
+      const grandTotalLkr = grossFoodLkr + roomChargesLkr + serviceChargeLkr + vatLkr;
+      const unsettledOpenLkr = Math.max(0, grandTotalLkr - (cashCollectedLkr + cardCollectedLkr));
+
+      const itemTotals = new Map<string, { name: string; quantity: number; revenueLkr: number }>();
+      for (const o of validOrders) {
+        for (const it of o.items) {
+          const prev = itemTotals.get(it.name) ?? { name: it.name, quantity: 0, revenueLkr: 0 };
+          prev.quantity += it.quantity;
+          prev.revenueLkr += it.lineTotal;
+          itemTotals.set(it.name, prev);
+        }
+      }
+      const topItems = Array.from(itemTotals.values())
+        .sort((a, b) => b.revenueLkr - a.revenueLkr)
+        .slice(0, 10);
+
+      const dayShifts = (db.cashShifts ?? []).filter(
+        (sh) => sh.restaurantId === restaurantId && sh.openedAt.slice(0, 10) === dateStr,
+      );
+
+      const report: DailyZReport = {
+        date: dateStr,
+        restaurantName: restaurant.name,
+        totalOrders: dayOrders.length,
+        cancelledOrders: cancelledOrders.length,
+        cancelledValueLkr,
+        grossFoodLkr,
+        roomChargesLkr,
+        serviceChargeLkr,
+        vatLkr,
+        grandTotalLkr,
+        cashCollectedLkr,
+        cardCollectedLkr,
+        unsettledOpenLkr,
+        settledBillsCount,
+        topItems,
+        shifts: dayShifts,
+      };
+      res.json({ report });
     },
   );
 
@@ -5401,7 +5833,12 @@ ${compactItems}`;
         role?: UserRole;
         serviceScope?: StaffServiceScope;
       };
-      if (role !== 'kitchen' && role !== 'waiter' && role !== 'restaurant_owner') {
+      if (
+        role !== 'kitchen' &&
+        role !== 'waiter' &&
+        role !== 'cashier' &&
+        role !== 'restaurant_owner'
+      ) {
         res.status(400).json({ error: 'Invalid staff role.' });
         return;
       }

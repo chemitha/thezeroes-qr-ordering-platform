@@ -370,7 +370,9 @@ export function LoginModal({
                               ? '/admin'
                               : role === 'kitchen'
                                 ? '/kitchen'
-                                : '/waiter',
+                                : role === 'cashier'
+                                  ? '/cashier'
+                                  : '/waiter',
                         );
                       }}
                       className="h-8 px-3 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[11px] font-semibold cursor-pointer"

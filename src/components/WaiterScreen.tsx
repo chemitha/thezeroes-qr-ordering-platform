@@ -84,6 +84,8 @@ export function WaiterScreen({
   const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [selectedSession, setSelectedSession] = useState<TableSession | null>(null);
+  const [settleMethod, setSettleMethod] = useState<'cash' | 'card' | 'split'>('cash');
+  const [settleCashInput, setSettleCashInput] = useState('');
   const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>(() => {
     try {
       const saved = sessionStorage.getItem('tz_tab_waiter');
@@ -365,14 +367,24 @@ export function WaiterScreen({
     }
   };
 
-  const closeTableSession = async (sessionId: string) => {
+  const closeTableSession = async (
+    sessionId: string,
+    settlement?: {
+      paymentMethod: 'cash' | 'card' | 'split';
+      cashAmountLkr: number;
+      cardAmountLkr: number;
+      totalAmountLkr: number;
+    },
+  ) => {
     setBusyId(sessionId);
     try {
       await apiRequest<{ session: TableSession }>(
         `/api/tenant/table-sessions/${encodeURIComponent(sessionId)}/close`,
-        { method: 'POST', token: session.token },
+        { method: 'POST', token: session.token, ...(settlement ? { body: settlement } : {}) },
       );
       setTableSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setSettleMethod('cash');
+      setSettleCashInput('');
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to close table session.');
@@ -1356,6 +1368,72 @@ export function WaiterScreen({
                       </span>
                     </div>
 
+                    {/* 1-Tap Payment Method Selector */}
+                    <div className="space-y-2 pb-1">
+                      <div className="text-[11px] font-semibold text-[#3C3C43]/75">
+                        Payment Method
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'cash', label: 'Cash' },
+                            { id: 'card', label: 'Card' },
+                            { id: 'split', label: 'Split' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setSettleMethod(opt.id);
+                              if (opt.id === 'split' && !settleCashInput) {
+                                setSettleCashInput(String(Math.round(bill.grandTotal / 2)));
+                              }
+                            }}
+                            className={`h-9 rounded-xl text-xs font-semibold cursor-pointer transition ${
+                              settleMethod === opt.id
+                                ? 'bg-black text-white'
+                                : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      {settleMethod === 'split' && (() => {
+                        const cashPart = Math.max(
+                          0,
+                          Math.min(bill.grandTotal, Math.round(Number(settleCashInput) || 0)),
+                        );
+                        const cardPart = Math.max(0, bill.grandTotal - cashPart);
+                        return (
+                          <div className="grid grid-cols-2 gap-2 text-xs pt-0.5">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-[#3C3C43]/70 mb-0.5">
+                                Cash Paid (LKR)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={bill.grandTotal}
+                                value={settleCashInput}
+                                onChange={(e) => setSettleCashInput(e.target.value)}
+                                className="w-full h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs font-semibold tabular-nums"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-[#3C3C43]/70 mb-0.5">
+                                Card Remainder
+                              </label>
+                              <div className="h-9 px-3 rounded-xl bg-[#F2F2F7]/70 border border-black/6 flex items-center text-xs font-bold tabular-nums text-black">
+                                {formatLkr(cardPart)}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+
                     <div className="flex items-center gap-2">
                       {restaurant?.printerConfig?.enabled && (
                         <button
@@ -1386,8 +1464,21 @@ export function WaiterScreen({
                         disabled={busyId === selectedSession.id || hasUnserved}
                         onClick={() => {
                           const id = selectedSession.id;
+                          const total = bill.grandTotal;
+                          const cashPart =
+                            settleMethod === 'card'
+                              ? 0
+                              : settleMethod === 'split'
+                                ? Math.max(0, Math.min(total, Math.round(Number(settleCashInput) || 0)))
+                                : total;
+                          const cardPart = Math.max(0, total - cashPart);
                           setSelectedSession(null);
-                          void closeTableSession(id);
+                          void closeTableSession(id, {
+                            paymentMethod: settleMethod,
+                            cashAmountLkr: cashPart,
+                            cardAmountLkr: cardPart,
+                            totalAmountLkr: total,
+                          });
                         }}
                         className="flex-1 h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
                       >

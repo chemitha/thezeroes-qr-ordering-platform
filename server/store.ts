@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   BackupMeta,
   CafeTable,
+  CashShiftRecord,
   Category,
   ErrorLogEntry,
   GameScoreEntry,
@@ -96,6 +97,7 @@ export interface DatabaseState {
   privacyRequests?: PrivacyRequest[];
   saNotifications?: SuperAdminNotification[];
   backupSnapshots?: Array<BackupMeta & { contentJson: string }>;
+  cashShifts?: CashShiftRecord[];
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
@@ -1269,6 +1271,10 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   }
   if (!Array.isArray(state.backupSnapshots)) {
     state.backupSnapshots = [];
+    changed = true;
+  }
+  if (!Array.isArray(state.cashShifts)) {
+    state.cashShifts = [];
     changed = true;
   }
   if (!state.superAdminSecurity || typeof state.superAdminSecurity !== 'object') {

@@ -7,7 +7,9 @@ import {
   ChefHat,
   ChevronLeft,
   ClipboardList,
+  Download,
   ExternalLink,
+  FileText,
   Fingerprint,
   Gamepad2,
   GripVertical,
@@ -31,6 +33,7 @@ import {
   Upload,
   Users,
   UtensilsCrossed,
+  Wallet,
   X,
 } from 'lucide-react';
 import { resolveSmartFeaturedItemIds } from '../shared/analytics';
@@ -51,7 +54,9 @@ import {
 import type {
   AuthSession,
   CafeTable,
+  CashShiftRecord,
   Category,
+  DailyZReport,
   FeedbackStatus,
   GameScoreEntry,
   GuestFeedback,
@@ -247,6 +252,64 @@ export function RestaurantAdmin({
   const [deactivateReason, setDeactivateReason] = useState('');
   const [deactivateConfirmText, setDeactivateConfirmText] = useState('');
   const [deactivateBusy, setDeactivateBusy] = useState(false);
+  const [zReportOpen, setZReportOpen] = useState(false);
+  const [zReportDate, setZReportDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [zReportData, setZReportData] = useState<DailyZReport | null>(null);
+  const [zReportBusy, setZReportBusy] = useState(false);
+  const [reconcileShift, setReconcileShift] = useState<CashShiftRecord | null>(null);
+  const [reconcileDir, setReconcileDir] = useState<'out' | 'in'>('out');
+  const [reconcileAmount, setReconcileAmount] = useState('');
+  const [reconcileCategory, setReconcileCategory] = useState('Owner Withdrawal');
+  const [reconcileNote, setReconcileNote] = useState('');
+  const [reconcileBusy, setReconcileBusy] = useState(false);
+
+  const loadZReport = useCallback(
+    async (dateStr: string) => {
+      setZReportBusy(true);
+      try {
+        const res = await apiRequest<{ report: DailyZReport }>(
+          `/api/tenant/z-report?date=${encodeURIComponent(dateStr)}`,
+          { token: session.token },
+        );
+        setZReportData(res.report);
+      } catch (err) {
+        handleApiError(err, 'Could not load End-of-Day Z-Report.');
+      } finally {
+        setZReportBusy(false);
+      }
+    },
+    [session.token],
+  );
+
+  const handleReconcileShiftSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reconcileShift) return;
+    setReconcileBusy(true);
+    try {
+      await apiRequest(
+        `/api/tenant/cash-shifts/${encodeURIComponent(reconcileShift.id)}/reconcile`,
+        {
+          method: 'POST',
+          token: session.token,
+          body: {
+            direction: reconcileDir,
+            amountLkr: Math.max(0, Math.round(Number(reconcileAmount) || 0)),
+            category: reconcileCategory.trim() || 'Owner Adjustment',
+            note: reconcileNote.trim() || 'Reconciled by Owner',
+          },
+        },
+      );
+      setReconcileShift(null);
+      setReconcileAmount('');
+      setReconcileNote('');
+      setStatusNotice({ message: 'Cash shift reconciled and updated in Z-Report.' });
+      await loadZReport(zReportDate);
+    } catch (err) {
+      handleApiError(err, 'Could not reconcile shift.');
+    } finally {
+      setReconcileBusy(false);
+    }
+  };
   const hasAdminWebauthn =
     (session.user.passkeyCount ?? 0) > 0 || adminPasskeys.length > 0;
 
@@ -2292,6 +2355,18 @@ export function RestaurantAdmin({
               <Users className="w-4 h-4 shrink-0" />
               {!sidebarCollapsed && <span className="truncate">Open Waiter &amp; Runner</span>}
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/cashier')}
+              title="Open Cashier POS"
+              aria-label="Open Cashier POS"
+              className={`w-full h-9 px-3 rounded-[10px] bg-[#34C759]/12 hover:bg-[#34C759]/20 text-xs font-semibold text-[#15803D] flex items-center ${
+                sidebarCollapsed ? 'justify-center' : 'justify-start gap-2'
+              } cursor-pointer ios-press`}
+            >
+              <Wallet className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Open Cashier POS</span>}
+            </button>
           </>
         }
       />
@@ -3191,6 +3266,81 @@ export function RestaurantAdmin({
                     onSelect={setOrderChannelFilter}
                   />
                 )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZReportOpen(true);
+                      void loadZReport(zReportDate);
+                    }}
+                    className="h-8 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    End-of-Day Z-Report
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rows = filteredOrders;
+                      const headers = [
+                        'Order Number',
+                        'Date/Time',
+                        'Location',
+                        'Channel',
+                        'Status',
+                        'Items',
+                        'Subtotal LKR',
+                      ];
+                      const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                      const lines = [
+                        headers.join(','),
+                        ...rows.map((o) =>
+                          [
+                            o.orderNumber,
+                            new Date(o.createdAt).toLocaleString(),
+                            formatLocationTitle(o.locationType, o.tableNumber),
+                            o.locationType ?? 'table',
+                            o.status,
+                            o.items.map((it) => `${it.quantity}x ${it.name}`).join('; '),
+                            o.subtotal,
+                          ]
+                            .map(esc)
+                            .join(','),
+                        ),
+                      ];
+                      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `orders-${data.restaurant.slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="h-8 px-3 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ios-press"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const blob = new Blob([JSON.stringify(filteredOrders, null, 2)], {
+                        type: 'application/json',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `orders-${data.restaurant.slug}-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="h-8 px-3 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ios-press"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    JSON
+                  </button>
+                </div>
               </div>
 
               <div className="bg-white border border-black/8 rounded-2xl overflow-hidden">
@@ -3747,14 +3897,15 @@ export function RestaurantAdmin({
                         options={[
                           { value: 'kitchen', label: 'Kitchen Staff' },
                           { value: 'waiter', label: 'Waiter / Runner' },
+                          { value: 'cashier', label: 'Cashier (Counter POS)' },
                           { value: 'restaurant_owner', label: 'Co-Owner', dividerBefore: true },
                         ]}
                       />
                       <CustomDropdown
                         ariaLabel="New staff service channel"
-                        disabled={!canSwitchMode || staffRole === 'restaurant_owner'}
+                        disabled={!canSwitchMode || staffRole === 'restaurant_owner' || staffRole === 'cashier'}
                         value={
-                          staffRole === 'restaurant_owner'
+                          staffRole === 'restaurant_owner' || staffRole === 'cashier'
                             ? 'both'
                             : provisionedMode === 'tables'
                               ? 'tables'
@@ -5744,6 +5895,294 @@ export function RestaurantAdmin({
             </div>
           </form>
         )}
+      </IosSheet>
+
+      {/* End-of-Day Z-Report & Cash Shift Reconciliation Sheet */}
+      <IosSheet
+        open={zReportOpen}
+        onClose={() => {
+          setZReportOpen(false);
+          setReconcileShift(null);
+        }}
+        ariaLabel="End-of-Day Z-Report"
+        maxWidthClass="sm:max-w-xl"
+      >
+        <div className="p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-black flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[#007AFF]" />
+                End-of-Day Z-Report
+              </h2>
+              <p className="text-xs text-[#3C3C43]/70">
+                Daily accounting summary, Cash vs. Card totals &amp; Cash Drawer reconciliation.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setZReportOpen(false);
+                setReconcileShift(null);
+              }}
+              className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <input
+              type="date"
+              value={zReportDate}
+              onChange={(e) => {
+                setZReportDate(e.target.value);
+                void loadZReport(e.target.value);
+              }}
+              className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs font-semibold text-black"
+            />
+            {zReportData && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void printThermalDocument(data.restaurant.printerConfig, {
+                      kind: 'z_report',
+                      report: zReportData,
+                    }).catch((err) => handleApiError(err, 'Z-Report print failed.'))
+                  }
+                  className="h-9 px-3.5 rounded-full bg-black text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Z-Report
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(zReportData, null, 2)], {
+                      type: 'application/json',
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `z-report-${data.restaurant.slug}-${zReportData.date}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="h-9 px-3.5 rounded-full bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  JSON
+                </button>
+              </div>
+            )}
+          </div>
+
+          {zReportBusy || !zReportData ? (
+            <div className="py-10 text-center text-xs text-[#3C3C43]/65">Loading Z-Report...</div>
+          ) : (
+            <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] text-[#3C3C43]/65 font-semibold">Grand Total</div>
+                  <div className="text-sm font-extrabold text-black tabular-nums mt-0.5">
+                    {formatLkr(zReportData.grandTotalLkr)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#34C759]/10 p-3">
+                  <div className="text-[10px] text-[#15803D] font-semibold">Cash Collected</div>
+                  <div className="text-sm font-extrabold text-[#15803D] tabular-nums mt-0.5">
+                    {formatLkr(zReportData.cashCollectedLkr)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#007AFF]/10 p-3">
+                  <div className="text-[10px] text-[#007AFF] font-semibold">Card Collected</div>
+                  <div className="text-sm font-extrabold text-[#007AFF] tabular-nums mt-0.5">
+                    {formatLkr(zReportData.cardCollectedLkr)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] text-[#3C3C43]/65 font-semibold">Orders / Void</div>
+                  <div className="text-sm font-extrabold text-black tabular-nums mt-0.5">
+                    {zReportData.totalOrders} / {zReportData.cancelledOrders}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#F2F2F7] p-4 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#3C3C43]/75">Food &amp; Beverage</span>
+                  <span className="font-semibold tabular-nums">{formatLkr(zReportData.grossFoodLkr)}</span>
+                </div>
+                {zReportData.roomChargesLkr > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-[#3C3C43]/75">Room Stay Charges</span>
+                    <span className="font-semibold tabular-nums">{formatLkr(zReportData.roomChargesLkr)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-[#3C3C43]/75">Service Charge Collected</span>
+                  <span className="font-semibold tabular-nums">{formatLkr(zReportData.serviceChargeLkr)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#3C3C43]/75">VAT / Tax Collected</span>
+                  <span className="font-semibold tabular-nums">{formatLkr(zReportData.vatLkr)}</span>
+                </div>
+                {zReportData.unsettledOpenLkr > 0 && (
+                  <div className="flex justify-between text-[#C96A00] pt-1 border-t border-black/6">
+                    <span>Open / Unsettled Bills</span>
+                    <span className="font-bold tabular-nums">{formatLkr(zReportData.unsettledOpenLkr)}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Cash Drawer Shifts for this date */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-black">
+                  Cash Drawer Shifts ({zReportData.shifts.length})
+                </div>
+                {zReportData.shifts.length === 0 ? (
+                  <div className="rounded-xl bg-[#F2F2F7] p-3 text-xs text-[#3C3C43]/65">
+                    No cash drawer shifts recorded for {zReportData.date}. Open Cashier POS to track shifts.
+                  </div>
+                ) : (
+                  zReportData.shifts.map((sh) => (
+                    <div
+                      key={sh.id}
+                      className="rounded-2xl border border-black/8 p-3.5 text-xs space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-bold text-black">
+                          Opened by {sh.openedByName} · {new Date(sh.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            sh.status === 'reconciled'
+                              ? 'bg-[#34C759]/15 text-[#15803D]'
+                              : sh.status === 'closed' && (sh.varianceLkr ?? 0) !== 0
+                                ? 'bg-[#FF9500]/15 text-[#C96A00]'
+                                : 'bg-[#007AFF]/12 text-[#007AFF]'
+                          }`}
+                        >
+                          {sh.status === 'closed' && (sh.varianceLkr ?? 0) !== 0
+                            ? 'Variance Noted'
+                            : sh.status}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px] bg-[#F2F2F7] rounded-xl p-2.5">
+                        <div>
+                          <div className="text-[#3C3C43]/60">Float</div>
+                          <div className="font-bold tabular-nums">{formatLkr(sh.openingFloatLkr)}</div>
+                        </div>
+                        <div>
+                          <div className="text-[#3C3C43]/60">Expected</div>
+                          <div className="font-bold tabular-nums">
+                            {sh.expectedCashLkr !== undefined ? formatLkr(sh.expectedCashLkr) : 'Open'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[#3C3C43]/60">Variance</div>
+                          <div className="font-bold tabular-nums">
+                            {sh.varianceLkr !== undefined
+                              ? `${sh.varianceLkr >= 0 ? '+' : ''}${formatLkr(sh.varianceLkr)}`
+                              : '—'}
+                          </div>
+                        </div>
+                      </div>
+                      {sh.closingNote && (
+                        <div className="text-[11px] text-[#3C3C43]/80">
+                          <strong>Cashier Note:</strong> {sh.closingNote}
+                        </div>
+                      )}
+                      {sh.reconciliationNote && (
+                        <div className="text-[11px] text-[#15803D]">
+                          <strong>Reconciled by {sh.reconciledByName}:</strong> {sh.reconciliationNote}
+                        </div>
+                      )}
+                      {sh.status === 'closed' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReconcileShift(sh);
+                            setReconcileDir((sh.varianceLkr ?? 0) < 0 ? 'out' : 'in');
+                            setReconcileAmount(
+                              sh.varianceLkr ? String(Math.abs(sh.varianceLkr)) : '',
+                            );
+                            setReconcileCategory('Owner Withdrawal');
+                            setReconcileNote('');
+                          }}
+                          className="h-8 px-3 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                        >
+                          Reconcile / Add Missing Entry
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {reconcileShift && (
+                <form
+                  onSubmit={handleReconcileShiftSubmit}
+                  className="rounded-2xl bg-[#007AFF]/[0.06] border border-[#007AFF]/20 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-bold text-[#007AFF]">
+                      Owner Post-Close Reconciliation
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReconcileShift(null)}
+                      className="text-xs text-[#3C3C43] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <CustomDropdown
+                      value={reconcileDir}
+                      onChange={(val) => setReconcileDir(val === 'in' ? 'in' : 'out')}
+                      ariaLabel="Adjustment direction"
+                      options={[
+                        { value: 'out', label: 'Missed Cash Out (e.g. Owner took cash)' },
+                        { value: 'in', label: 'Missed Cash In (e.g. Extra change)' },
+                      ]}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={reconcileAmount}
+                      onChange={(e) => setReconcileAmount(e.target.value)}
+                      placeholder="Adjustment Amount (LKR, 0 = note only)"
+                      className="h-10 px-3 rounded-xl bg-white border border-black/10 text-xs tabular-nums"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={reconcileCategory}
+                    onChange={(e) => setReconcileCategory(e.target.value)}
+                    placeholder="Category (e.g. Owner Withdrawal, Supplier Receipt)"
+                    className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={reconcileNote}
+                    onChange={(e) => setReconcileNote(e.target.value)}
+                    placeholder="Owner note (e.g. Confirmed I took LKR 2,000 for groceries)"
+                    className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={reconcileBusy}
+                    className="w-full h-9 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {reconcileBusy ? 'Saving...' : 'Mark Shift Reconciled'}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
       </IosSheet>
 
       <IosSheet
