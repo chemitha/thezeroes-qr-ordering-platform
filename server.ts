@@ -51,10 +51,12 @@ import type {
   OrderStatus,
   PublicTableSessionState,
   Restaurant,
+  SaNotificationKind,
   SelectedOption,
   ServiceLocationType,
   ServiceMode,
   StaffServiceScope,
+  SuperAdminNotification,
   TableAccessRequest,
   TableRequest,
   TableRequestType,
@@ -2356,6 +2358,49 @@ ${compactItems}`;
       status: 401,
       error: 'Invalid Super Admin credentials or passkey.',
     };
+  };
+
+  const isValidContactPhone = (raw: unknown): boolean => {
+    const str = String(raw ?? '').trim();
+    return str.replace(/\D/g, '').length >= 7;
+  };
+
+  const recordSaNotification = (
+    db: ReturnType<typeof loadDb>,
+    entry: {
+      kind: SaNotificationKind;
+      severity?: 'info' | 'warning' | 'critical';
+      title: string;
+      message: string;
+      restaurantId?: string;
+      restaurantName?: string;
+      contactPhone?: string;
+      actorEmail: string;
+      actorRole: UserRole;
+      actionRequired?: boolean;
+    },
+  ): SuperAdminNotification => {
+    if (!Array.isArray(db.saNotifications)) db.saNotifications = [];
+    const item: SuperAdminNotification = {
+      id: `san-${crypto.randomBytes(5).toString('hex')}`,
+      kind: entry.kind,
+      severity: entry.severity ?? 'info',
+      title: entry.title,
+      message: entry.message,
+      ...(entry.restaurantId ? { restaurantId: entry.restaurantId } : {}),
+      ...(entry.restaurantName ? { restaurantName: entry.restaurantName } : {}),
+      ...(entry.contactPhone ? { contactPhone: entry.contactPhone } : {}),
+      actorEmail: entry.actorEmail,
+      actorRole: entry.actorRole,
+      read: false,
+      ...(entry.actionRequired ? { actionRequired: true, resolved: false } : {}),
+      createdAt: new Date().toISOString(),
+    };
+    db.saNotifications.unshift(item);
+    if (db.saNotifications.length > 500) {
+      db.saNotifications = db.saNotifications.slice(0, 500);
+    }
+    return item;
   };
 
   const verifyStepUpPasskey = async (
@@ -5191,7 +5236,12 @@ ${compactItems}`;
         restaurant.address = patch.address.trim().slice(0, 140);
       }
       if (typeof patch.contactPhone === 'string') {
-        restaurant.contactPhone = patch.contactPhone.trim().slice(0, 40);
+        const cleanedPhone = patch.contactPhone.trim().slice(0, 40);
+        if (!isValidContactPhone(cleanedPhone)) {
+          res.status(400).json({ error: 'A valid Contact Phone number (at least 7 digits) is required.' });
+          return;
+        }
+        restaurant.contactPhone = cleanedPhone;
       }
       if (typeof patch.contactEmail === 'string') {
         restaurant.contactEmail = patch.contactEmail.trim().slice(0, 80);
@@ -5232,10 +5282,26 @@ ${compactItems}`;
         restaurant.isOpen = patch.isOpen;
       }
       if (patch.onboardingCompleted === true) {
+        if (!isValidContactPhone(restaurant.contactPhone)) {
+          res.status(400).json({ error: 'Please enter a valid Contact Phone number before unlocking your store.' });
+          return;
+        }
         restaurant.onboardingCompleted = true;
         db.authTokens = (db.authTokens ?? []).filter(
           (t) => !(t.kind === 'unlock_property' && t.restaurantId === restaurantId),
         );
+        const actor = db.users.find((u) => u.id === req.authUser?.userId);
+        recordSaNotification(db, {
+          kind: 'tenant_event',
+          severity: 'info',
+          title: `Store Unlocked: ${restaurant.name}`,
+          message: `${actor?.name ?? 'Owner'} (${actor?.email ?? restaurant.contactEmail}) completed setup and unlocked ${restaurant.name}.`,
+          restaurantId: restaurant.id,
+          restaurantName: restaurant.name,
+          contactPhone: restaurant.contactPhone,
+          actorEmail: actor?.email ?? restaurant.contactEmail,
+          actorRole: 'restaurant_owner',
+        });
       }
       if (typeof patch.gamesEnabled === 'boolean') {
         restaurant.gamesEnabled = patch.gamesEnabled;
@@ -5546,7 +5612,300 @@ ${compactItems}`;
         backups: listBackups(),
         platformConfig: db.platformConfig,
         privacyRequests: db.privacyRequests ?? [],
+        saNotifications: (db.saNotifications ?? []).slice(0, 200),
       });
+    },
+  );
+
+  // Admin Security: Request Store Deactivation (requires SA approval)
+  app.post(
+    '/api/tenant/request-deactivation',
+    requireAuth(['restaurant_owner']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const reason = String((req.body ?? {}).reason ?? '').trim().slice(0, 400);
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!restaurant || !actor) {
+        res.status(404).json({ error: 'Property or owner account not found.' });
+        return;
+      }
+      if (!isValidContactPhone(restaurant.contactPhone)) {
+        res.status(400).json({
+          error: 'Please set a valid Contact Phone in Settings & Staff before requesting deactivation so Super Admin can verify with you.',
+        });
+        return;
+      }
+      restaurant.pendingDeactivation = {
+        requestedAt: new Date().toISOString(),
+        requestedByEmail: actor.email,
+        requestedByName: actor.name,
+        contactPhone: restaurant.contactPhone,
+        reason: reason || 'Owner requested store deactivation',
+      };
+      recordSaNotification(db, {
+        kind: 'deactivation_request',
+        severity: 'critical',
+        title: `Deactivation Requested: ${restaurant.name}`,
+        message: `${actor.name} (${actor.email}) requested to deactivate ${restaurant.name}. Call ${restaurant.contactPhone} to confirm. Reason: ${restaurant.pendingDeactivation.reason}`,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        contactPhone: restaurant.contactPhone,
+        actorEmail: actor.email,
+        actorRole: 'restaurant_owner',
+        actionRequired: true,
+      });
+      saveDb(db);
+      res.json({ restaurant });
+    },
+  );
+
+  app.post(
+    '/api/tenant/cancel-deactivation',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!restaurant || !actor) {
+        res.status(404).json({ error: 'Property not found.' });
+        return;
+      }
+      restaurant.pendingDeactivation = null;
+      for (const n of db.saNotifications ?? []) {
+        if (
+          n.kind === 'deactivation_request' &&
+          n.restaurantId === restaurant.id &&
+          !n.resolved
+        ) {
+          n.resolved = true;
+          n.resolutionNote = 'Withdrawn by store owner';
+        }
+      }
+      recordSaNotification(db, {
+        kind: 'tenant_event',
+        severity: 'info',
+        title: `Deactivation Withdrawn: ${restaurant.name}`,
+        message: `${actor.name} (${actor.email}) cancelled the deactivation request for ${restaurant.name}.`,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        contactPhone: restaurant.contactPhone,
+        actorEmail: actor.email,
+        actorRole: 'restaurant_owner',
+      });
+      saveDb(db);
+      res.json({ restaurant });
+    },
+  );
+
+  // Admin Security: Hybrid Ownership Transfer (confirmed Co-Admin OR external email invite)
+  app.post(
+    '/api/tenant/transfer-ownership',
+    requireAuth(['restaurant_owner']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const targetEmail = String((req.body ?? {}).targetEmail ?? '').trim().toLowerCase();
+      if (!targetEmail || !targetEmail.includes('@')) {
+        res.status(400).json({ error: 'A valid recipient email address is required.' });
+        return;
+      }
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!restaurant || !actor) {
+        res.status(404).json({ error: 'Property or owner not found.' });
+        return;
+      }
+      if (actor.email.toLowerCase() === targetEmail) {
+        res.status(400).json({ error: 'You are already the owner of this property.' });
+        return;
+      }
+      const existingConfirmedCoAdmin = db.users.find(
+        (u) =>
+          u.email.toLowerCase() === targetEmail &&
+          u.role === 'restaurant_owner' &&
+          u.active &&
+          u.emailVerified !== false &&
+          (u.restaurantId === restaurant.id || u.managedRestaurantIds?.includes(restaurant.id)),
+      );
+      if (existingConfirmedCoAdmin) {
+        restaurant.contactEmail = existingConfirmedCoAdmin.email;
+        existingConfirmedCoAdmin.restaurantId = restaurant.id;
+        existingConfirmedCoAdmin.managedRestaurantIds = Array.from(
+          new Set([...(existingConfirmedCoAdmin.managedRestaurantIds ?? []), restaurant.id]),
+        );
+        recordSaNotification(db, {
+          kind: 'ownership_transfer',
+          severity: 'warning',
+          title: `Ownership Transferred: ${restaurant.name}`,
+          message: `${actor.name} (${actor.email}) transferred primary ownership of ${restaurant.name} to confirmed Co-Admin ${existingConfirmedCoAdmin.name} (${existingConfirmedCoAdmin.email}).`,
+          restaurantId: restaurant.id,
+          restaurantName: restaurant.name,
+          contactPhone: restaurant.contactPhone,
+          actorEmail: actor.email,
+          actorRole: 'restaurant_owner',
+        });
+        saveDb(db);
+        res.json({
+          mode: 'instant_coadmin',
+          restaurant,
+          message: `Primary ownership transferred to ${existingConfirmedCoAdmin.name} (${existingConfirmedCoAdmin.email}).`,
+        });
+        return;
+      }
+
+      const token = crypto.randomBytes(24).toString('hex');
+      const now = new Date();
+      if (!db.authTokens) db.authTokens = [];
+      db.authTokens.push({
+        id: `tok-${crypto.randomBytes(5).toString('hex')}`,
+        userId: actor.id,
+        restaurantId: restaurant.id,
+        kind: 'accept_ownership',
+        token,
+        newEmail: targetEmail,
+        expiresAt: new Date(now.getTime() + 72 * 3600 * 1000).toISOString(),
+        createdAt: now.toISOString(),
+      });
+      const acceptUrl = `${getBaseOrigin(req)}/?acceptOwnership=${encodeURIComponent(token)}`;
+      const emailResult = await sendPlatformEmail({
+        to: targetEmail,
+        subject: `Ownership Transfer Invitation — ${restaurant.name} (TheZeroes)`,
+        html: `<p><strong>${actor.name}</strong> has invited you to take over ownership of <strong>${restaurant.name}</strong> on TheZeroes.</p><p><a href="${acceptUrl}">Click here to accept ownership and set up your login</a> (expires in 72 hours).</p>`,
+      });
+      recordSaNotification(db, {
+        kind: 'ownership_transfer',
+        severity: 'warning',
+        title: `Ownership Transfer Invited: ${restaurant.name}`,
+        message: `${actor.name} (${actor.email}) sent an ownership transfer invitation for ${restaurant.name} to ${targetEmail}.`,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        contactPhone: restaurant.contactPhone,
+        actorEmail: actor.email,
+        actorRole: 'restaurant_owner',
+      });
+      saveDb(db);
+      res.json({
+        mode: 'email_invite',
+        acceptUrl,
+        targetEmail,
+        emailSent: emailResult.ok,
+        message: emailResult.ok
+          ? `Ownership acceptance link sent to ${targetEmail}.`
+          : `Transfer link generated for ${targetEmail} (copy and share directly).`,
+      });
+    },
+  );
+
+  // Super Admin Notifications & Deactivation Decisions
+  app.get(
+    '/api/super/notifications',
+    requireAuth(['super_admin']),
+    (_req: AuthedRequest, res) => {
+      const db = loadDb();
+      const items = (db.saNotifications ?? []).slice(0, 200);
+      res.json({
+        notifications: items,
+        unreadCount: items.filter((n) => !n.read).length,
+      });
+    },
+  );
+
+  app.patch(
+    '/api/super/notifications/:id/read',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const item = (db.saNotifications ?? []).find((n) => n.id === req.params.id);
+      if (!item) {
+        res.status(404).json({ error: 'Notification not found.' });
+        return;
+      }
+      item.read = true;
+      saveDb(db);
+      res.json({ ok: true });
+    },
+  );
+
+  app.post(
+    '/api/super/notifications/read-all',
+    requireAuth(['super_admin']),
+    (_req: AuthedRequest, res) => {
+      const db = loadDb();
+      for (const n of db.saNotifications ?? []) {
+        n.read = true;
+      }
+      saveDb(db);
+      res.json({ ok: true });
+    },
+  );
+
+  app.post(
+    '/api/super/restaurants/:id/deactivation-decision',
+    requireAuth(['super_admin']),
+    async (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      if (!requester || requester.isCoSuperAdmin) {
+        res.status(403).json({ error: 'Only the Primary Super Admin can approve or reject store deactivations.' });
+        return;
+      }
+      const { decision, note, passkey } = (req.body ?? {}) as {
+        decision?: 'approve' | 'reject';
+        note?: string;
+        passkey?: string;
+      };
+      if (!(await verifyStepUpPasskey(db, req, res, requester, passkey))) return;
+      const restaurant = db.restaurants.find((r) => r.id === req.params.id);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Property not found.' });
+        return;
+      }
+      if (decision !== 'approve' && decision !== 'reject') {
+        res.status(400).json({ error: 'Decision must be "approve" or "reject".' });
+        return;
+      }
+      const cleanNote = String(note ?? '').trim().slice(0, 300);
+      if (decision === 'approve') {
+        restaurant.isActive = false;
+        restaurant.isOpen = false;
+      }
+      restaurant.pendingDeactivation = null;
+      for (const n of db.saNotifications ?? []) {
+        if (
+          n.kind === 'deactivation_request' &&
+          n.restaurantId === restaurant.id &&
+          !n.resolved
+        ) {
+          n.resolved = true;
+          n.read = true;
+          n.resolutionNote =
+            decision === 'approve'
+              ? `Approved by ${requester.email}${cleanNote ? `: ${cleanNote}` : ''}`
+              : `Rejected by ${requester.email}${cleanNote ? `: ${cleanNote}` : ''}`;
+        }
+      }
+      recordSaNotification(db, {
+        kind: 'sa_action',
+        severity: decision === 'approve' ? 'warning' : 'info',
+        title:
+          decision === 'approve'
+            ? `Deactivation Approved: ${restaurant.name}`
+            : `Deactivation Rejected: ${restaurant.name}`,
+        message: `${requester.email} ${decision === 'approve' ? 'approved deactivation of' : 'rejected deactivation for'} ${restaurant.name}.${cleanNote ? ` Note: ${cleanNote}` : ''}`,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        contactPhone: restaurant.contactPhone,
+        actorEmail: requester.email,
+        actorRole: 'super_admin',
+      });
+      saveDb(db);
+      res.json({ restaurant });
     },
   );
 
@@ -5837,6 +6196,10 @@ ${compactItems}`;
         res.status(400).json({ error: 'Valid owner email is required.' });
         return;
       }
+      if (!isValidContactPhone(contactPhone)) {
+        res.status(400).json({ error: 'A valid Contact Phone number (at least 7 digits) is required.' });
+        return;
+      }
       const existingOwner = db.users.find((u) => u.email.toLowerCase() === cleanOwnerEmail);
       if (existingOwner && existingOwner.role !== 'restaurant_owner') {
         res.status(409).json({ error: 'This email belongs to a staff or Super Admin account.' });
@@ -5957,11 +6320,24 @@ ${compactItems}`;
           </div>
         `,
       });
+      const saCreator = db.users.find((u) => u.id === req.authUser?.userId);
+      recordSaNotification(db, {
+        kind: 'sa_action',
+        severity: 'info',
+        title: `Property Provisioned: ${restaurant.name}`,
+        message: `${saCreator?.email ?? 'Super Admin'} provisioned ${restaurant.name} (${restaurant.slug}) for ${cleanOwnerEmail}.`,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        contactPhone: restaurant.contactPhone,
+        actorEmail: saCreator?.email ?? 'super_admin',
+        actorRole: 'super_admin',
+      });
       saveDb(db);
 
       res.status(201).json({
         restaurant,
         owner: finalOwner ? toPublicUser(finalOwner) : null,
+        unlockUrl,
         emailSent: emailResult.ok,
         emailError: emailResult.error,
       });
@@ -6109,6 +6485,17 @@ ${compactItems}`;
         );
       }
 
+      recordSaNotification(db, {
+        kind: 'sa_action',
+        severity: typeof isActive === 'boolean' && !isActive ? 'warning' : 'info',
+        title: `Property Updated: ${restaurant.name}`,
+        message: `${requester?.email ?? 'Super Admin'} updated ${restaurant.name}${typeof isActive === 'boolean' ? ` (active: ${isActive})` : ''}${extendTrialDays ? ` (+${extendTrialDays}d trial)` : ''}.`,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        contactPhone: restaurant.contactPhone,
+        actorEmail: requester?.email ?? 'super_admin',
+        actorRole: 'super_admin',
+      });
       saveDb(db);
       broadcastToRestaurant(restaurant.id, {
         type: 'restaurant:updated',

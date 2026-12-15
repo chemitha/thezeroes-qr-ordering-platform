@@ -15,6 +15,7 @@ import type {
   PushSubscriptionRecord,
   Restaurant,
   StaffUser,
+  SuperAdminNotification,
   TableAccessRequest,
   TableRequest,
   TableSession,
@@ -50,8 +51,16 @@ export interface AuthEmailToken {
   id: string;
   userId: string;
   restaurantId?: string;
-  kind: 'verify_email' | 'reset_password' | 'unlock_property' | 'sa_unlock';
+  kind:
+    | 'verify_email'
+    | 'reset_password'
+    | 'unlock_property'
+    | 'sa_unlock'
+    | 'confirm_email_change'
+    | 'accept_ownership';
   token: string;
+  newEmail?: string;
+  targetName?: string;
   expiresAt: string;
   createdAt: string;
 }
@@ -85,6 +94,7 @@ export interface DatabaseState {
   webauthnChallenges?: Record<string, { challenge: string; expiresAt: number }>;
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
+  saNotifications?: SuperAdminNotification[];
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
@@ -1250,6 +1260,10 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   }
   if (!Array.isArray(state.feedbacks)) {
     state.feedbacks = [];
+    changed = true;
+  }
+  if (!Array.isArray(state.saNotifications)) {
+    state.saNotifications = [];
     changed = true;
   }
   if (!state.superAdminSecurity || typeof state.superAdminSecurity !== 'object') {

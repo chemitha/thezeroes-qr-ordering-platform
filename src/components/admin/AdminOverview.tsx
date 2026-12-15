@@ -29,7 +29,8 @@ export type AdminSectionId =
   | 'tables'
   | 'orders'
   | 'suggestions'
-  | 'settings';
+  | 'settings'
+  | 'security';
 
 interface AdminOverviewProps {
   activeMode: ServiceMode;

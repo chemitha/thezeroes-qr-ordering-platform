@@ -4,6 +4,8 @@ import { startRegistration } from '@simplewebauthn/browser';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   DatabaseBackup,
@@ -11,6 +13,7 @@ import {
   Fingerprint,
   Lock,
   Pencil,
+  Phone,
   Plus,
   Search,
   ShieldAlert,
@@ -37,6 +40,7 @@ import type {
   Restaurant,
   ServiceMode,
   StaffUser,
+  SuperAdminNotification,
   ThemePreference,
 } from '../shared/types';
 import { ApiError, apiRequest } from '../utils/api';
@@ -70,6 +74,7 @@ interface SuperOverviewResponse {
   backups: BackupMeta[];
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
+  saNotifications?: SuperAdminNotification[];
 }
 
 interface SuperAdminConsoleProps {
@@ -95,12 +100,13 @@ export function SuperAdminConsole({
   const isCoSuper = Boolean(session.user.isCoSuperAdmin);
   const [data, setData] = useState<SuperOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'tenants' | 'admins' | 'backups' | 'logs' | 'legal'>(() => {
+  const [tab, setTab] = useState<'tenants' | 'admins' | 'notifications' | 'backups' | 'logs' | 'legal'>(() => {
     try {
       const saved = sessionStorage.getItem('tz_tab_superadmin');
       if (
         saved === 'tenants' ||
         saved === 'admins' ||
+        saved === 'notifications' ||
         saved === 'backups' ||
         saved === 'logs' ||
         saved === 'legal'
@@ -112,6 +118,11 @@ export function SuperAdminConsole({
     }
     return 'tenants';
   });
+  const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread' | 'action' | 'audit'>('all');
+  const [notifSearch, setNotifSearch] = useState('');
+  const [liveAlert, setLiveAlert] = useState<SuperAdminNotification | null>(null);
+  const [seenNotifIds, setSeenNotifIds] = useState<string[]>([]);
 
   useEffect(() => {
     try {
@@ -249,6 +260,121 @@ export function SuperAdminConsole({
       // ignore if passkey re-verification is pending
     }
   }, [session.token]);
+
+  useEffect(() => {
+    if (passkeyRequired || accountBlockedReason) return;
+    const poll = async () => {
+      try {
+        const res = await apiRequest<{ notifications: SuperAdminNotification[] }>(
+          '/api/super/notifications',
+          { token: session.token },
+        );
+        const list = res.notifications ?? [];
+        setData((prev) => (prev ? { ...prev, saNotifications: list } : prev));
+        setSeenNotifIds((prevSeen) => {
+          if (prevSeen.length === 0) return list.map((n) => n.id);
+          const seenSet = new Set(prevSeen);
+          const freshCritical = list.find(
+            (n) => !seenSet.has(n.id) && !n.read && (n.severity === 'critical' || n.actionRequired),
+          );
+          if (freshCritical) {
+            setLiveAlert(freshCritical);
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              try {
+                new Notification(freshCritical.title, { body: freshCritical.message });
+              } catch {
+                // ignore browser notification failure
+              }
+            }
+          }
+          return list.map((n) => n.id);
+        });
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 20000);
+    return () => window.clearInterval(timer);
+  }, [session.token, passkeyRequired, accountBlockedReason]);
+
+  const handleMarkNotifRead = async (id: string) => {
+    try {
+      await apiRequest(`/api/super/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'PATCH',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              saNotifications: (prev.saNotifications ?? []).map((n) =>
+                n.id === id ? { ...n, read: true } : n,
+              ),
+            }
+          : prev,
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMarkAllNotifsRead = async () => {
+    try {
+      await apiRequest('/api/super/notifications/read-all', {
+        method: 'POST',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              saNotifications: (prev.saNotifications ?? []).map((n) => ({ ...n, read: true })),
+            }
+          : prev,
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeactivationDecision = (
+    restaurantId: string,
+    restaurantName: string,
+    decision: 'approve' | 'reject',
+  ) => {
+    setStepUpAction({
+      title:
+        decision === 'approve'
+          ? `Approve Deactivation: ${restaurantName}`
+          : `Reject Deactivation: ${restaurantName}`,
+      description:
+        decision === 'approve'
+          ? `Confirm you have contacted the owner and want to soft-deactivate ${restaurantName} (all order & VAT records stay preserved).`
+          : `Reject the deactivation request and keep ${restaurantName} active.`,
+      actionLabel: decision === 'approve' ? 'Approve Deactivation' : 'Reject Request',
+      tone: decision === 'approve' ? 'danger' : 'primary',
+      execute: async (passkeyVal: string) => {
+        await apiRequest(
+          `/api/super/restaurants/${encodeURIComponent(restaurantId)}/deactivation-decision`,
+          {
+            method: 'POST',
+            token: session.token,
+            body: { decision, passkey: passkeyVal },
+          },
+        );
+        setBanner(
+          decision === 'approve'
+            ? `${restaurantName} has been soft-deactivated.`
+            : `Deactivation request for ${restaurantName} was rejected.`,
+        );
+        await loadOverview();
+      },
+    });
+  };
+
+  const saNotifications = data?.saNotifications ?? [];
+  const unreadNotifCount = saNotifications.filter((n) => !n.read).length;
+  const actionRequiredCount = saNotifications.filter((n) => n.actionRequired && !n.resolved).length;
 
   useEffect(() => {
     if (tab === 'admins' && !passkeyRequired) {
@@ -1196,6 +1322,19 @@ export function SuperAdminConsole({
           {onToggleTheme && (
             <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
           )}
+          <button
+            type="button"
+            onClick={() => setNotifDrawerOpen(true)}
+            aria-label="Open notifications"
+            className="relative w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+          >
+            <Bell className="w-4 h-4" />
+            {unreadNotifCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] text-white text-[10px] font-bold flex items-center justify-center">
+                {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+              </span>
+            )}
+          </button>
           <UniversalProfileMenu
             mode="staff"
             session={session}
@@ -1208,6 +1347,37 @@ export function SuperAdminConsole({
       </header>
 
       <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 pb-24 md:pb-8 space-y-6">
+        {liveAlert && (
+          <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/25 px-4 py-3 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Bell className="w-4 h-4 text-[#FF3B30] shrink-0" />
+              <div className="min-w-0">
+                <div className="font-bold text-[#FF3B30]">{liveAlert.title}</div>
+                <div className="text-[#3C3C43] truncate">{liveAlert.message}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('notifications');
+                  setLiveAlert(null);
+                }}
+                className="h-7 px-3 rounded-full bg-[#FF3B30] text-white font-semibold cursor-pointer"
+              >
+                Review
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss alert"
+                onClick={() => setLiveAlert(null)}
+                className="p-1 rounded-full hover:bg-black/10 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
         {banner && (
           <StatusBanner
             message={banner}
@@ -1272,6 +1442,10 @@ export function SuperAdminConsole({
               onSelect={setTab}
               tabs={[
                 { id: 'tenants', label: 'Properties & Trials' },
+                {
+                  id: 'notifications',
+                  label: `Activity${unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ''}`,
+                },
                 ...(!isCoSuper
                   ? [
                       {
@@ -1528,10 +1702,11 @@ export function SuperAdminConsole({
                 className="sm:col-span-6 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
               <input
-                type="text"
+                type="tel"
+                required
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
-                placeholder="Contact phone (optional)"
+                placeholder="Contact phone * (e.g. +94 77 123 4567)"
                 className="sm:col-span-4 h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
               <button
@@ -2277,7 +2452,361 @@ export function SuperAdminConsole({
             )}
           </div>
         )}
+        {/* Notifications & Audit Activity Tab */}
+        {tab === 'notifications' && (
+          <div className="bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-black flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#007AFF]" />
+                  Notifications &amp; Platform Activity Log
+                  {actionRequiredCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#FF3B30]/15 text-[#FF3B30] text-[10px] font-bold">
+                      {actionRequiredCount} Action Required
+                    </span>
+                  )}
+                </h2>
+                <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                  Tracks every Super Admin action, security alert, ownership transfer, and store deactivation request.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {typeof Notification !== 'undefined' && Notification.permission === 'default' && (
+                  <button
+                    type="button"
+                    onClick={() => void Notification.requestPermission()}
+                    className="h-8 px-3 rounded-full bg-[#007AFF]/12 text-[#007AFF] hover:bg-[#007AFF]/20 text-xs font-semibold cursor-pointer"
+                  >
+                    Enable Live Alerts
+                  </button>
+                )}
+                {unreadNotifCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleMarkAllNotifsRead()}
+                    className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    Mark all read
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `All (${saNotifications.length})` },
+                    { id: 'unread', label: `Unread (${unreadNotifCount})` },
+                    { id: 'action', label: `Action Required (${actionRequiredCount})` },
+                    {
+                      id: 'audit',
+                      label: `SA Audit (${saNotifications.filter((n) => n.kind === 'sa_action').length})`,
+                    },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setNotifFilter(pill.id)}
+                    className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer transition ${
+                      notifFilter === pill.id
+                        ? 'bg-black text-white'
+                        : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#3C3C43]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={notifSearch}
+                  onChange={(e) => setNotifSearch(e.target.value)}
+                  placeholder="Search notifications & audit..."
+                  className="w-full sm:w-64 h-8 pl-8 pr-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+            </div>
+
+            {(() => {
+              const filtered = saNotifications.filter((n) => {
+                if (notifFilter === 'unread' && n.read) return false;
+                if (notifFilter === 'action' && (!n.actionRequired || n.resolved)) return false;
+                if (notifFilter === 'audit' && n.kind !== 'sa_action') return false;
+                const q = notifSearch.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  n.title.toLowerCase().includes(q) ||
+                  n.message.toLowerCase().includes(q) ||
+                  n.actorEmail.toLowerCase().includes(q) ||
+                  (n.restaurantName ?? '').toLowerCase().includes(q)
+                );
+              });
+              if (filtered.length === 0) {
+                return (
+                  <div className="rounded-2xl bg-[#F2F2F7] px-4 py-8 text-center text-xs text-[#3C3C43]/70">
+                    No notifications or activity entries match this filter.
+                  </div>
+                );
+              }
+              return (
+                <div className="divide-y divide-black/6">
+                  {filtered.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs ${
+                        !n.read ? 'bg-[#007AFF]/[0.03] -mx-3 px-3 rounded-xl' : ''
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {!n.read && <span className="w-2 h-2 rounded-full bg-[#007AFF] shrink-0" />}
+                          <span className="font-bold text-black">{n.title}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              n.severity === 'critical'
+                                ? 'bg-[#FF3B30]/15 text-[#FF3B30]'
+                                : n.severity === 'warning'
+                                  ? 'bg-[#FF9500]/15 text-[#C96A00]'
+                                  : 'bg-[#007AFF]/12 text-[#007AFF]'
+                            }`}
+                          >
+                            {n.kind.replace('_', ' ')}
+                          </span>
+                          {n.resolved && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                              Resolved
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[#3C3C43]/85 leading-relaxed">{n.message}</p>
+                        <div className="text-[11px] text-[#3C3C43]/60 flex items-center gap-2 flex-wrap">
+                          <span>By {n.actorEmail}</span>
+                          <span>·</span>
+                          <span>{new Date(n.createdAt).toLocaleString()}</span>
+                          {n.contactPhone && (
+                            <>
+                              <span>·</span>
+                              <a
+                                href={`tel:${n.contactPhone}`}
+                                className="inline-flex items-center gap-1 text-[#007AFF] font-semibold hover:underline"
+                              >
+                                <Phone className="w-3 h-3" />
+                                {n.contactPhone}
+                              </a>
+                            </>
+                          )}
+                        </div>
+                        {n.resolutionNote && (
+                          <div className="text-[11px] font-medium text-[#15803D]">
+                            {n.resolutionNote}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {n.kind === 'deactivation_request' &&
+                          n.restaurantId &&
+                          !n.resolved &&
+                          !isCoSuper && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDeactivationDecision(
+                                    n.restaurantId!,
+                                    n.restaurantName || 'Store',
+                                    'approve',
+                                  )
+                                }
+                                className="h-8 px-3 rounded-full bg-[#FF3B30] hover:bg-[#E0352B] text-white text-xs font-semibold cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDeactivationDecision(
+                                    n.restaurantId!,
+                                    n.restaurantName || 'Store',
+                                    'reject',
+                                  )
+                                }
+                                className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                        {!n.read && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkNotifRead(n.id)}
+                            className="h-8 px-2.5 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/20 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Mark read
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        )}
       </main>
+
+      {/* Slide-Over Notifications Aside Drawer */}
+      <AnimatePresence>
+        {notifDrawerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setNotifDrawerOpen(false)}
+            className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex justify-end"
+          >
+            <motion.aside
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white h-full shadow-2xl border-l border-black/10 flex flex-col"
+            >
+              <div className="px-5 py-4 border-b border-black/8 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-black flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-[#007AFF]" />
+                    Super Admin Alerts
+                  </h2>
+                  <p className="text-[11px] text-[#3C3C43]/65">
+                    {unreadNotifCount} unread · {actionRequiredCount} pending approval
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {unreadNotifCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMarkAllNotifsRead()}
+                      className="h-8 px-2.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[11px] font-semibold text-black cursor-pointer"
+                    >
+                      Read all
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotifDrawerOpen(false);
+                      setTab('notifications');
+                    }}
+                    className="h-8 px-2.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                  >
+                    Full Log
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Close notifications"
+                    onClick={() => setNotifDrawerOpen(false)}
+                    className="w-8 h-8 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+                {saNotifications.length === 0 ? (
+                  <div className="rounded-2xl bg-[#F2F2F7] p-6 text-center text-xs text-[#3C3C43]/70">
+                    No notifications yet. All SA actions and security alerts appear here.
+                  </div>
+                ) : (
+                  saNotifications.slice(0, 40).map((n) => (
+                    <div
+                      key={n.id}
+                      className={`rounded-2xl border p-3.5 text-xs space-y-2 ${
+                        !n.read
+                          ? 'bg-[#007AFF]/[0.04] border-[#007AFF]/20'
+                          : 'bg-white border-black/8'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-bold text-black">{n.title}</div>
+                        <span className="text-[10px] text-[#3C3C43]/60 shrink-0">
+                          {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                      <p className="text-[#3C3C43]/80 leading-relaxed">{n.message}</p>
+                      <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                        {n.contactPhone ? (
+                          <a
+                            href={`tel:${n.contactPhone}`}
+                            className="inline-flex items-center gap-1 text-[#007AFF] font-semibold hover:underline"
+                          >
+                            <Phone className="w-3 h-3" />
+                            Call {n.contactPhone}
+                          </a>
+                        ) : (
+                          <span className="text-[10px] text-[#3C3C43]/55">{n.actorEmail}</span>
+                        )}
+                        <div className="flex items-center gap-1.5">
+                          {n.kind === 'deactivation_request' &&
+                            n.restaurantId &&
+                            !n.resolved &&
+                            !isCoSuper && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNotifDrawerOpen(false);
+                                    handleDeactivationDecision(
+                                      n.restaurantId!,
+                                      n.restaurantName || 'Store',
+                                      'approve',
+                                    );
+                                  }}
+                                  className="h-7 px-2.5 rounded-full bg-[#FF3B30] text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNotifDrawerOpen(false);
+                                    handleDeactivationDecision(
+                                      n.restaurantId!,
+                                      n.restaurantName || 'Store',
+                                      'reject',
+                                    );
+                                  }}
+                                  className="h-7 px-2.5 rounded-full bg-[#F2F2F7] text-black text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                          {!n.read && (
+                            <button
+                              type="button"
+                              onClick={() => void handleMarkNotifRead(n.id)}
+                              className="h-7 px-2.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                            >
+                              Read
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Property Details, Edit & Delete Sheet (single sheet avoids history race) */}
       <IosSheet

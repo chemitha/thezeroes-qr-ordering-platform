@@ -23,6 +23,8 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   Trophy,
   Undo2,
@@ -177,7 +179,8 @@ export function RestaurantAdmin({
         saved === 'tables' ||
         saved === 'orders' ||
         saved === 'suggestions' ||
-        saved === 'settings'
+        saved === 'settings' ||
+        saved === 'security'
       ) {
         return saved;
       }
@@ -198,7 +201,7 @@ export function RestaurantAdmin({
   const [searchOpen, setSearchOpen] = useState(false);
 
   // Task-scoped step-up verification (expires after 5m or immediately when switching task scope)
-  type AdminSensitiveScope = 'billing' | 'staff' | 'tables' | 'passkeys';
+  type AdminSensitiveScope = 'billing' | 'staff' | 'tables' | 'passkeys' | 'security';
   const ADMIN_SCOPE_TTL_MS = 5 * 60 * 1000;
   const [adminScopeUnlock, setAdminScopeUnlock] = useState<{
     scope: AdminSensitiveScope;
@@ -229,6 +232,18 @@ export function RestaurantAdmin({
   const [adminPasskeyLabel, setAdminPasskeyLabel] = useState('');
   const [adminPasskeySearch, setAdminPasskeySearch] = useState('');
   const [adminPasskeyMsg, setAdminPasskeyMsg] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
+  const [pwResetBusy, setPwResetBusy] = useState(false);
+  const [pwResetMsg, setPwResetMsg] = useState<string | null>(null);
+  const [transferTargetEmail, setTransferTargetEmail] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferResult, setTransferResult] = useState<{
+    message: string;
+    acceptUrl?: string;
+  } | null>(null);
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deactivateReason, setDeactivateReason] = useState('');
+  const [deactivateConfirmText, setDeactivateConfirmText] = useState('');
+  const [deactivateBusy, setDeactivateBusy] = useState(false);
   const hasAdminWebauthn =
     (session.user.passkeyCount ?? 0) > 0 || adminPasskeys.length > 0;
 
@@ -251,7 +266,7 @@ export function RestaurantAdmin({
   }, [session.token]);
 
   useEffect(() => {
-    if (section === 'settings') {
+    if (section === 'settings' || section === 'security') {
       void loadAdminPasskeys();
     }
   }, [section, loadAdminPasskeys]);
@@ -1969,6 +1984,124 @@ export function RestaurantAdmin({
         ? 'Hotel Rooms'
         : 'Tables & Rooms';
 
+  const handleRequestPasswordChangeEmail = () => {
+    requireAdminScope(
+      'security',
+      'Send Password Change Link',
+      `Confirm your passkey to email an encrypted password-change link to ${session.user.email}.`,
+      'Send Email Link',
+      async () => {
+        setPwResetBusy(true);
+        setPwResetMsg(null);
+        try {
+          await apiRequest('/api/auth/forgot-password', {
+            method: 'POST',
+            body: { email: session.user.email },
+          });
+          setPwResetMsg(`Encrypted password-change link sent to ${session.user.email}. Check your inbox.`);
+        } catch (err) {
+          handleApiError(err, 'Could not send password change link.');
+        } finally {
+          setPwResetBusy(false);
+        }
+      },
+    );
+  };
+
+  const handleTransferOwnership = (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = transferTargetEmail.trim().toLowerCase();
+    if (!cleaned || !cleaned.includes('@')) {
+      setStatusNotice({ message: 'Enter or select a valid recipient email.' });
+      return;
+    }
+    requireAdminScope(
+      'security',
+      'Confirm Ownership Transfer',
+      `Verify your passkey to transfer ownership of ${data?.restaurant.name ?? 'this store'} to ${cleaned}.`,
+      'Transfer Ownership',
+      async () => {
+        setTransferBusy(true);
+        setTransferResult(null);
+        try {
+          const res = await apiRequest<{
+            mode: 'instant_coadmin' | 'email_invite';
+            restaurant?: Restaurant;
+            acceptUrl?: string;
+            message: string;
+          }>('/api/tenant/transfer-ownership', {
+            method: 'POST',
+            token: session.token,
+            body: { targetEmail: cleaned },
+          });
+          if (res.restaurant) {
+            setData((prev) => (prev ? { ...prev, restaurant: res.restaurant! } : prev));
+          }
+          setTransferTargetEmail('');
+          setTransferResult({ message: res.message, acceptUrl: res.acceptUrl });
+          setStatusNotice({ message: res.message });
+        } catch (err) {
+          handleApiError(err, 'Could not transfer ownership.');
+        } finally {
+          setTransferBusy(false);
+        }
+      },
+    );
+  };
+
+  const handleSubmitDeactivationRequest = (e: FormEvent) => {
+    e.preventDefault();
+    if (!data) return;
+    const expectedPhrase = `DEACTIVATE ${data.restaurant.name.trim().toUpperCase()}`;
+    if (deactivateConfirmText.trim().toUpperCase() !== expectedPhrase) {
+      setStatusNotice({ message: `Type "${expectedPhrase}" exactly to confirm.` });
+      return;
+    }
+    setDeactivateOpen(false);
+    requireAdminScope(
+      'security',
+      `Request Deactivation: ${data.restaurant.name}`,
+      'Confirm your passkey to send this deactivation request to Super Admin for phone verification & approval.',
+      'Submit Request',
+      async () => {
+        setDeactivateBusy(true);
+        try {
+          const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/request-deactivation', {
+            method: 'POST',
+            token: session.token,
+            body: { reason: deactivateReason.trim() },
+          });
+          setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+          setDeactivateReason('');
+          setDeactivateConfirmText('');
+          setStatusNotice({
+            message: `Deactivation request submitted. Super Admin will call ${res.restaurant.contactPhone} to confirm.`,
+          });
+        } catch (err) {
+          handleApiError(err, 'Could not submit deactivation request.');
+        } finally {
+          setDeactivateBusy(false);
+        }
+      },
+    );
+  };
+
+  const handleCancelDeactivationRequest = async () => {
+    setDeactivateBusy(true);
+    try {
+      const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/cancel-deactivation', {
+        method: 'POST',
+        token: session.token,
+      });
+      setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+      setStatusNotice({ message: 'Store deactivation request withdrawn.' });
+    } catch (err) {
+      handleApiError(err, 'Could not withdraw deactivation request.');
+    } finally {
+      setDeactivateBusy(false);
+    }
+  };
+
   const sectionTitleMap: Record<AdminSection, string> = {
     overview: 'Overview',
     analytics: 'Analytics',
@@ -1977,6 +2110,7 @@ export function RestaurantAdmin({
     orders: 'Order History',
     suggestions: 'Suggestions',
     settings: 'Settings & Staff',
+    security: 'Security',
   };
 
   const sidebarItems: StudioSidebarItem<AdminSection>[] = [
@@ -1999,6 +2133,7 @@ export function RestaurantAdmin({
       badgeTone: 'red',
     },
     { id: 'settings', label: 'Settings & Staff', icon: <Settings className="w-4 h-4" /> },
+    { id: 'security', label: 'Security', icon: <ShieldCheck className="w-4 h-4" /> },
   ];
 
   const mobileBottomItems: MobileBottomNavItem<AdminSection>[] = [
@@ -3232,15 +3367,17 @@ export function RestaurantAdmin({
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                        Contact Phone
+                        Contact Phone <span className="text-[#FF3B30]">*</span>
                       </label>
                       <input
-                        type="text"
+                        type="tel"
+                        required
                         disabled={!isEditingProfile}
                         value={settingsForm.contactPhone}
                         onChange={(e) =>
                           setSettingsForm((s) => ({ ...s, contactPhone: e.target.value }))
                         }
+                        placeholder="+94 77 123 4567"
                         className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                       />
                     </div>
@@ -3742,126 +3879,6 @@ export function RestaurantAdmin({
                 )}
               </form>
 
-              {/* Google / Device Passkeys (WebAuthn) */}
-              <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-bold text-black flex items-center gap-2">
-                      <Fingerprint className="w-4 h-4 text-[#007AFF]" />
-                      Google &amp; Device Passkeys (WebAuthn)
-                    </h2>
-                    <p className="text-xs text-[#3C3C43]/70 mt-0.5">
-                      Use Touch ID, Face ID, Windows Hello, or your Google Password Manager passkey to confirm sensitive actions (Billing/VAT, Staff, and QR changes).
-                    </p>
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-end gap-2 shrink-0">
-                    <div className="flex flex-col gap-1">
-                      <label
-                        htmlFor="admin-webauthn-label"
-                        className="text-[11px] font-semibold text-[#3C3C43]/75 px-0.5"
-                      >
-                        New Passkey Name (Optional)
-                      </label>
-                      <input
-                        id="admin-webauthn-label"
-                        type="text"
-                        value={adminPasskeyLabel}
-                        onChange={(e) => setAdminPasskeyLabel(e.target.value)}
-                        placeholder="e.g. Owner Phone"
-                        className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs w-52 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={adminPasskeyBusy}
-                      onClick={handleRegisterAdminPasskey}
-                      className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      {adminPasskeyBusy ? 'Registering...' : 'Register Passkey'}
-                    </button>
-                  </div>
-                </div>
-
-                {adminPasskeyMsg && (
-                  <div
-                    className={`rounded-xl px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2 border ${
-                      adminPasskeyMsg.tone === 'error'
-                        ? 'bg-[#FF3B30]/10 border-[#FF3B30]/20 text-[#FF3B30]'
-                        : 'bg-[#007AFF]/10 border-[#007AFF]/20 text-[#007AFF]'
-                    }`}
-                  >
-                    <span>{adminPasskeyMsg.text}</span>
-                    <button
-                      type="button"
-                      aria-label="Dismiss message"
-                      onClick={() => setAdminPasskeyMsg(null)}
-                      className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                {adminPasskeys.length > 0 && (
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-[#3C3C43]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={adminPasskeySearch}
-                      onChange={(e) => setAdminPasskeySearch(e.target.value)}
-                      placeholder="Search saved passkeys..."
-                      className="w-full sm:w-72 h-9 pl-8 pr-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                    />
-                  </div>
-                )}
-
-                {adminPasskeys.length === 0 ? (
-                  <div className="rounded-xl bg-[#F2F2F7] px-4 py-3 text-xs text-[#3C3C43]/70">
-                    No passkeys registered yet. Until you register one, sensitive actions confirm using your Admin password.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-black/6">
-                    {adminPasskeys
-                      .filter((pk) => {
-                        const q = adminPasskeySearch.trim().toLowerCase();
-                        if (!q) return true;
-                        return (
-                          pk.label.toLowerCase().includes(q) ||
-                          pk.id.toLowerCase().includes(q)
-                        );
-                      })
-                      .map((pk) => (
-                      <div key={pk.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-black flex items-center gap-2">
-                            <span>{pk.label}</span>
-                            {pk.backedUp && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
-                                Synced Passkey
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-[#3C3C43]/65">
-                            Added {new Date(pk.createdAt).toLocaleDateString()}
-                            {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}` : ''}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={adminPasskeyBusy}
-                          onClick={() => handleDeleteAdminPasskey(pk.id, pk.label)}
-                          className="h-8 px-2.5 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Remove
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
               {/* Table Games & Live Scoreboard Controls */}
               <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3951,6 +3968,312 @@ export function RestaurantAdmin({
                     </div>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECURITY TAB */}
+          {section === 'security' && (
+            <div className="space-y-6">
+              {/* Google / Device Passkeys (WebAuthn) */}
+              <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-black flex items-center gap-2">
+                      <Fingerprint className="w-4 h-4 text-[#007AFF]" />
+                      Google &amp; Device Passkeys (WebAuthn)
+                    </h2>
+                    <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                      Use Touch ID, Face ID, Windows Hello, or your Google Password Manager passkey to confirm sensitive actions (Billing/VAT, Staff, QR, and Security changes).
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-end gap-2 shrink-0">
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="admin-webauthn-label"
+                        className="text-[11px] font-semibold text-[#3C3C43]/75 px-0.5"
+                      >
+                        New Passkey Name (Optional)
+                      </label>
+                      <input
+                        id="admin-webauthn-label"
+                        type="text"
+                        value={adminPasskeyLabel}
+                        onChange={(e) => setAdminPasskeyLabel(e.target.value)}
+                        placeholder="e.g. Owner Phone"
+                        className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs w-52 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={adminPasskeyBusy}
+                      onClick={handleRegisterAdminPasskey}
+                      className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {adminPasskeyBusy ? 'Registering...' : 'Register Passkey'}
+                    </button>
+                  </div>
+                </div>
+
+                {adminPasskeyMsg && (
+                  <div
+                    className={`rounded-xl px-3.5 py-2 text-xs font-medium flex items-center justify-between gap-2 border ${
+                      adminPasskeyMsg.tone === 'error'
+                        ? 'bg-[#FF3B30]/10 border-[#FF3B30]/20 text-[#FF3B30]'
+                        : 'bg-[#007AFF]/10 border-[#007AFF]/20 text-[#007AFF]'
+                    }`}
+                  >
+                    <span>{adminPasskeyMsg.text}</span>
+                    <button
+                      type="button"
+                      aria-label="Dismiss message"
+                      onClick={() => setAdminPasskeyMsg(null)}
+                      className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {adminPasskeys.length > 0 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#3C3C43]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={adminPasskeySearch}
+                      onChange={(e) => setAdminPasskeySearch(e.target.value)}
+                      placeholder="Search saved passkeys..."
+                      className="w-full sm:w-72 h-9 pl-8 pr-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                  </div>
+                )}
+
+                {adminPasskeys.length === 0 ? (
+                  <div className="rounded-xl bg-[#F2F2F7] px-4 py-3 text-xs text-[#3C3C43]/70">
+                    No passkeys registered yet. Until you register one, sensitive actions confirm using your Admin password.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-black/6">
+                    {adminPasskeys
+                      .filter((pk) => {
+                        const q = adminPasskeySearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          pk.label.toLowerCase().includes(q) ||
+                          pk.id.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((pk) => (
+                        <div key={pk.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-black flex items-center gap-2">
+                              <span>{pk.label}</span>
+                              {pk.backedUp && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                                  Synced Passkey
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#3C3C43]/65">
+                              Added {new Date(pk.createdAt).toLocaleDateString()}
+                              {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={adminPasskeyBusy}
+                            onClick={() => handleDeleteAdminPasskey(pk.id, pk.label)}
+                            className="h-8 px-2.5 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Email-Verified Password Change */}
+              <div className="bg-white border border-black/8 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-black flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#007AFF]" />
+                    Change Account Password
+                  </h2>
+                  <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                    For security, passwords can only be changed via an encrypted link sent to <strong className="text-black">{session.user.email}</strong>.
+                  </p>
+                  {pwResetMsg && (
+                    <div className="mt-2.5 rounded-xl bg-[#34C759]/12 border border-[#34C759]/25 px-3 py-2 text-xs font-medium text-[#15803D]">
+                      {pwResetMsg}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={pwResetBusy}
+                  onClick={handleRequestPasswordChangeEmail}
+                  className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50 ios-press"
+                >
+                  {pwResetBusy ? 'Sending Link...' : 'Send Password Change Link'}
+                </button>
+              </div>
+
+              {/* Hybrid Ownership Transfer */}
+              <form
+                onSubmit={handleTransferOwnership}
+                className="bg-white border border-black/8 rounded-2xl p-6 space-y-4"
+              >
+                <div>
+                  <h2 className="text-base font-bold text-black flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#007AFF]" />
+                    Transfer Store Ownership
+                  </h2>
+                  <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                    Select a confirmed Co-Admin for instant transfer, or type any new email to send an encrypted 72-hour acceptance link.
+                  </p>
+                </div>
+
+                {(() => {
+                  const confirmedCoAdmins = data.staff.filter(
+                    (s) =>
+                      s.role === 'restaurant_owner' &&
+                      s.active &&
+                      s.emailVerified !== false &&
+                      s.email.toLowerCase() !== session.user.email.toLowerCase(),
+                  );
+                  return (
+                    <div className="grid sm:grid-cols-12 gap-3 items-end">
+                      {confirmedCoAdmins.length > 0 && (
+                        <div className="sm:col-span-5">
+                          <label className="block text-[11px] font-semibold text-[#3C3C43]/75 mb-1">
+                            Confirmed Co-Admins
+                          </label>
+                          <select
+                            value={
+                              confirmedCoAdmins.some(
+                                (c) => c.email.toLowerCase() === transferTargetEmail.toLowerCase(),
+                              )
+                                ? transferTargetEmail
+                                : ''
+                            }
+                            onChange={(e) => {
+                              if (e.target.value) setTransferTargetEmail(e.target.value);
+                            }}
+                            className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-medium text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                          >
+                            <option value="">Choose a confirmed Co-Admin...</option>
+                            {confirmedCoAdmins.map((c) => (
+                              <option key={c.id} value={c.email}>
+                                {c.name} ({c.email})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      <div className={confirmedCoAdmins.length > 0 ? 'sm:col-span-5' : 'sm:col-span-9'}>
+                        <label className="block text-[11px] font-semibold text-[#3C3C43]/75 mb-1">
+                          Recipient Email (or type any email)
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={transferTargetEmail}
+                          onChange={(e) => setTransferTargetEmail(e.target.value)}
+                          placeholder="newowner@hotel.lk"
+                          className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                        />
+                      </div>
+                      <div className={confirmedCoAdmins.length > 0 ? 'sm:col-span-2' : 'sm:col-span-3'}>
+                        <button
+                          type="submit"
+                          disabled={transferBusy || !transferTargetEmail.trim()}
+                          className="w-full h-10 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                        >
+                          {transferBusy ? 'Sending...' : 'Transfer'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {transferResult && (
+                  <div className="rounded-xl bg-[#007AFF]/10 border border-[#007AFF]/20 p-3.5 text-xs space-y-2">
+                    <div className="font-semibold text-[#007AFF]">{transferResult.message}</div>
+                    {transferResult.acceptUrl && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={transferResult.acceptUrl}
+                          className="flex-1 h-8 px-2.5 rounded-lg bg-white border border-black/10 text-[11px] font-mono text-black"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(transferResult.acceptUrl!);
+                            setStatusNotice({ message: 'Ownership acceptance link copied.' });
+                          }}
+                          className="h-8 px-3 rounded-lg bg-black text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Copy Link
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </form>
+
+              {/* Danger Zone: Deactivate Store (SA Approval Required) */}
+              <div className="bg-white border border-[#FF3B30]/30 rounded-2xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-[#FF3B30] flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4" />
+                      Danger Zone — Deactivate Store
+                    </h2>
+                    <p className="text-xs text-[#3C3C43]/75 mt-0.5">
+                      Soft-deactivates your store while preserving all order &amp; VAT history. Requires typed confirmation, passkey verification, and a confirmation call from TheZeroes Super Admin to <strong className="text-black">{data.restaurant.contactPhone || 'your contact phone'}</strong>.
+                    </p>
+                  </div>
+                  {!data.restaurant.pendingDeactivation && (
+                    <button
+                      type="button"
+                      disabled={deactivateBusy}
+                      onClick={() => {
+                        setDeactivateConfirmText('');
+                        setDeactivateReason('');
+                        setDeactivateOpen(true);
+                      }}
+                      className="h-10 px-5 rounded-full bg-[#FF3B30] hover:bg-[#E0352B] text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50 ios-press"
+                    >
+                      Request Deactivation
+                    </button>
+                  )}
+                </div>
+
+                {data.restaurant.pendingDeactivation && (
+                  <div className="rounded-xl bg-[#FF9500]/12 border border-[#FF9500]/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-[#C96A00]">
+                        Deactivation Pending Super Admin Approval
+                      </div>
+                      <div className="text-[#3C3C43]/80">
+                        Requested on {new Date(data.restaurant.pendingDeactivation.requestedAt).toLocaleString()} · Super Admin will call <strong>{data.restaurant.pendingDeactivation.contactPhone}</strong> before deactivating.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={deactivateBusy}
+                      onClick={() => void handleCancelDeactivationRequest()}
+                      className="h-9 px-4 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      Withdraw Request
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -5085,12 +5408,14 @@ export function RestaurantAdmin({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                  Contact Phone
+                  Contact Phone <span className="text-[#FF3B30]">*</span>
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  required
                   value={settingsForm.contactPhone}
                   onChange={(e) => setSettingsForm((s) => ({ ...s, contactPhone: e.target.value }))}
+                  placeholder="+94 77 123 4567"
                   className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
                 />
               </div>
@@ -5263,6 +5588,69 @@ export function RestaurantAdmin({
             </div>
           </form>
         )}
+      </IosSheet>
+
+      <IosSheet
+        open={deactivateOpen}
+        onClose={() => setDeactivateOpen(false)}
+        ariaLabel="Request Store Deactivation"
+        maxWidthClass="sm:max-w-md"
+      >
+        <form onSubmit={handleSubmitDeactivationRequest} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <div className="text-center space-y-1">
+            <h2 className="text-lg font-bold text-black">Request Store Deactivation</h2>
+            <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
+              Your store stays active until TheZeroes Super Admin calls <strong>{data.restaurant.contactPhone || 'your contact phone'}</strong> and approves the request.
+            </p>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+              Reason (Optional)
+            </label>
+            <input
+              type="text"
+              value={deactivateReason}
+              onChange={(e) => setDeactivateReason(e.target.value)}
+              placeholder="e.g. Seasonal closure or switching plans"
+              className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF3B30]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+              Type <span className="font-mono text-[#FF3B30]">DEACTIVATE {data.restaurant.name.trim().toUpperCase()}</span> to continue
+            </label>
+            <input
+              type="text"
+              required
+              value={deactivateConfirmText}
+              onChange={(e) => setDeactivateConfirmText(e.target.value)}
+              placeholder={`DEACTIVATE ${data.restaurant.name.trim().toUpperCase()}`}
+              className="w-full h-10 px-3.5 rounded-xl bg-white border border-black/15 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#FF3B30]"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setDeactivateOpen(false)}
+              className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={
+                deactivateConfirmText.trim().toUpperCase() !==
+                `DEACTIVATE ${data.restaurant.name.trim().toUpperCase()}`
+              }
+              className="h-11 rounded-full bg-[#FF3B30] hover:bg-[#E0352B] text-white text-sm font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Verify with Passkey
+            </button>
+          </div>
+        </form>
       </IosSheet>
 
       <InPlaceAuthModal

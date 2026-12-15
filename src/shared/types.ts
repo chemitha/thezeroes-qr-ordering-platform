@@ -58,6 +58,13 @@ export interface Restaurant {
   gamesEnabled?: boolean;
   billingConfig?: RestaurantBillingConfig;
   printerConfig?: RestaurantPrinterConfig;
+  pendingDeactivation?: {
+    requestedAt: string;
+    requestedByEmail: string;
+    requestedByName: string;
+    contactPhone: string;
+    reason: string;
+  } | null;
   createdAt: string;
 }
 
@@ -179,6 +186,8 @@ export interface StaffUser {
   managedRestaurantIds?: string[];
   name: string;
   email: string;
+  pendingEmail?: string | null;
+  phone?: string;
   role: UserRole;
   isCoSuperAdmin?: boolean;
   serviceScope?: StaffServiceScope;
@@ -207,6 +216,31 @@ export interface BackupMeta {
   sizeBytes: number;
   restaurantCount: number;
   orderCount: number;
+}
+
+export type SaNotificationKind =
+  | 'deactivation_request'
+  | 'ownership_transfer'
+  | 'security_alert'
+  | 'sa_action'
+  | 'tenant_event';
+
+export interface SuperAdminNotification {
+  id: string;
+  kind: SaNotificationKind;
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  message: string;
+  restaurantId?: string;
+  restaurantName?: string;
+  contactPhone?: string;
+  actorEmail: string;
+  actorRole: UserRole;
+  read: boolean;
+  actionRequired?: boolean;
+  resolved?: boolean;
+  resolutionNote?: string;
+  createdAt: string;
 }
 
 export interface AuthSession {
