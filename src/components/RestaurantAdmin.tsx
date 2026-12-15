@@ -582,6 +582,20 @@ export function RestaurantAdmin({
     data?.restaurant?.billingConfig?.applyServiceChargeToRooms,
   ]);
 
+  const handleDismissPasskeyEnroll = () => {
+    setPasskeyEnrollDismissed(true);
+    setPasskeyEnrollOpen(false);
+    try {
+      localStorage.setItem(
+        `tz_pk_prompt:${session.user.id}`,
+        JSON.stringify({ token: session.token, skips: 0 }),
+      );
+      sessionStorage.setItem(`tz_pk_visit:${session.user.id}`, session.token);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   useEffect(() => {
     if (
       !data ||
@@ -593,14 +607,47 @@ export function RestaurantAdmin({
     ) {
       return;
     }
-    if (typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined') {
-      const timer = window.setTimeout(() => setPasskeyEnrollOpen(true), 250);
-      return () => window.clearTimeout(timer);
+    if (typeof window === 'undefined' || typeof window.PublicKeyCredential === 'undefined') {
+      return;
     }
+    let shouldPrompt = true;
+    try {
+      const lsKey = `tz_pk_prompt:${session.user.id}`;
+      const ssKey = `tz_pk_visit:${session.user.id}`;
+      const raw = localStorage.getItem(lsKey);
+      const parsed = raw ? (JSON.parse(raw) as { token?: string; skips?: number }) : null;
+      const isNewLogin = !parsed || parsed.token !== session.token;
+      if (isNewLogin) {
+        shouldPrompt = true;
+        sessionStorage.setItem(ssKey, session.token);
+      } else {
+        const alreadyCountedThisTab = sessionStorage.getItem(ssKey) === session.token;
+        if (alreadyCountedThisTab) {
+          shouldPrompt = false;
+        } else {
+          sessionStorage.setItem(ssKey, session.token);
+          const nextSkips = (parsed.skips ?? 0) + 1;
+          if (nextSkips >= 3) {
+            shouldPrompt = true;
+            localStorage.setItem(lsKey, JSON.stringify({ token: session.token, skips: 0 }));
+          } else {
+            shouldPrompt = false;
+            localStorage.setItem(lsKey, JSON.stringify({ token: session.token, skips: nextSkips }));
+          }
+        }
+      }
+    } catch {
+      shouldPrompt = true;
+    }
+    if (!shouldPrompt) return;
+    const timer = window.setTimeout(() => setPasskeyEnrollOpen(true), 250);
+    return () => window.clearTimeout(timer);
   }, [
     data,
     adminPasskeysLoaded,
+    session.user.id,
     session.user.mustChangePassword,
+    session.token,
     hasAdminWebauthn,
     passkeyEnrollDismissed,
   ]);
@@ -5682,10 +5729,7 @@ export function RestaurantAdmin({
 
       <IosSheet
         open={Boolean(passkeyEnrollOpen && !hasAdminWebauthn && data?.restaurant.onboardingCompleted !== false)}
-        onClose={() => {
-          setPasskeyEnrollDismissed(true);
-          setPasskeyEnrollOpen(false);
-        }}
+        onClose={handleDismissPasskeyEnroll}
         ariaLabel="Set Up Google or Device Passkey"
         maxWidthClass="sm:max-w-md"
       >
@@ -5726,10 +5770,7 @@ export function RestaurantAdmin({
             <button
               type="button"
               disabled={adminPasskeyBusy}
-              onClick={() => {
-                setPasskeyEnrollDismissed(true);
-                setPasskeyEnrollOpen(false);
-              }}
+              onClick={handleDismissPasskeyEnroll}
               className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold cursor-pointer ios-press"
             >
               Skip for Now
