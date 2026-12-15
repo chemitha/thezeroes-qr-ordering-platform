@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   DatabaseBackup,
+  Dices,
   Download,
   Fingerprint,
   Lock,
@@ -52,6 +53,10 @@ import { CustomDropdown } from './ui/CustomDropdown';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
 import { WebAuthnPasskeyPrompt } from './ui/WebAuthnPasskeyPrompt';
+import {
+  CredentialHandoffModal,
+  type CredentialHandoffPayload,
+} from './ui/CredentialHandoffModal';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
 import { SuperAdminTableSkeleton } from './ui/RoleSkeletons';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
@@ -89,6 +94,34 @@ interface SuperAdminConsoleProps {
 const SA_PASSKEY_TTL_MS = 15 * 60 * 1000;
 const SA_PASSKEY_WARNING_MS = 60 * 1000;
 
+function generateStrongPassword(): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const all = upper + lower + digits + symbols;
+  const pick = (pool: string) => pool[Math.floor(Math.random() * pool.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  while (chars.length < 12) chars.push(pick(all));
+  return chars.sort(() => Math.random() - 0.5).join('');
+}
+
+interface OwnerAccountGroup extends StaffUser {
+  phone?: string;
+  restaurants: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    isActive: boolean;
+    isFullAccess?: boolean;
+    onboardingCompleted?: boolean;
+    contactPhone: string;
+    contactEmail: string;
+    trialEndsAt: string;
+    provisionedServiceMode?: ServiceMode;
+  }>;
+}
+
 export function SuperAdminConsole({
   session,
   onUpdateSession,
@@ -123,6 +156,24 @@ export function SuperAdminConsole({
   const [notifSearch, setNotifSearch] = useState('');
   const [liveAlert, setLiveAlert] = useState<SuperAdminNotification | null>(null);
   const [seenNotifIds, setSeenNotifIds] = useState<string[]>([]);
+  const [tenantsViewMode, setTenantsViewMode] = useState<'accounts' | 'properties'>('accounts');
+  const [ownerAccounts, setOwnerAccounts] = useState<OwnerAccountGroup[]>([]);
+  const [createAccountOpen, setCreateAccountOpen] = useState(false);
+  const [accName, setAccName] = useState('');
+  const [accEmail, setAccEmail] = useState('');
+  const [accPhone, setAccPhone] = useState('');
+  const [accPassword, setAccPassword] = useState('');
+  const [accBusy, setAccBusy] = useState(false);
+  const [selectedOwnerId, setSelectedOwnerId] = useState<string | null>(null);
+  const [hubAddOpen, setHubAddOpen] = useState(false);
+  const [hubPropName, setHubPropName] = useState('');
+  const [hubPropSlug, setHubPropSlug] = useState('');
+  const [hubPropAddress, setHubPropAddress] = useState('');
+  const [hubPropPhone, setHubPropPhone] = useState('');
+  const [hubPropTrialDays, setHubPropTrialDays] = useState('14');
+  const [hubPropMode, setHubPropMode] = useState<ServiceMode>('tables_rooms');
+  const [hubPropBusy, setHubPropBusy] = useState(false);
+  const [handoffPayload, setHandoffPayload] = useState<CredentialHandoffPayload | null>(null);
 
   useEffect(() => {
     try {
@@ -375,6 +426,108 @@ export function SuperAdminConsole({
   const saNotifications = data?.saNotifications ?? [];
   const unreadNotifCount = saNotifications.filter((n) => !n.read).length;
   const actionRequiredCount = saNotifications.filter((n) => n.actionRequired && !n.resolved).length;
+
+  const loadOwnerAccounts = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ owners: OwnerAccountGroup[] }>(
+        '/api/super/owner-accounts',
+        { token: session.token },
+      );
+      setOwnerAccounts(res.owners ?? []);
+    } catch {
+      // ignore if passkey re-verification is pending
+    }
+  }, [session.token]);
+
+  useEffect(() => {
+    if (tab === 'tenants' && !passkeyRequired) {
+      void loadOwnerAccounts();
+    }
+  }, [tab, passkeyRequired, loadOwnerAccounts]);
+
+  const handleCreateOwnerAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    setAccBusy(true);
+    setErrorMsg(null);
+    const submittedPass = accPassword;
+    const submittedName = accName.trim();
+    const submittedEmail = accEmail.trim().toLowerCase();
+    const submittedPhone = accPhone.trim();
+    try {
+      const res = await apiRequest<{ owner: StaffUser; loginUrl: string }>(
+        '/api/super/owner-accounts',
+        {
+          method: 'POST',
+          token: session.token,
+          body: {
+            name: submittedName,
+            email: submittedEmail,
+            phone: submittedPhone,
+            password: submittedPass,
+          },
+        },
+      );
+      setCreateAccountOpen(false);
+      setAccName('');
+      setAccEmail('');
+      setAccPhone('');
+      setAccPassword('');
+      setBanner(`Owner Account created for ${res.owner.name} (${res.owner.email}).`);
+      setHandoffPayload({
+        scenario: 'initial_account',
+        recipientName: submittedName,
+        email: submittedEmail,
+        password: submittedPass,
+        phone: submittedPhone,
+        actionUrl: res.loginUrl,
+      });
+      await Promise.all([loadOwnerAccounts(), loadOverview()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create owner account.');
+    } finally {
+      setAccBusy(false);
+    }
+  };
+
+  const handleAddOutletToOwner = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedOwnerId) return;
+    setHubPropBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiRequest<{
+        restaurant: Restaurant;
+        unlockUrl?: string;
+        emailSent?: boolean;
+      }>(`/api/super/owner-accounts/${encodeURIComponent(selectedOwnerId)}/restaurants`, {
+        method: 'POST',
+        token: session.token,
+        body: {
+          name: hubPropName,
+          slug: hubPropSlug || undefined,
+          address: hubPropAddress || undefined,
+          contactPhone: hubPropPhone.trim() || undefined,
+          trialDays: Number(hubPropTrialDays) || 14,
+          provisionedServiceMode: hubPropMode,
+        },
+      });
+      setHubAddOpen(false);
+      setHubPropName('');
+      setHubPropSlug('');
+      setHubPropAddress('');
+      setHubPropPhone('');
+      setHubPropTrialDays('14');
+      setBanner(`Added outlet "${res.restaurant.name}" under this owner account.`);
+      await Promise.all([loadOwnerAccounts(), loadOverview()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to add outlet.');
+    } finally {
+      setHubPropBusy(false);
+    }
+  };
+
+  const selectedOwnerAccount =
+    ownerAccounts.find((o) => o.id === selectedOwnerId) ?? null;
 
   useEffect(() => {
     if (tab === 'admins' && !passkeyRequired) {
@@ -807,6 +960,7 @@ export function SuperAdminConsole({
     try {
       const res = await apiRequest<{
         restaurant: Restaurant;
+        unlockUrl?: string;
         emailSent?: boolean;
         emailError?: string;
       }>('/api/super/restaurants', {
@@ -824,6 +978,10 @@ export function SuperAdminConsole({
           provisionedServiceMode: serviceMode,
         },
       });
+      const submittedEmail = ownerEmail.trim().toLowerCase();
+      const submittedPass = ownerPassword;
+      const submittedName = ownerName.trim();
+      const submittedPhone = contactPhone.trim();
       setCreateOpen(false);
       setName('');
       setSlug('');
@@ -835,10 +993,21 @@ export function SuperAdminConsole({
       setServiceMode('');
       setBanner(
         res.emailSent
-          ? `Property "${res.restaurant.name}" provisioned. Activation email sent to ${ownerEmail}.`
+          ? `Property "${res.restaurant.name}" provisioned. Activation email sent to ${submittedEmail}.`
           : `Property "${res.restaurant.name}" provisioned (Email not sent${res.emailError ? `: ${res.emailError}` : ''}).`,
       );
-      await loadOverview();
+      if (submittedPass) {
+        setHandoffPayload({
+          scenario: 'initial_account',
+          recipientName: submittedName,
+          propertyName: res.restaurant.name,
+          email: submittedEmail,
+          password: submittedPass,
+          phone: submittedPhone,
+          actionUrl: res.unlockUrl,
+        });
+      }
+      await Promise.all([loadOverview(), loadOwnerAccounts()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to create property.');
     }
@@ -1005,14 +1174,37 @@ export function SuperAdminConsole({
       if (!isCoSuper) {
         payload.provisionedServiceMode = editForm.provisionedServiceMode;
       }
-      await apiRequest(`/api/super/restaurants/${encodeURIComponent(editTarget.id)}`, {
+      const patchRes = await apiRequest<{
+        restaurant: Restaurant;
+        emailChangeResult?: {
+          mode: 'pending_instant' | 'active_confirmation_sent';
+          email: string;
+          actionUrl?: string;
+        };
+      }>(`/api/super/restaurants/${encodeURIComponent(editTarget.id)}`, {
         method: 'PATCH',
         token: session.token,
         body: payload,
       });
-      setBanner(`Updated "${editForm.name}".`);
+      if (patchRes.emailChangeResult) {
+        setHandoffPayload({
+          scenario:
+            patchRes.emailChangeResult.mode === 'pending_instant'
+              ? 'email_change_pending'
+              : 'email_change_active',
+          propertyName: patchRes.restaurant.name,
+          email: patchRes.emailChangeResult.email,
+          phone: patchRes.restaurant.contactPhone,
+          actionUrl: patchRes.emailChangeResult.actionUrl,
+        });
+      }
+      setBanner(
+        patchRes.emailChangeResult?.mode === 'active_confirmation_sent'
+          ? `Updated "${editForm.name}". Confirmation link sent to ${patchRes.emailChangeResult.email} (current email remains active until confirmed).`
+          : `Updated "${editForm.name}".`,
+      );
       setEditTarget(null);
-      await loadOverview();
+      await Promise.all([loadOverview(), loadOwnerAccounts()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update property.');
     } finally {
@@ -1631,18 +1823,32 @@ export function SuperAdminConsole({
                     ),
                 );
                 return (
-                  <PasswordInput
-                    required={!knownOwner}
-                    minLength={knownOwner ? undefined : 6}
-                    value={ownerPassword}
-                    onChange={(e) => setOwnerPassword(e.target.value)}
-                    placeholder={
-                      knownOwner
-                        ? 'Optional (existing owner keeps password)'
-                        : 'Min 6 characters'
-                    }
-                    className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex-1">
+                      <PasswordInput
+                        required={!knownOwner}
+                        minLength={knownOwner ? undefined : 6}
+                        value={ownerPassword}
+                        onChange={(e) => setOwnerPassword(e.target.value)}
+                        placeholder={
+                          knownOwner
+                            ? 'Optional (existing owner keeps password)'
+                            : 'Min 6 characters'
+                        }
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                    </div>
+                    {!knownOwner && (
+                      <button
+                        type="button"
+                        title="Generate strong password"
+                        onClick={() => setOwnerPassword(generateStrongPassword())}
+                        className="h-10 w-10 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] border border-black/6 flex items-center justify-center text-black cursor-pointer shrink-0 ios-press"
+                      >
+                        <Dices className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 );
               })()}
             </div>
@@ -1720,8 +1926,197 @@ export function SuperAdminConsole({
           </form>
         )}
 
-        {/* Tenants Table */}
+        {/* Account-First Owner Accounts / All Properties Toggle */}
         {tab === 'tenants' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center p-1 rounded-full bg-white border border-black/8">
+                <button
+                  type="button"
+                  onClick={() => setTenantsViewMode('accounts')}
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                    tenantsViewMode === 'accounts'
+                      ? 'bg-black text-white'
+                      : 'text-[#3C3C43] hover:text-black'
+                  }`}
+                >
+                  Owner Accounts ({ownerAccounts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTenantsViewMode('properties')}
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                    tenantsViewMode === 'properties'
+                      ? 'bg-black text-white'
+                      : 'text-[#3C3C43] hover:text-black'
+                  }`}
+                >
+                  All Properties ({data?.restaurants.length ?? 0})
+                </button>
+              </div>
+              {tenantsViewMode === 'accounts' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateAccountOpen((v) => !v);
+                    if (!accPassword) setAccPassword(generateStrongPassword());
+                  }}
+                  className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  New Owner Account
+                </button>
+              )}
+            </div>
+
+            {tenantsViewMode === 'accounts' && createAccountOpen && (
+              <form
+                onSubmit={handleCreateOwnerAccount}
+                className="bg-white border border-black/8 rounded-[22px] p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-black">Create Owner Account (Client)</h3>
+                    <p className="text-xs text-[#3C3C43]/70">
+                      Create the client&apos;s login once, then add 1 or multiple Hotels / Restaurants inside their Client Hub.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCreateAccountOpen(false)}
+                    className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={accName}
+                    onChange={(e) => setAccName(e.target.value)}
+                    placeholder="Owner Full Name *"
+                    className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                  />
+                  <input
+                    type="email"
+                    required
+                    value={accEmail}
+                    onChange={(e) => setAccEmail(e.target.value)}
+                    placeholder="Owner Login Email *"
+                    className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    value={accPhone}
+                    onChange={(e) => setAccPhone(e.target.value)}
+                    placeholder="Contact Phone * (+94...)"
+                    className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex-1">
+                      <PasswordInput
+                        required
+                        minLength={6}
+                        value={accPassword}
+                        onChange={(e) => setAccPassword(e.target.value)}
+                        placeholder="Temp Password *"
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      title="Roll password dice"
+                      onClick={() => setAccPassword(generateStrongPassword())}
+                      className="h-10 w-10 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] border border-black/6 flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <Dices className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={accBusy}
+                    className="h-9 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {accBusy ? 'Creating...' : 'Create Account & Copy Credentials'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {tenantsViewMode === 'accounts' && (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {ownerAccounts.map((owner) => (
+                  <button
+                    key={owner.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedOwnerId(owner.id);
+                      setHubAddOpen(false);
+                      setHubPropPhone(owner.phone || '');
+                    }}
+                    className="text-left bg-white border border-black/8 hover:border-[#007AFF]/40 rounded-[22px] p-5 space-y-3 transition cursor-pointer shadow-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-black truncate">{owner.name}</div>
+                        <div className="text-xs font-mono text-[#3C3C43]/70 truncate">
+                          {owner.email}
+                        </div>
+                        {owner.pendingEmail && (
+                          <div className="text-[11px] text-[#FF9500] font-medium truncate">
+                            Pending email: {owner.pendingEmail}
+                          </div>
+                        )}
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[11px] font-bold shrink-0">
+                        {owner.restaurants.length}{' '}
+                        {owner.restaurants.length === 1 ? 'Outlet' : 'Outlets'}
+                      </span>
+                    </div>
+                    {owner.phone && (
+                      <div className="text-xs text-[#3C3C43]/75 flex items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-[#3C3C43]/50" />
+                        <span>{owner.phone}</span>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {owner.restaurants.length === 0 ? (
+                        <span className="text-[11px] text-[#3C3C43]/55">
+                          No outlets yet · Click to add
+                        </span>
+                      ) : (
+                        owner.restaurants.slice(0, 3).map((r) => (
+                          <span
+                            key={r.id}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              r.isActive
+                                ? 'bg-[#34C759]/12 text-[#15803D]'
+                                : 'bg-[#FF3B30]/12 text-[#FF3B30]'
+                            }`}
+                          >
+                            {r.name}
+                          </span>
+                        ))
+                      )}
+                      {owner.restaurants.length > 3 && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[10px] font-semibold text-[#3C3C43]">
+                          +{owner.restaurants.length - 3} more
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tenants Table */}
+        {tab === 'tenants' && tenantsViewMode === 'properties' && (
           <div className="bg-white border border-black/8 rounded-[22px] overflow-hidden">
             {loading ? (
               <SuperAdminTableSkeleton />
@@ -2807,6 +3202,188 @@ export function SuperAdminConsole({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Owner Client Hub Sheet */}
+      <IosSheet
+        open={Boolean(selectedOwnerAccount)}
+        onClose={() => {
+          setSelectedOwnerId(null);
+          setHubAddOpen(false);
+        }}
+        ariaLabel="Owner Client Hub"
+        maxWidthClass="sm:max-w-xl"
+      >
+        {selectedOwnerAccount && (
+          <div className="p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-black">{selectedOwnerAccount.name}</h2>
+                <p className="text-xs font-mono text-[#3C3C43]/70">{selectedOwnerAccount.email}</p>
+                {selectedOwnerAccount.phone && (
+                  <a
+                    href={`tel:${selectedOwnerAccount.phone}`}
+                    className="inline-flex items-center gap-1 text-xs text-[#007AFF] font-semibold mt-1 hover:underline"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    {selectedOwnerAccount.phone}
+                  </a>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Close Client Hub"
+                onClick={() => {
+                  setSelectedOwnerId(null);
+                  setHubAddOpen(false);
+                }}
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#3C3C43]/65">
+                Outlets &amp; Properties ({selectedOwnerAccount.restaurants.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setHubAddOpen((v) => !v);
+                  setHubPropPhone(selectedOwnerAccount.phone || '');
+                }}
+                className="h-8 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ios-press"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Hotel / Restaurant
+              </button>
+            </div>
+
+            {hubAddOpen && (
+              <form
+                onSubmit={handleAddOutletToOwner}
+                className="rounded-2xl bg-[#F2F2F7] p-4 space-y-3"
+              >
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={hubPropName}
+                    onChange={(e) => setHubPropName(e.target.value)}
+                    placeholder="Hotel / Restaurant Name *"
+                    className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={hubPropSlug}
+                    onChange={(e) => setHubPropSlug(e.target.value)}
+                    placeholder="URL Slug (auto if blank)"
+                    className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs font-mono"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    value={hubPropPhone}
+                    onChange={(e) => setHubPropPhone(e.target.value)}
+                    placeholder="Property Phone *"
+                    className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={hubPropAddress}
+                    onChange={(e) => setHubPropAddress(e.target.value)}
+                    placeholder="Street Address"
+                    className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs"
+                  />
+                  <select
+                    value={hubPropMode}
+                    onChange={(e) => setHubPropMode(e.target.value as ServiceMode)}
+                    className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs"
+                  >
+                    <option value="tables">Dining Tables Only</option>
+                    <option value="rooms">Hotel Rooms Only</option>
+                    <option value="tables_rooms">Tables + Rooms (Owner Choice)</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    value={hubPropTrialDays}
+                    onChange={(e) => setHubPropTrialDays(e.target.value)}
+                    placeholder="Trial Days (14)"
+                    className="h-9 px-3 rounded-xl bg-white border border-black/8 text-xs"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHubAddOpen(false)}
+                    className="h-8 px-3 rounded-full bg-white text-xs font-semibold text-black cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={hubPropBusy}
+                    className="h-8 px-4 rounded-full bg-black text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {hubPropBusy ? 'Adding...' : 'Create Outlet'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="divide-y divide-black/6 max-h-72 overflow-y-auto">
+              {selectedOwnerAccount.restaurants.length === 0 ? (
+                <div className="py-6 text-center text-xs text-[#3C3C43]/65">
+                  No hotels or restaurants under this account yet. Click &ldquo;Add Hotel / Restaurant&rdquo; above.
+                </div>
+              ) : (
+                selectedOwnerAccount.restaurants.map((r) => {
+                  const fullRow = data?.restaurants.find((row) => row.id === r.id);
+                  return (
+                    <div key={r.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-bold text-black flex items-center gap-2">
+                          <span className="truncate">{r.name}</span>
+                          {r.onboardingCompleted === false && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#FF9500]/15 text-[#FF9500] text-[10px] font-bold">
+                              Locked
+                            </span>
+                          )}
+                          {!r.isActive && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#FF3B30]/15 text-[#FF3B30] text-[10px] font-bold">
+                              Inactive
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#3C3C43]/65">/{r.slug}</div>
+                      </div>
+                      {fullRow && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedOwnerId(null);
+                            setDetailTarget(fullRow);
+                          }}
+                          className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer shrink-0"
+                        >
+                          Manage
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </IosSheet>
+
+      <CredentialHandoffModal
+        payload={handoffPayload}
+        onClose={() => setHandoffPayload(null)}
+      />
 
       {/* Property Details, Edit & Delete Sheet (single sheet avoids history race) */}
       <IosSheet

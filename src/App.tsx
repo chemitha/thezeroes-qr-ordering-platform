@@ -155,6 +155,15 @@ export default function App() {
   const [verifyNotice, setVerifyNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetToken, setResetToken] = useState<string | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [emailChangeToken, setEmailChangeToken] = useState<string | null>(null);
+  const [emailChangePassword, setEmailChangePassword] = useState('');
+  const [emailChangeBusy, setEmailChangeBusy] = useState(false);
+  const [emailChangeMsg, setEmailChangeMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ownershipToken, setOwnershipToken] = useState<string | null>(null);
+  const [ownershipName, setOwnershipName] = useState('');
+  const [ownershipPassword, setOwnershipPassword] = useState('');
+  const [ownershipBusy, setOwnershipBusy] = useState(false);
+  const [ownershipMsg, setOwnershipMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [resetSubmitting, setResetSubmitting] = useState(false);
   const [resetMessage, setResetMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [initialPwVal, setInitialPwVal] = useState('');
@@ -232,6 +241,8 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const verifyTok = params.get('verifyEmail');
     const resetTok = params.get('resetPassword');
+    const emailChangeTok = params.get('confirmEmailChange');
+    const acceptOwnTok = params.get('acceptOwnership');
     if (verifyTok) {
       window.history.replaceState({}, '', window.location.pathname || '/');
       apiRequest<{ ok: boolean; user?: { name?: string; email?: string } }>('/api/auth/verify-email', {
@@ -253,6 +264,12 @@ export default function App() {
     } else if (resetTok) {
       window.history.replaceState({}, '', window.location.pathname || '/');
       setResetToken(resetTok);
+    } else if (emailChangeTok) {
+      window.history.replaceState({}, '', window.location.pathname || '/');
+      setEmailChangeToken(emailChangeTok);
+    } else if (acceptOwnTok) {
+      window.history.replaceState({}, '', window.location.pathname || '/');
+      setOwnershipToken(acceptOwnTok);
     }
   }, []);
 
@@ -275,6 +292,66 @@ export default function App() {
       });
     } finally {
       setResetSubmitting(false);
+    }
+  };
+
+  const handleConfirmEmailChangeSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!emailChangeToken) return;
+    setEmailChangeBusy(true);
+    setEmailChangeMsg(null);
+    try {
+      const authRes = await apiRequest<AuthSession>('/api/auth/confirm-email-change', {
+        method: 'POST',
+        body: {
+          token: emailChangeToken,
+          ...(emailChangePassword.trim().length >= 6
+            ? { newPassword: emailChangePassword.trim() }
+            : {}),
+        },
+      });
+      setSession(authRes);
+      setEmailChangeToken(null);
+      setEmailChangePassword('');
+      navigate('/admin');
+    } catch (err) {
+      setEmailChangeMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Could not confirm email change.',
+      });
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  };
+
+  const handleAcceptOwnershipSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ownershipToken) return;
+    setOwnershipBusy(true);
+    setOwnershipMsg(null);
+    try {
+      const authRes = await apiRequest<AuthSession>('/api/auth/accept-ownership', {
+        method: 'POST',
+        body: {
+          token: ownershipToken,
+          ...(ownershipName.trim() ? { name: ownershipName.trim() } : {}),
+          ...(ownershipPassword.trim().length >= 6
+            ? { newPassword: ownershipPassword.trim() }
+            : {}),
+        },
+      });
+      setSession(authRes);
+      setOwnershipToken(null);
+      setOwnershipName('');
+      setOwnershipPassword('');
+      navigate('/admin');
+    } catch (err) {
+      setOwnershipMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Could not accept ownership.',
+      });
+    } finally {
+      setOwnershipBusy(false);
     }
   };
 
@@ -629,6 +706,102 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {emailChangeToken && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmEmailChangeSubmit}
+            className="max-w-md w-full rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4"
+          >
+            <h2 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
+              Confirm New Admin Email
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              Confirm your new login email below. You can keep your existing password, or optionally enter a new password (6+ chars) if you don&apos;t have the previous one.
+            </p>
+            <PasswordInput
+              minLength={6}
+              value={emailChangePassword}
+              onChange={(e) => setEmailChangePassword(e.target.value)}
+              placeholder="Optional: set a new password (6+ chars)"
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-slate-900 dark:text-zinc-100"
+            />
+            {emailChangeMsg && (
+              <p className="text-xs rounded-lg px-3 py-2 bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300">
+                {emailChangeMsg.text}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEmailChangeToken(null)}
+                className="h-9 px-4 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={emailChangeBusy}
+                className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {emailChangeBusy ? 'Confirming...' : 'Confirm & Sign In'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {ownershipToken && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleAcceptOwnershipSubmit}
+            className="max-w-md w-full rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 shadow-xl space-y-4"
+          >
+            <h2 className="text-lg font-bold text-slate-900 dark:text-zinc-100">
+              Accept Store Ownership
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-zinc-400">
+              Enter your name and set a password (6+ chars) to take over Admin access for this property.
+            </p>
+            <input
+              type="text"
+              value={ownershipName}
+              onChange={(e) => setOwnershipName(e.target.value)}
+              placeholder="Your full name"
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-slate-900 dark:text-zinc-100"
+            />
+            <PasswordInput
+              required
+              minLength={6}
+              value={ownershipPassword}
+              onChange={(e) => setOwnershipPassword(e.target.value)}
+              placeholder="Set your password (6+ characters)"
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm text-slate-900 dark:text-zinc-100"
+            />
+            {ownershipMsg && (
+              <p className="text-xs rounded-lg px-3 py-2 bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-300">
+                {ownershipMsg.text}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setOwnershipToken(null)}
+                className="h-9 px-4 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={ownershipBusy}
+                className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {ownershipBusy ? 'Activating...' : 'Accept Ownership'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

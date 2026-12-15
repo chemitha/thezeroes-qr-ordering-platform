@@ -5845,6 +5845,410 @@ ${compactItems}`;
     },
   );
 
+  // Phase 2: Account-First Super Admin Owner Accounts & Email/Ownership Confirmation
+  app.get(
+    '/api/super/owner-accounts',
+    requireAuth(['super_admin']),
+    (_req: AuthedRequest, res) => {
+      const db = loadDb();
+      const owners = db.users
+        .filter((u) => u.role === 'restaurant_owner')
+        .map((u) => {
+          const ids = new Set([
+            ...(u.restaurantId ? [u.restaurantId] : []),
+            ...(u.managedRestaurantIds ?? []),
+          ]);
+          const ownedRestaurants = db.restaurants.filter((r) => ids.has(r.id));
+          return {
+            ...toPublicUser(u),
+            phone: u.phone || ownedRestaurants[0]?.contactPhone || '',
+            restaurants: ownedRestaurants.map((r) => ({
+              id: r.id,
+              name: r.name,
+              slug: r.slug,
+              isActive: r.isActive,
+              isFullAccess: r.isFullAccess,
+              onboardingCompleted: r.onboardingCompleted,
+              contactPhone: r.contactPhone,
+              contactEmail: r.contactEmail,
+              trialEndsAt: r.trialEndsAt,
+              provisionedServiceMode: r.provisionedServiceMode,
+            })),
+          };
+        });
+      res.json({ owners });
+    },
+  );
+
+  app.post(
+    '/api/super/owner-accounts',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const { name, email, phone, password } = (req.body ?? {}) as {
+        name?: string;
+        email?: string;
+        phone?: string;
+        password?: string;
+      };
+      const cleanName = String(name ?? '').trim();
+      const cleanEmail = String(email ?? '').trim().toLowerCase();
+      const cleanPhone = String(phone ?? '').trim().slice(0, 40);
+      const cleanPassword = String(password ?? '');
+
+      if (cleanName.length < 2) {
+        res.status(400).json({ error: 'Owner full name is required.' });
+        return;
+      }
+      if (!cleanEmail.includes('@')) {
+        res.status(400).json({ error: 'Valid owner email is required.' });
+        return;
+      }
+      if (!isValidContactPhone(cleanPhone)) {
+        res.status(400).json({ error: 'A valid Contact Phone number (at least 7 digits) is required.' });
+        return;
+      }
+      if (cleanPassword.length < 6) {
+        res.status(400).json({ error: 'Initial password must be at least 6 characters.' });
+        return;
+      }
+
+      const db = loadDb();
+      if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+        res.status(409).json({ error: 'An account with this email already exists.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const ownerUser = {
+        id: `usr-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId: null,
+        managedRestaurantIds: [] as string[],
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        role: 'restaurant_owner' as const,
+        active: true,
+        emailVerified: true,
+        mustChangePassword: true,
+        passwordHash: hashPassword(cleanPassword),
+        createdAt: now,
+      };
+      db.users.push(ownerUser);
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      recordSaNotification(db, {
+        kind: 'sa_action',
+        severity: 'info',
+        title: `Owner Account Created: ${cleanName}`,
+        message: `${requester?.email ?? 'Super Admin'} created Owner Account ${cleanName} (${cleanEmail}, ${cleanPhone}).`,
+        contactPhone: cleanPhone,
+        actorEmail: requester?.email ?? 'super_admin',
+        actorRole: 'super_admin',
+      });
+      saveDb(db);
+      res.status(201).json({
+        owner: toPublicUser(ownerUser),
+        loginUrl: `${getBaseOrigin(req)}/admin`,
+      });
+    },
+  );
+
+  app.post(
+    '/api/super/owner-accounts/:userId/restaurants',
+    requireAuth(['super_admin']),
+    async (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const owner = db.users.find(
+        (u) => u.id === req.params.userId && u.role === 'restaurant_owner',
+      );
+      if (!owner) {
+        res.status(404).json({ error: 'Owner account not found.' });
+        return;
+      }
+      const {
+        name,
+        slug,
+        address,
+        contactPhone,
+        trialDays,
+        provisionedServiceMode,
+      } = (req.body ?? {}) as {
+        name?: string;
+        slug?: string;
+        address?: string;
+        contactPhone?: string;
+        trialDays?: number;
+        provisionedServiceMode?: ServiceMode;
+      };
+      const cleanName = String(name ?? '').trim();
+      const cleanSlug = String(slug ?? cleanName)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 40);
+      const finalPhone = String(contactPhone ?? owner.phone ?? '').trim().slice(0, 40);
+      if (cleanName.length < 2 || cleanSlug.length < 2) {
+        res.status(400).json({ error: 'Valid property name and slug are required.' });
+        return;
+      }
+      if (!isValidContactPhone(finalPhone)) {
+        res.status(400).json({ error: 'A valid Contact Phone number (at least 7 digits) is required.' });
+        return;
+      }
+      if (db.restaurants.some((r) => r.slug === cleanSlug)) {
+        res.status(409).json({ error: `Slug "${cleanSlug}" is already registered.` });
+        return;
+      }
+
+      const days = Math.max(1, Math.min(90, Number(trialDays) || 14));
+      const now = new Date();
+      const trialEnd = new Date(now.getTime() + days * 86400000);
+      const restaurantId = `rest-${crypto.randomBytes(5).toString('hex')}`;
+      const initials =
+        cleanName
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() ?? '')
+          .join('') || 'TZ';
+      const normalizedProvisioned = normalizeServiceMode(provisionedServiceMode ?? 'tables_rooms');
+      const restaurant: Restaurant = {
+        id: restaurantId,
+        slug: cleanSlug,
+        name: cleanName,
+        nameSi: cleanName,
+        tagline: 'Freshly prepared for your table',
+        address: String(address ?? 'Colombo, Sri Lanka').trim(),
+        contactPhone: finalPhone,
+        contactEmail: owner.email,
+        openingHours: '08:00 AM - 10:00 PM',
+        logoColor: '#007AFF',
+        logoInitials: initials,
+        isOpen: true,
+        isActive: true,
+        onboardingCompleted: false,
+        trialStartsAt: now.toISOString(),
+        trialEndsAt: trialEnd.toISOString(),
+        planName: `Free Trial (${days} Days)`,
+        provisionedServiceMode: normalizedProvisioned,
+        activeServiceMode: normalizedProvisioned,
+        createdAt: now.toISOString(),
+      };
+      db.restaurants.push(restaurant);
+      db.categories.push({
+        id: `cat-${crypto.randomBytes(4).toString('hex')}`,
+        restaurantId,
+        name: 'Signature Items',
+        nameSi: 'විශේෂ ආහාර',
+        sortOrder: 1,
+      });
+      if (!owner.restaurantId) owner.restaurantId = restaurantId;
+      owner.managedRestaurantIds = Array.from(
+        new Set([...(owner.managedRestaurantIds ?? []), restaurantId]),
+      );
+      if (!owner.phone) owner.phone = finalPhone;
+
+      const unlockToken = crypto.randomBytes(24).toString('hex');
+      if (!db.authTokens) db.authTokens = [];
+      db.authTokens.push({
+        id: `tok-${crypto.randomBytes(5).toString('hex')}`,
+        userId: owner.id,
+        restaurantId,
+        kind: 'unlock_property',
+        token: unlockToken,
+        expiresAt: new Date(now.getTime() + 7 * 86400000).toISOString(),
+        createdAt: now.toISOString(),
+      });
+      const unlockUrl = `${getBaseOrigin(req)}/admin?unlockToken=${encodeURIComponent(unlockToken)}`;
+      const emailResult = await sendPlatformEmail({
+        to: owner.email,
+        subject: `New Outlet Ready: ${restaurant.name} — TheZeroes`,
+        html: `<p>Hi ${owner.name},</p><p>Your new outlet <strong>${restaurant.name}</strong> has been added to your TheZeroes Owner Account.</p><p><a href="${unlockUrl}">Open Admin &amp; Unlock ${restaurant.name}</a></p>`,
+      });
+      const requester = db.users.find((u) => u.id === req.authUser?.userId);
+      recordSaNotification(db, {
+        kind: 'sa_action',
+        severity: 'info',
+        title: `Outlet Added: ${restaurant.name}`,
+        message: `${requester?.email ?? 'Super Admin'} added ${restaurant.name} under Owner Account ${owner.name} (${owner.email}).`,
+        restaurantId,
+        restaurantName: restaurant.name,
+        contactPhone: finalPhone,
+        actorEmail: requester?.email ?? 'super_admin',
+        actorRole: 'super_admin',
+      });
+      saveDb(db);
+      res.status(201).json({
+        restaurant,
+        unlockUrl,
+        emailSent: emailResult.ok,
+      });
+    },
+  );
+
+  app.post('/api/auth/confirm-email-change', (req, res) => {
+    const { token, newPassword } = (req.body ?? {}) as {
+      token?: string;
+      newPassword?: string;
+    };
+    const rawToken = String(token ?? '').trim();
+    if (!rawToken) {
+      res.status(400).json({ error: 'Confirmation token is required.' });
+      return;
+    }
+    const db = loadDb();
+    const idx = (db.authTokens ?? []).findIndex(
+      (t) =>
+        t.token === rawToken &&
+        t.kind === 'confirm_email_change' &&
+        Date.parse(t.expiresAt) >= Date.now(),
+    );
+    if (idx === -1) {
+      res.status(400).json({ error: 'Invalid or expired email confirmation link.' });
+      return;
+    }
+    const rec = db.authTokens![idx];
+    const user = db.users.find((u) => u.id === rec.userId && u.active);
+    if (!user || !rec.newEmail) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    const nextEmail = rec.newEmail.toLowerCase();
+    if (db.users.some((u) => u.id !== user.id && u.email.toLowerCase() === nextEmail)) {
+      res.status(409).json({ error: 'This email is already in use by another account.' });
+      return;
+    }
+    const oldEmail = user.email;
+    user.email = nextEmail;
+    user.pendingEmail = null;
+    user.emailVerified = true;
+    user.emailVerifiedAt = new Date().toISOString();
+    if (typeof newPassword === 'string' && newPassword.trim().length >= 6) {
+      user.passwordHash = hashPassword(newPassword.trim());
+      user.mustChangePassword = false;
+      user.passkeys = [];
+    }
+    if (rec.restaurantId) {
+      const rest = db.restaurants.find((r) => r.id === rec.restaurantId);
+      if (rest) rest.contactEmail = nextEmail;
+    }
+    db.authTokens!.splice(idx, 1);
+    recordSaNotification(db, {
+      kind: 'security_alert',
+      severity: 'info',
+      title: `Email Change Confirmed: ${nextEmail}`,
+      message: `${user.name} confirmed email change from ${oldEmail} to ${nextEmail}.`,
+      restaurantId: rec.restaurantId,
+      actorEmail: nextEmail,
+      actorRole: user.role,
+    });
+    saveDb(db);
+    const activeRestaurantId = rec.restaurantId ?? user.restaurantId ?? null;
+    const restaurant = activeRestaurantId
+      ? db.restaurants.find((r) => r.id === activeRestaurantId) ?? null
+      : null;
+    const authToken = signToken({
+      userId: user.id,
+      restaurantId: activeRestaurantId,
+      role: user.role,
+    });
+    res.json({
+      token: authToken,
+      user: { ...toPublicUser(user), restaurantId: activeRestaurantId },
+      restaurant,
+    });
+  });
+
+  app.post('/api/auth/accept-ownership', (req, res) => {
+    const { token, name, newPassword } = (req.body ?? {}) as {
+      token?: string;
+      name?: string;
+      newPassword?: string;
+    };
+    const rawToken = String(token ?? '').trim();
+    if (!rawToken) {
+      res.status(400).json({ error: 'Ownership acceptance token is required.' });
+      return;
+    }
+    const db = loadDb();
+    const idx = (db.authTokens ?? []).findIndex(
+      (t) =>
+        t.token === rawToken &&
+        t.kind === 'accept_ownership' &&
+        Date.parse(t.expiresAt) >= Date.now(),
+    );
+    if (idx === -1) {
+      res.status(400).json({ error: 'Invalid or expired ownership transfer link.' });
+      return;
+    }
+    const rec = db.authTokens![idx];
+    const restaurant = db.restaurants.find((r) => r.id === rec.restaurantId);
+    if (!restaurant || !rec.newEmail) {
+      res.status(404).json({ error: 'Target property not found.' });
+      return;
+    }
+    const recipientEmail = rec.newEmail.toLowerCase();
+    let targetUser = db.users.find((u) => u.email.toLowerCase() === recipientEmail);
+    if (targetUser && targetUser.role !== 'restaurant_owner') {
+      res.status(409).json({ error: 'This email belongs to a non-owner account.' });
+      return;
+    }
+    if (!targetUser) {
+      const cleanPass = String(newPassword ?? '').trim();
+      if (cleanPass.length < 6) {
+        res.status(400).json({ error: 'Please set a password (6+ chars) to accept ownership.' });
+        return;
+      }
+      targetUser = {
+        id: `usr-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId: restaurant.id,
+        managedRestaurantIds: [restaurant.id],
+        name: String(name ?? '').trim() || recipientEmail.split('@')[0],
+        email: recipientEmail,
+        phone: restaurant.contactPhone,
+        role: 'restaurant_owner',
+        active: true,
+        emailVerified: true,
+        emailVerifiedAt: new Date().toISOString(),
+        mustChangePassword: false,
+        passwordHash: hashPassword(cleanPass),
+        createdAt: new Date().toISOString(),
+      };
+      db.users.push(targetUser);
+    } else {
+      targetUser.restaurantId = restaurant.id;
+      targetUser.managedRestaurantIds = Array.from(
+        new Set([...(targetUser.managedRestaurantIds ?? []), restaurant.id]),
+      );
+      targetUser.emailVerified = true;
+      if (typeof newPassword === 'string' && newPassword.trim().length >= 6) {
+        targetUser.passwordHash = hashPassword(newPassword.trim());
+      }
+    }
+    restaurant.contactEmail = recipientEmail;
+    db.authTokens!.splice(idx, 1);
+    recordSaNotification(db, {
+      kind: 'ownership_transfer',
+      severity: 'warning',
+      title: `Ownership Accepted: ${restaurant.name}`,
+      message: `${targetUser.name} (${recipientEmail}) accepted ownership of ${restaurant.name}.`,
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      contactPhone: restaurant.contactPhone,
+      actorEmail: recipientEmail,
+      actorRole: 'restaurant_owner',
+    });
+    saveDb(db);
+    const authToken = signToken({
+      userId: targetUser.id,
+      restaurantId: restaurant.id,
+      role: 'restaurant_owner',
+    });
+    res.json({
+      token: authToken,
+      user: { ...toPublicUser(targetUser), restaurantId: restaurant.id },
+      restaurant,
+    });
+  });
+
   app.post(
     '/api/super/restaurants/:id/deactivation-decision',
     requireAuth(['super_admin']),
@@ -6347,7 +6751,7 @@ ${compactItems}`;
   app.patch(
     '/api/super/restaurants/:id',
     requireAuth(['super_admin']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const db = loadDb();
       const restaurant = db.restaurants.find((r) => r.id === req.params.id);
       if (!restaurant) {
@@ -6363,6 +6767,7 @@ ${compactItems}`;
         address,
         contactPhone,
         contactEmail,
+        newTempPassword,
         openingHours,
         isActive,
         isFullAccess,
@@ -6376,6 +6781,7 @@ ${compactItems}`;
         address?: string;
         contactPhone?: string;
         contactEmail?: string;
+        newTempPassword?: string;
         openingHours?: string;
         isActive?: boolean;
         isFullAccess?: boolean;
@@ -6414,39 +6820,107 @@ ${compactItems}`;
         restaurant.address = address.trim().slice(0, 160);
       }
       if (typeof contactPhone === 'string') {
-        restaurant.contactPhone = contactPhone.trim().slice(0, 40);
+        const cleanedPhone = contactPhone.trim().slice(0, 40);
+        if (!isValidContactPhone(cleanedPhone)) {
+          res.status(400).json({ error: 'A valid Contact Phone number (at least 7 digits) is required.' });
+          return;
+        }
+        restaurant.contactPhone = cleanedPhone;
       }
+      let emailChangeResult:
+        | {
+            mode: 'pending_instant' | 'active_confirmation_sent';
+            email: string;
+            actionUrl?: string;
+          }
+        | undefined;
       if (typeof contactEmail === 'string' && contactEmail.trim().includes('@')) {
         const nextEmail = contactEmail.trim().toLowerCase().slice(0, 80);
         const prevEmail = restaurant.contactEmail.trim().toLowerCase();
-        restaurant.contactEmail = nextEmail;
         if (nextEmail !== prevEmail) {
           const currentOwner = db.users.find(
             (u) =>
               u.role === 'restaurant_owner' &&
               (u.restaurantId === restaurant.id || u.managedRestaurantIds?.includes(restaurant.id)),
           );
-          const existingOther = db.users.find(
-            (u) => u.email.toLowerCase() === nextEmail && u.id !== currentOwner?.id,
-          );
-          if (!existingOther && currentOwner && (currentOwner.managedRestaurantIds?.length ?? 1) <= 1) {
-            currentOwner.email = nextEmail;
-          } else if (existingOther && existingOther.role === 'restaurant_owner') {
-            existingOther.managedRestaurantIds = Array.from(
-              new Set([
-                ...(existingOther.restaurantId ? [existingOther.restaurantId] : []),
-                ...(existingOther.managedRestaurantIds ?? []),
-                restaurant.id,
-              ]),
+          if (restaurant.onboardingCompleted === false) {
+            restaurant.contactEmail = nextEmail;
+            const existingOther = db.users.find(
+              (u) => u.email.toLowerCase() === nextEmail && u.id !== currentOwner?.id,
             );
-            if (
-              currentOwner &&
-              currentOwner.id !== existingOther.id &&
-              restaurant.onboardingCompleted === false &&
-              (currentOwner.managedRestaurantIds?.length ?? 1) <= 1
-            ) {
-              db.users = db.users.filter((u) => u.id !== currentOwner.id);
+            let targetOwner = currentOwner;
+            if (!existingOther && currentOwner && (currentOwner.managedRestaurantIds?.length ?? 1) <= 1) {
+              currentOwner.email = nextEmail;
+            } else if (existingOther && existingOther.role === 'restaurant_owner') {
+              targetOwner = existingOther;
+              existingOther.managedRestaurantIds = Array.from(
+                new Set([
+                  ...(existingOther.restaurantId ? [existingOther.restaurantId] : []),
+                  ...(existingOther.managedRestaurantIds ?? []),
+                  restaurant.id,
+                ]),
+              );
+              if (
+                currentOwner &&
+                currentOwner.id !== existingOther.id &&
+                (currentOwner.managedRestaurantIds?.length ?? 1) <= 1
+              ) {
+                db.users = db.users.filter((u) => u.id !== currentOwner.id);
+              }
             }
+            if (targetOwner && typeof newTempPassword === 'string' && newTempPassword.trim().length >= 6) {
+              targetOwner.passwordHash = hashPassword(newTempPassword.trim());
+              targetOwner.mustChangePassword = true;
+            }
+            const unlockToken = crypto.randomBytes(24).toString('hex');
+            if (!db.authTokens) db.authTokens = [];
+            if (targetOwner) {
+              db.authTokens.push({
+                id: `tok-${crypto.randomBytes(5).toString('hex')}`,
+                userId: targetOwner.id,
+                restaurantId: restaurant.id,
+                kind: 'unlock_property',
+                token: unlockToken,
+                expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+                createdAt: new Date().toISOString(),
+              });
+            }
+            const unlockUrl = `${getBaseOrigin(req)}/admin?unlockToken=${encodeURIComponent(unlockToken)}`;
+            void sendPlatformEmail({
+              to: nextEmail,
+              subject: `Updated Setup Link: ${restaurant.name} — TheZeroes`,
+              html: `<p>Your setup email for <strong>${restaurant.name}</strong> has been updated.</p><p><a href="${unlockUrl}">Unlock &amp; Sign In</a></p>`,
+            });
+            emailChangeResult = {
+              mode: 'pending_instant',
+              email: nextEmail,
+              actionUrl: unlockUrl,
+            };
+          } else if (currentOwner) {
+            currentOwner.pendingEmail = nextEmail;
+            const confirmTok = crypto.randomBytes(24).toString('hex');
+            if (!db.authTokens) db.authTokens = [];
+            db.authTokens.push({
+              id: `tok-${crypto.randomBytes(5).toString('hex')}`,
+              userId: currentOwner.id,
+              restaurantId: restaurant.id,
+              kind: 'confirm_email_change',
+              token: confirmTok,
+              newEmail: nextEmail,
+              expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+              createdAt: new Date().toISOString(),
+            });
+            const confirmUrl = `${getBaseOrigin(req)}/?confirmEmailChange=${encodeURIComponent(confirmTok)}`;
+            void sendPlatformEmail({
+              to: nextEmail,
+              subject: `Confirm Email Change — ${restaurant.name} (TheZeroes)`,
+              html: `<p>An email change for <strong>${restaurant.name}</strong> was initiated by Super Admin.</p><p><a href="${confirmUrl}">Confirm New Email &amp; Optional Password Update</a> (expires in 24 hours).</p>`,
+            });
+            emailChangeResult = {
+              mode: 'active_confirmation_sent',
+              email: nextEmail,
+              actionUrl: confirmUrl,
+            };
           }
         }
       }
@@ -6501,7 +6975,7 @@ ${compactItems}`;
         type: 'restaurant:updated',
         payload: { restaurant },
       });
-      res.json({ restaurant });
+      res.json({ restaurant, ...(emailChangeResult ? { emailChangeResult } : {}) });
     },
   );
 
