@@ -1638,14 +1638,12 @@ export function SuperAdminConsole({
                   id: 'notifications',
                   label: `Activity${unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ''}`,
                 },
-                ...(!isCoSuper
-                  ? [
-                      {
-                        id: 'admins' as const,
-                        label: `Co-Super Admins (${data?.coSuperAdmins?.length ?? 0})`,
-                      },
-                    ]
-                  : []),
+                {
+                  id: 'admins',
+                  label: isCoSuper
+                    ? 'Security'
+                    : `Team & Security (${data?.coSuperAdmins?.length ?? 0})`,
+                },
                 { id: 'backups', label: `Daily Backups (${data?.backups.length ?? 0})` },
                 { id: 'logs', label: `Error Logs (${data?.errorLogs.length ?? 0})` },
                 ...(!isCoSuper
@@ -2324,10 +2322,12 @@ export function SuperAdminConsole({
           </div>
         )}
 
-        {/* Co-Super Admins Management (Primary Super Admin Only) */}
-        {tab === 'admins' && !isCoSuper && (
+        {/* Team & Security Tab (Co-Super Admins for Primary SA + WebAuthn Passkeys for All SA) */}
+        {tab === 'admins' && (
           <div className="grid lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
+            {!isCoSuper && (
+              <>
+                <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
               <div>
                 <h2 className="text-base font-bold text-black">
                   Platform Super Admins ({data?.coSuperAdmins?.length ?? 0})
@@ -2460,6 +2460,8 @@ export function SuperAdminConsole({
                 {coBusy ? 'Creating...' : 'Create Co-Super Admin'}
               </button>
             </form>
+              </>
+            )}
 
             {/* Google / Device Passkeys (WebAuthn) */}
             <div className="lg:col-span-12 bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
