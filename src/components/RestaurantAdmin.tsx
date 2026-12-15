@@ -52,6 +52,7 @@ import type {
   GameScoreEntry,
   GuestFeedback,
   MenuItem,
+  MenuOptionGroup,
   Order,
   OrderStatus,
   Restaurant,
@@ -192,6 +193,7 @@ export function RestaurantAdmin({
     ingredients: '',
     dietaryTags: '',
   });
+  const [editOptionGroups, setEditOptionGroups] = useState<MenuOptionGroup[]>([]);
   const [itemFormOpen, setItemFormOpen] = useState(false);
   const [newItemName, setNewItemName] = useState('');
   const [newItemSi, setNewItemSi] = useState('');
@@ -687,6 +689,12 @@ export function RestaurantAdmin({
       ingredients: (item.ingredients ?? []).join(', '),
       dietaryTags: (item.dietaryTags ?? []).join(', '),
     });
+    setEditOptionGroups(
+      (item.optionGroups ?? []).map((g) => ({
+        ...g,
+        choices: g.choices.map((c) => ({ ...c })),
+      })),
+    );
   };
 
   const handleSaveEditItem = async (e: FormEvent) => {
@@ -714,6 +722,19 @@ export function RestaurantAdmin({
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean),
+            optionGroups: editOptionGroups
+              .map((g) => ({
+                ...g,
+                name: g.name.trim(),
+                choices: g.choices
+                  .map((c) => ({
+                    ...c,
+                    label: c.label.trim(),
+                    priceDelta: Math.max(0, Math.round(Number(c.priceDelta) || 0)),
+                  }))
+                  .filter((c) => c.label.length > 0),
+              }))
+              .filter((g) => g.name.length > 0 && g.choices.length > 0),
           },
         },
       );
@@ -3244,7 +3265,7 @@ export function RestaurantAdmin({
         maxWidthClass="sm:max-w-lg"
       >
         {editingItem && (
-          <form onSubmit={handleSaveEditItem} className="p-5 sm:p-6 safe-bottom space-y-4">
+          <form onSubmit={handleSaveEditItem} className="p-5 sm:p-6 safe-bottom space-y-4 max-h-[82vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-black">Edit Menu Item</h2>
               <button
@@ -3417,6 +3438,193 @@ export function RestaurantAdmin({
                   }
                   className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                 />
+              </div>
+
+              {/* Dish Modifiers & Add-ons Builder */}
+              <div className="sm:col-span-2 pt-2 border-t border-black/8 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-black">
+                      Modifiers &amp; Add-ons ({editOptionGroups.length})
+                    </div>
+                    <p className="text-[11px] text-[#3C3C43]/70">
+                      e.g., Portion (Regular / Large +LKR 400), Spice Level, Extra Cheese (+LKR 300).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={editOptionGroups.length >= 6}
+                    onClick={() =>
+                      setEditOptionGroups((prev) => [
+                        ...prev,
+                        {
+                          id: `grp-${Date.now().toString(36)}-${prev.length}`,
+                          name: '',
+                          nameSi: '',
+                          required: false,
+                          choices: [
+                            {
+                              id: `ch-${Date.now().toString(36)}-0`,
+                              label: '',
+                              labelSi: '',
+                              priceDelta: 0,
+                            },
+                          ],
+                        },
+                      ])
+                    }
+                    className="h-8 px-3 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-40"
+                  >
+                    + Add Group
+                  </button>
+                </div>
+
+                {editOptionGroups.map((grp, gIdx) => (
+                  <div
+                    key={grp.id}
+                    className="rounded-2xl bg-[#F2F2F7] border border-black/6 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Group name (e.g. Portion, Add-ons)"
+                        value={grp.name}
+                        onChange={(e) =>
+                          setEditOptionGroups((prev) =>
+                            prev.map((g, i) =>
+                              i === gIdx ? { ...g, name: e.target.value, nameSi: e.target.value } : g,
+                            ),
+                          )
+                        }
+                        className="flex-1 h-9 px-3 rounded-xl bg-white border border-black/8 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#3C3C43] shrink-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={grp.required}
+                          onChange={(e) =>
+                            setEditOptionGroups((prev) =>
+                              prev.map((g, i) =>
+                                i === gIdx ? { ...g, required: e.target.checked } : g,
+                              ),
+                            )
+                          }
+                          className="accent-[#007AFF] rounded"
+                        />
+                        Required
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditOptionGroups((prev) => prev.filter((_, i) => i !== gIdx))
+                        }
+                        className="text-[11px] font-semibold text-[#FF3B30] hover:underline shrink-0 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {grp.choices.map((ch, cIdx) => (
+                        <div key={ch.id} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Option (e.g. Extra Cheese)"
+                            value={ch.label}
+                            onChange={(e) =>
+                              setEditOptionGroups((prev) =>
+                                prev.map((g, i) =>
+                                  i === gIdx
+                                    ? {
+                                        ...g,
+                                        choices: g.choices.map((c, j) =>
+                                          j === cIdx
+                                            ? { ...c, label: e.target.value, labelSi: e.target.value }
+                                            : c,
+                                        ),
+                                      }
+                                    : g,
+                                ),
+                              )
+                            }
+                            className="flex-1 h-8 px-2.5 rounded-lg bg-white border border-black/8 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                          />
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="text-[11px] text-[#3C3C43]/70">+LKR</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step={10}
+                              value={ch.priceDelta}
+                              onChange={(e) =>
+                                setEditOptionGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gIdx
+                                      ? {
+                                          ...g,
+                                          choices: g.choices.map((c, j) =>
+                                            j === cIdx
+                                              ? { ...c, priceDelta: Math.max(0, Number(e.target.value) || 0) }
+                                              : c,
+                                          ),
+                                        }
+                                      : g,
+                                  ),
+                                )
+                              }
+                              className="w-20 h-8 px-2 rounded-lg bg-white border border-black/8 text-xs font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                            />
+                          </div>
+                          {grp.choices.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditOptionGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gIdx
+                                      ? { ...g, choices: g.choices.filter((_, j) => j !== cIdx) }
+                                      : g,
+                                  ),
+                                )
+                              }
+                              className="text-[11px] text-[#FF3B30] font-semibold px-1 cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {grp.choices.length < 10 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditOptionGroups((prev) =>
+                              prev.map((g, i) =>
+                                i === gIdx
+                                  ? {
+                                      ...g,
+                                      choices: [
+                                        ...g.choices,
+                                        {
+                                          id: `ch-${Date.now().toString(36)}-${g.choices.length}`,
+                                          label: '',
+                                          labelSi: '',
+                                          priceDelta: 0,
+                                        },
+                                      ],
+                                    }
+                                  : g,
+                              ),
+                            )
+                          }
+                          className="text-[11px] font-semibold text-[#007AFF] hover:underline cursor-pointer pt-0.5"
+                        >
+                          + Add Choice
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
             <div className="flex gap-2.5 pt-1">

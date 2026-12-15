@@ -167,6 +167,54 @@ function getRequestDeviceAndLocation(req: Request): { device: string; location: 
   };
 }
 
+function sanitizeOptionGroups(raw: unknown): MenuItem['optionGroups'] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 6)
+    .map((g, gIdx) => {
+      const grp = g as {
+        id?: unknown;
+        name?: unknown;
+        nameSi?: unknown;
+        required?: unknown;
+        choices?: unknown;
+      };
+      const name = String(grp?.name ?? '').trim().slice(0, 40);
+      const choices = Array.isArray(grp?.choices)
+        ? grp.choices
+            .slice(0, 10)
+            .map((c, cIdx) => {
+              const ch = c as {
+                id?: unknown;
+                label?: unknown;
+                labelSi?: unknown;
+                priceDelta?: unknown;
+              };
+              const label = String(ch?.label ?? '').trim().slice(0, 50);
+              const priceDelta = Math.max(
+                0,
+                Math.min(100000, Math.round(Number(ch?.priceDelta) || 0)),
+              );
+              return {
+                id: String(ch?.id || `ch-${gIdx}-${cIdx}`).slice(0, 40),
+                label,
+                labelSi: String(ch?.labelSi || label).trim().slice(0, 60),
+                priceDelta,
+              };
+            })
+            .filter((c) => c.label.length > 0)
+        : [];
+      return {
+        id: String(grp?.id || `grp-${gIdx}`).slice(0, 40),
+        name,
+        nameSi: String(grp?.nameSi || name).trim().slice(0, 50),
+        required: Boolean(grp?.required),
+        choices,
+      };
+    })
+    .filter((g) => g.name.length > 0 && g.choices.length > 0);
+}
+
 function getRestaurantActiveMode(restaurant: Restaurant): ServiceMode {
   return resolveEffectiveServiceMode(
     restaurant.provisionedServiceMode,
@@ -4221,7 +4269,7 @@ ${compactItems}`;
               .filter(Boolean)
               .slice(0, 6)
           : undefined,
-        optionGroups: Array.isArray(body.optionGroups) ? body.optionGroups.slice(0, 4) : [],
+        optionGroups: sanitizeOptionGroups(body.optionGroups),
       };
       db.menuItems.push(item);
       saveDb(db);
@@ -4286,6 +4334,9 @@ ${compactItems}`;
           (c) => c.id === patch.categoryId && c.restaurantId === restaurantId,
         );
         if (catExists) item.categoryId = patch.categoryId;
+      }
+      if (Array.isArray(patch.optionGroups)) {
+        item.optionGroups = sanitizeOptionGroups(patch.optionGroups);
       }
       saveDb(db);
       broadcastToRestaurant(restaurantId, {
