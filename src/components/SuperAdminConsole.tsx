@@ -1836,19 +1836,28 @@ export function SuperAdminConsole({
                     Register Touch ID, Face ID, Windows Hello, or your Google Password Manager passkey for 1-tap Super Admin sign-in &amp; 15-minute re-verification. Your static passkey remains active as recovery fallback.
                   </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    type="text"
-                    value={webauthnLabel}
-                    onChange={(e) => setWebauthnLabel(e.target.value)}
-                    placeholder="Device label (e.g. MacBook Pro)"
-                    className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs w-48 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                  />
+                <div className="flex flex-col sm:flex-row sm:items-end gap-2 shrink-0">
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor="sa-webauthn-label"
+                      className="text-[11px] font-semibold text-[#3C3C43]/75 px-0.5"
+                    >
+                      New Passkey Name (Optional)
+                    </label>
+                    <input
+                      id="sa-webauthn-label"
+                      type="text"
+                      value={webauthnLabel}
+                      onChange={(e) => setWebauthnLabel(e.target.value)}
+                      placeholder="e.g. Work Laptop"
+                      className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs w-52 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                  </div>
                   <button
                     type="button"
                     disabled={webauthnBusy}
                     onClick={handleRegisterWebauthn}
-                    className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
+                    className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     {webauthnBusy ? 'Registering...' : 'Register Passkey'}
@@ -1883,7 +1892,7 @@ export function SuperAdminConsole({
                     type="search"
                     value={webauthnSearch}
                     onChange={(e) => setWebauthnSearch(e.target.value)}
-                    placeholder="Search registered passkeys by device name..."
+                    placeholder="Search saved passkeys..."
                     className="w-full sm:w-72 h-9 pl-8 pr-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                 </div>
