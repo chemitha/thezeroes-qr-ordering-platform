@@ -2542,7 +2542,7 @@ export function SuperAdminConsole({
                   No WebAuthn passkeys registered yet. Click &ldquo;Register Passkey&rdquo; to bind this device or your Google account.
                 </div>
               ) : (
-                <div className="divide-y divide-black/6">
+                <div className="divide-y divide-black/6 max-h-72 overflow-y-auto pr-1">
                   {webauthnList
                     .filter((pk) => {
                       const q = webauthnSearch.trim().toLowerCase();

@@ -4081,7 +4081,7 @@ export function RestaurantAdmin({
                     No passkeys registered yet. Until you register one, sensitive actions confirm using your Admin password.
                   </div>
                 ) : (
-                  <div className="divide-y divide-black/6">
+                  <div className="divide-y divide-black/6 max-h-72 overflow-y-auto pr-1">
                     {adminPasskeys
                       .filter((pk) => {
                         const q = adminPasskeySearch.trim().toLowerCase();
