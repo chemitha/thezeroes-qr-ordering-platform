@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Reorder } from 'motion/react';
+import { startRegistration } from '@simplewebauthn/browser';
 import {
   BarChart3,
   BedDouble,
@@ -7,6 +8,7 @@ import {
   ChevronLeft,
   ClipboardList,
   ExternalLink,
+  Fingerprint,
   Gamepad2,
   GripVertical,
   Home,
@@ -83,6 +85,7 @@ import { ThemeSwitch } from './ui/ThemeSwitch';
 import { AdminWorkspaceSkeleton } from './ui/RoleSkeletons';
 import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropModal';
 import { CustomDropdown } from './ui/CustomDropdown';
+import { WebAuthnPasskeyPrompt } from './ui/WebAuthnPasskeyPrompt';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
@@ -193,6 +196,189 @@ export function RestaurantAdmin({
   }, [section]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+
+  // Task-scoped step-up verification (expires after 5m or immediately when switching task scope)
+  type AdminSensitiveScope = 'billing' | 'staff' | 'tables';
+  const ADMIN_SCOPE_TTL_MS = 5 * 60 * 1000;
+  const [adminScopeUnlock, setAdminScopeUnlock] = useState<{
+    scope: AdminSensitiveScope;
+    expiresAt: number;
+  } | null>(null);
+  const [adminStepUp, setAdminStepUp] = useState<{
+    scope: AdminSensitiveScope;
+    title: string;
+    description: string;
+    actionLabel: string;
+    execute: () => Promise<void>;
+  } | null>(null);
+  const [adminStepUpPassword, setAdminStepUpPassword] = useState('');
+  const [adminStepUpBusy, setAdminStepUpBusy] = useState(false);
+  const [adminStepUpError, setAdminStepUpError] = useState<string | null>(null);
+  const [showAdminPasswordFallback, setShowAdminPasswordFallback] = useState(false);
+  const [adminPasskeys, setAdminPasskeys] = useState<
+    Array<{
+      id: string;
+      label: string;
+      deviceType: string;
+      backedUp: boolean;
+      createdAt: string;
+      lastUsedAt: string | null;
+    }>
+  >([]);
+  const [adminPasskeyBusy, setAdminPasskeyBusy] = useState(false);
+  const [adminPasskeyLabel, setAdminPasskeyLabel] = useState('');
+  const [adminPasskeyMsg, setAdminPasskeyMsg] = useState<string | null>(null);
+  const hasAdminWebauthn =
+    (session.user.passkeyCount ?? 0) > 0 || adminPasskeys.length > 0;
+
+  const loadAdminPasskeys = useCallback(async () => {
+    try {
+      const res = await apiRequest<{
+        passkeys: Array<{
+          id: string;
+          label: string;
+          deviceType: string;
+          backedUp: boolean;
+          createdAt: string;
+          lastUsedAt: string | null;
+        }>;
+      }>('/api/auth/passkey/list', { token: session.token });
+      setAdminPasskeys(res.passkeys ?? []);
+    } catch {
+      // ignore
+    }
+  }, [session.token]);
+
+  useEffect(() => {
+    if (section === 'settings') {
+      void loadAdminPasskeys();
+    }
+  }, [section, loadAdminPasskeys]);
+
+  const handleRegisterAdminPasskey = async () => {
+    if (typeof window === 'undefined' || !window.PublicKeyCredential) {
+      setAdminPasskeyMsg('WebAuthn passkeys are not supported in this browser.');
+      return;
+    }
+    setAdminPasskeyBusy(true);
+    setAdminPasskeyMsg(null);
+    try {
+      const { options } = await apiRequest<{
+        options: Parameters<typeof startRegistration>[0]['optionsJSON'];
+      }>('/api/auth/passkey/register-options', {
+        method: 'POST',
+        token: session.token,
+      });
+      const regResponse = await startRegistration({ optionsJSON: options });
+      const regRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
+        '/api/auth/passkey/register-verify',
+        {
+          method: 'POST',
+          token: session.token,
+          body: {
+            response: regResponse,
+            label: adminPasskeyLabel.trim() || undefined,
+          },
+        },
+      );
+      setAdminPasskeyLabel('');
+      setAdminPasskeyMsg('Google / Device Passkey registered successfully.');
+      onSwitchSession?.({
+        ...session,
+        user: { ...session.user, passkeyCount: regRes.passkeyCount },
+      });
+      await loadAdminPasskeys();
+    } catch (err) {
+      setAdminPasskeyMsg(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Failed to register passkey.',
+      );
+    } finally {
+      setAdminPasskeyBusy(false);
+    }
+  };
+
+  const handleDeleteAdminPasskey = async (credId: string) => {
+    setAdminPasskeyBusy(true);
+    setAdminPasskeyMsg(null);
+    try {
+      const delRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
+        `/api/auth/passkey/${encodeURIComponent(credId)}`,
+        {
+          method: 'DELETE',
+          token: session.token,
+        },
+      );
+      setAdminPasskeyMsg('Passkey removed.');
+      onSwitchSession?.({
+        ...session,
+        user: { ...session.user, passkeyCount: delRes.passkeyCount },
+      });
+      await loadAdminPasskeys();
+    } catch (err) {
+      setAdminPasskeyMsg(
+        err instanceof ApiError ? err.message : 'Failed to remove passkey.',
+      );
+    } finally {
+      setAdminPasskeyBusy(false);
+    }
+  };
+
+  const requireAdminScope = (
+    scope: AdminSensitiveScope,
+    title: string,
+    description: string,
+    actionLabel: string,
+    execute: () => Promise<void>,
+  ) => {
+    if (
+      adminScopeUnlock &&
+      adminScopeUnlock.scope === scope &&
+      adminScopeUnlock.expiresAt > Date.now()
+    ) {
+      void execute();
+      return;
+    }
+    // Switching to a different scope immediately invalidates any prior scope unlock
+    setAdminScopeUnlock(null);
+    setAdminStepUpPassword('');
+    setAdminStepUpError(null);
+    setShowAdminPasswordFallback(false);
+    setAdminStepUp({ scope, title, description, actionLabel, execute });
+  };
+
+  const handleAdminStepUpPasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adminStepUp) return;
+    setAdminStepUpBusy(true);
+    setAdminStepUpError(null);
+    try {
+      await apiRequest('/api/auth/verify-password', {
+        method: 'POST',
+        token: session.token,
+        body: { password: adminStepUpPassword },
+      });
+      const current = adminStepUp;
+      setAdminScopeUnlock({
+        scope: current.scope,
+        expiresAt: Date.now() + ADMIN_SCOPE_TTL_MS,
+      });
+      setAdminStepUp(null);
+      setAdminStepUpPassword('');
+      setShowAdminPasswordFallback(false);
+      await current.execute();
+    } catch (err) {
+      setAdminStepUpPassword('');
+      setAdminStepUpError(
+        err instanceof ApiError ? err.message : 'Verification failed.',
+      );
+    } finally {
+      setAdminStepUpBusy(false);
+    }
+  };
   const [storeCloseConfirmOpen, setStoreCloseConfirmOpen] = useState(false);
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -388,8 +574,7 @@ export function RestaurantAdmin({
         Boolean(data.restaurant.printerConfig?.autoPrintKot) !== printerForm.autoPrintKot),
   );
 
-  const handleSaveBillingConfig = async (e: FormEvent) => {
-    e.preventDefault();
+  const executeSaveBillingConfig = async () => {
     if (!isBillingDirty) return;
     setBillingBusy(true);
     try {
@@ -411,6 +596,18 @@ export function RestaurantAdmin({
     } finally {
       setBillingBusy(false);
     }
+  };
+
+  const handleSaveBillingConfig = (e: FormEvent) => {
+    e.preventDefault();
+    if (!isBillingDirty) return;
+    requireAdminScope(
+      'billing',
+      'Verify Billing & Tax Change',
+      'Confirm your passkey to update Service Charge %, VAT %, or Room Stay billing rules.',
+      'Save Billing',
+      executeSaveBillingConfig,
+    );
   };
 
   const handleSavePrinterConfig = async (e: FormEvent) => {
@@ -1119,8 +1316,7 @@ export function RestaurantAdmin({
     }
   };
 
-  const handleAddTable = async (e: FormEvent) => {
-    e.preventDefault();
+  const executeAddTable = async () => {
     try {
       const cleanedCode = newTableNum.trim().toUpperCase();
       const defaultCapacity = newLocationType === 'room' ? 2 : 4;
@@ -1154,6 +1350,17 @@ export function RestaurantAdmin({
     } catch (err) {
       handleApiError(err, 'Could not create table or room.');
     }
+  };
+
+  const handleAddTable = (e: FormEvent) => {
+    e.preventDefault();
+    requireAdminScope(
+      'tables',
+      'Verify QR / Location Creation',
+      'Verify once to manage Tables, Rooms & QR codes for the next 5 minutes.',
+      'Create QR',
+      executeAddTable,
+    );
   };
 
   const handleOpenQr = async (tableId: string) => {
@@ -1191,28 +1398,34 @@ export function RestaurantAdmin({
     }
   };
 
-  const handleDeleteTable = async (table: CafeTable) => {
+  const handleDeleteTable = (table: CafeTable) => {
     const deletedIndex = data?.tables.findIndex((t) => t.id === table.id) ?? -1;
     const snapshot = { ...table };
     const locationTitle = formatLocationTitle(table.locationType, table.number);
-    try {
-      await apiRequest(`/api/tenant/tables/${encodeURIComponent(table.id)}`, {
-        method: 'DELETE',
-        token: session.token,
-      });
-      setData((prev) =>
-        prev ? { ...prev, tables: prev.tables.filter((t) => t.id !== table.id) } : prev,
-      );
-      setStatusNotice({
-        message: `Removed ${locationTitle}.`,
-        onUndo: async () => {
-          const restored = await apiRequest<{ table: CafeTable }>(
-            '/api/tenant/tables/restore',
-            {
-              method: 'POST',
-              token: session.token,
-              body: {
-                table: snapshot,
+    requireAdminScope(
+      'tables',
+      `Remove ${locationTitle}?`,
+      'Confirm your passkey to delete this Table/Room and invalidate its QR code.',
+      'Delete QR',
+      async () => {
+        try {
+          await apiRequest(`/api/tenant/tables/${encodeURIComponent(table.id)}`, {
+            method: 'DELETE',
+            token: session.token,
+          });
+          setData((prev) =>
+            prev ? { ...prev, tables: prev.tables.filter((t) => t.id !== table.id) } : prev,
+          );
+          setStatusNotice({
+            message: `Removed ${locationTitle}.`,
+            onUndo: async () => {
+              const restored = await apiRequest<{ table: CafeTable }>(
+                '/api/tenant/tables/restore',
+                {
+                  method: 'POST',
+                  token: session.token,
+                  body: {
+                    table: snapshot,
                 index: deletedIndex >= 0 ? deletedIndex : undefined,
               },
             },
@@ -1234,9 +1447,11 @@ export function RestaurantAdmin({
           });
         },
       });
-    } catch (err) {
-      handleApiError(err, 'Could not delete location.');
-    }
+        } catch (err) {
+          handleApiError(err, 'Could not delete location.');
+        }
+      },
+    );
   };
 
   const handleCancelOrder = async () => {
@@ -1284,8 +1499,7 @@ export function RestaurantAdmin({
     }
   };
 
-  const handleAddStaff = async (e: FormEvent) => {
-    e.preventDefault();
+  const executeAddStaff = async () => {
     try {
       const res = await apiRequest<{ user: StaffUser; emailSent?: boolean; emailError?: string }>('/api/tenant/staff', {
         method: 'POST',
@@ -1315,6 +1529,17 @@ export function RestaurantAdmin({
     }
   };
 
+  const handleAddStaff = (e: FormEvent) => {
+    e.preventDefault();
+    requireAdminScope(
+      'staff',
+      'Verify Staff Account Creation',
+      `Confirm your passkey to invite ${staffEmail || 'a new staff member'}.`,
+      'Create Staff',
+      executeAddStaff,
+    );
+  };
+
   const handleResendStaffVerify = async (member: StaffUser) => {
     try {
       const res = await apiRequest<{ ok: boolean; error?: string }>(
@@ -1331,19 +1556,27 @@ export function RestaurantAdmin({
     }
   };
 
-  const handleRemoveStaff = async (member: StaffUser) => {
-    try {
-      await apiRequest(`/api/tenant/staff/${encodeURIComponent(member.id)}`, {
-        method: 'DELETE',
-        token: session.token,
-      });
-      setData((prev) =>
-        prev ? { ...prev, staff: prev.staff.filter((s) => s.id !== member.id) } : prev,
-      );
-      setStatusNotice({ message: `Removed ${member.name} (${member.email}).` });
-    } catch (err) {
-      handleApiError(err, 'Could not remove staff account.');
-    }
+  const handleRemoveStaff = (member: StaffUser) => {
+    requireAdminScope(
+      'staff',
+      `Remove ${member.name}?`,
+      `Confirm your passkey to revoke access for ${member.email}.`,
+      'Remove Staff',
+      async () => {
+        try {
+          await apiRequest(`/api/tenant/staff/${encodeURIComponent(member.id)}`, {
+            method: 'DELETE',
+            token: session.token,
+          });
+          setData((prev) =>
+            prev ? { ...prev, staff: prev.staff.filter((s) => s.id !== member.id) } : prev,
+          );
+          setStatusNotice({ message: `Removed ${member.name} (${member.email}).` });
+        } catch (err) {
+          handleApiError(err, 'Could not remove staff account.');
+        }
+      },
+    );
   };
 
   const handleUpdateServiceMode = async (nextMode: ServiceMode) => {
@@ -1453,7 +1686,110 @@ export function RestaurantAdmin({
             </button>
           </div>
         </div>
-        <InPlaceAuthModal
+        <IosSheet
+        open={Boolean(adminStepUp)}
+        onClose={() => {
+          if (!adminStepUpBusy) {
+            setAdminStepUp(null);
+            setAdminStepUpPassword('');
+            setAdminStepUpError(null);
+            setShowAdminPasswordFallback(false);
+          }
+        }}
+        ariaLabel="Verify Sensitive Admin Action"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {adminStepUp && (
+          <form onSubmit={handleAdminStepUpPasswordSubmit} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="text-center space-y-1">
+              <h2 className="text-lg font-bold tracking-tight text-black">
+                {adminStepUp.title}
+              </h2>
+              <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
+                {adminStepUp.description}
+              </p>
+            </div>
+
+            {adminStepUpError && (
+              <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2 text-center text-xs text-[#FF3B30] font-medium">
+                {adminStepUpError}
+              </div>
+            )}
+
+            {hasAdminWebauthn && (
+              <div className="space-y-2.5">
+                <WebAuthnPasskeyPrompt
+                  token={session.token}
+                  label={adminStepUpBusy ? 'Confirming...' : `Passkey · ${adminStepUp.actionLabel}`}
+                  onVerified={async (updated) => {
+                    const current = adminStepUp;
+                    onSwitchSession?.(updated);
+                    setAdminScopeUnlock({
+                      scope: current.scope,
+                      expiresAt: Date.now() + ADMIN_SCOPE_TTL_MS,
+                    });
+                    setAdminStepUp(null);
+                    setAdminStepUpPassword('');
+                    setShowAdminPasswordFallback(false);
+                    await current.execute();
+                  }}
+                  onError={(msg) => setAdminStepUpError(msg)}
+                />
+                {!showAdminPasswordFallback && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPasswordFallback(true)}
+                    className="w-full text-center text-[11px] font-medium text-[#3C3C43]/65 hover:text-black cursor-pointer"
+                  >
+                    Use account password instead
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(!hasAdminWebauthn || showAdminPasswordFallback) && (
+              <PasswordInput
+                required
+                autoFocus
+                value={adminStepUpPassword}
+                onChange={(e) => setAdminStepUpPassword(e.target.value)}
+                placeholder="Enter your Admin account password"
+                className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            )}
+
+            <div className={hasAdminWebauthn && !showAdminPasswordFallback ? 'pt-1' : 'grid grid-cols-2 gap-2.5 pt-1'}>
+              <button
+                type="button"
+                disabled={adminStepUpBusy}
+                onClick={() => {
+                  setAdminStepUp(null);
+                  setAdminStepUpPassword('');
+                  setAdminStepUpError(null);
+                  setShowAdminPasswordFallback(false);
+                }}
+                className="w-full h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+              >
+                Cancel
+              </button>
+              {(!hasAdminWebauthn || showAdminPasswordFallback) && (
+                <button
+                  type="submit"
+                  disabled={adminStepUpBusy}
+                  className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press"
+                >
+                  {adminStepUpBusy ? 'Verifying...' : adminStepUp.actionLabel}
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </IosSheet>
+
+      <InPlaceAuthModal
           open={authModalOpen}
           defaultEmail={session.user.email}
           requiredRole="restaurant_owner"
@@ -3379,6 +3715,81 @@ export function RestaurantAdmin({
                 )}
               </form>
 
+              {/* Google / Device Passkeys (WebAuthn) */}
+              <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-black flex items-center gap-2">
+                      <Fingerprint className="w-4 h-4 text-[#007AFF]" />
+                      Google &amp; Device Passkeys (WebAuthn)
+                    </h2>
+                    <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                      Use Touch ID, Face ID, Windows Hello, or your Google Password Manager passkey to confirm sensitive actions (Billing/VAT, Staff, and QR changes).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="text"
+                      value={adminPasskeyLabel}
+                      onChange={(e) => setAdminPasskeyLabel(e.target.value)}
+                      placeholder="Device label (e.g. Owner Phone)"
+                      className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs w-44 focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                    <button
+                      type="button"
+                      disabled={adminPasskeyBusy}
+                      onClick={() => void handleRegisterAdminPasskey()}
+                      className="h-9 px-4 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ios-press"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {adminPasskeyBusy ? 'Registering...' : 'Register Passkey'}
+                    </button>
+                  </div>
+                </div>
+
+                {adminPasskeyMsg && (
+                  <div className="rounded-xl bg-[#007AFF]/10 border border-[#007AFF]/20 px-3.5 py-2 text-xs font-medium text-[#007AFF]">
+                    {adminPasskeyMsg}
+                  </div>
+                )}
+
+                {adminPasskeys.length === 0 ? (
+                  <div className="rounded-xl bg-[#F2F2F7] px-4 py-3 text-xs text-[#3C3C43]/70">
+                    No passkeys registered yet. Until you register one, sensitive actions confirm using your Admin password.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-black/6">
+                    {adminPasskeys.map((pk) => (
+                      <div key={pk.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-black flex items-center gap-2">
+                            <span>{pk.label}</span>
+                            {pk.backedUp && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                                Synced Passkey
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[#3C3C43]/65">
+                            Added {new Date(pk.createdAt).toLocaleDateString()}
+                            {pk.lastUsedAt ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={adminPasskeyBusy}
+                          onClick={() => void handleDeleteAdminPasskey(pk.id)}
+                          className="h-8 px-2.5 rounded-full bg-[#FF3B30]/10 hover:bg-[#FF3B30]/20 text-[#FF3B30] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Table Games & Live Scoreboard Controls */}
               <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -4675,6 +5086,109 @@ export function RestaurantAdmin({
             >
               {onboardingBusy ? 'Unlocking Store...' : 'Confirm & Open Store'}
             </button>
+          </form>
+        )}
+      </IosSheet>
+
+      <IosSheet
+        open={Boolean(adminStepUp)}
+        onClose={() => {
+          if (!adminStepUpBusy) {
+            setAdminStepUp(null);
+            setAdminStepUpPassword('');
+            setAdminStepUpError(null);
+            setShowAdminPasswordFallback(false);
+          }
+        }}
+        ariaLabel="Verify Sensitive Admin Action"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {adminStepUp && (
+          <form onSubmit={handleAdminStepUpPasswordSubmit} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="text-center space-y-1">
+              <h2 className="text-lg font-bold tracking-tight text-black">
+                {adminStepUp.title}
+              </h2>
+              <p className="text-xs text-[#3C3C43]/75 leading-relaxed">
+                {adminStepUp.description}
+              </p>
+            </div>
+
+            {adminStepUpError && (
+              <div className="rounded-2xl bg-[#FF3B30]/10 border border-[#FF3B30]/20 px-3.5 py-2 text-center text-xs text-[#FF3B30] font-medium">
+                {adminStepUpError}
+              </div>
+            )}
+
+            {hasAdminWebauthn && (
+              <div className="space-y-2.5">
+                <WebAuthnPasskeyPrompt
+                  token={session.token}
+                  label={adminStepUpBusy ? 'Confirming...' : `Passkey · ${adminStepUp.actionLabel}`}
+                  onVerified={async (updated) => {
+                    const current = adminStepUp;
+                    onSwitchSession?.(updated);
+                    setAdminScopeUnlock({
+                      scope: current.scope,
+                      expiresAt: Date.now() + ADMIN_SCOPE_TTL_MS,
+                    });
+                    setAdminStepUp(null);
+                    setAdminStepUpPassword('');
+                    setShowAdminPasswordFallback(false);
+                    await current.execute();
+                  }}
+                  onError={(msg) => setAdminStepUpError(msg)}
+                />
+                {!showAdminPasswordFallback && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPasswordFallback(true)}
+                    className="w-full text-center text-[11px] font-medium text-[#3C3C43]/65 hover:text-black cursor-pointer"
+                  >
+                    Use account password instead
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(!hasAdminWebauthn || showAdminPasswordFallback) && (
+              <PasswordInput
+                required
+                autoFocus
+                value={adminStepUpPassword}
+                onChange={(e) => setAdminStepUpPassword(e.target.value)}
+                placeholder="Enter your Admin account password"
+                className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            )}
+
+            <div className={hasAdminWebauthn && !showAdminPasswordFallback ? 'pt-1' : 'grid grid-cols-2 gap-2.5 pt-1'}>
+              <button
+                type="button"
+                disabled={adminStepUpBusy}
+                onClick={() => {
+                  setAdminStepUp(null);
+                  setAdminStepUpPassword('');
+                  setAdminStepUpError(null);
+                  setShowAdminPasswordFallback(false);
+                }}
+                className="w-full h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+              >
+                Cancel
+              </button>
+              {(!hasAdminWebauthn || showAdminPasswordFallback) && (
+                <button
+                  type="submit"
+                  disabled={adminStepUpBusy}
+                  className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press"
+                >
+                  {adminStepUpBusy ? 'Verifying...' : adminStepUp.actionLabel}
+                </button>
+              )}
+            </div>
           </form>
         )}
       </IosSheet>

@@ -225,6 +225,10 @@ export function SuperAdminConsole({
   const [webauthnBusy, setWebauthnBusy] = useState(false);
   const [webauthnLabel, setWebauthnLabel] = useState('');
   const [webauthnMsg, setWebauthnMsg] = useState<string | null>(null);
+  const [showRecovery15m, setShowRecovery15m] = useState(false);
+  const [showRecoveryStepUp, setShowRecoveryStepUp] = useState(false);
+  const hasWebauthnPasskey =
+    (session.user.passkeyCount ?? 0) > 0 || webauthnList.length > 0;
 
   const loadWebauthnPasskeys = useCallback(async () => {
     try {
@@ -265,16 +269,23 @@ export function SuperAdminConsole({
         token: session.token,
       });
       const regResponse = await startRegistration({ optionsJSON: options });
-      await apiRequest('/api/auth/passkey/register-verify', {
-        method: 'POST',
-        token: session.token,
-        body: {
-          response: regResponse,
-          label: webauthnLabel.trim() || undefined,
+      const regRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
+        '/api/auth/passkey/register-verify',
+        {
+          method: 'POST',
+          token: session.token,
+          body: {
+            response: regResponse,
+            label: webauthnLabel.trim() || undefined,
+          },
         },
-      });
+      );
       setWebauthnLabel('');
       setWebauthnMsg('Google / Device Passkey registered successfully.');
+      onUpdateSession?.({
+        ...session,
+        user: { ...session.user, passkeyCount: regRes.passkeyCount },
+      });
       await loadWebauthnPasskeys();
     } catch (err) {
       setWebauthnMsg(
@@ -293,11 +304,18 @@ export function SuperAdminConsole({
     setWebauthnBusy(true);
     setWebauthnMsg(null);
     try {
-      await apiRequest(`/api/auth/passkey/${encodeURIComponent(credId)}`, {
-        method: 'DELETE',
-        token: session.token,
-      });
+      const delRes = await apiRequest<{ ok: boolean; passkeyCount: number }>(
+        `/api/auth/passkey/${encodeURIComponent(credId)}`,
+        {
+          method: 'DELETE',
+          token: session.token,
+        },
+      );
       setWebauthnMsg('Passkey removed.');
+      onUpdateSession?.({
+        ...session,
+        user: { ...session.user, passkeyCount: delRes.passkeyCount },
+      });
       await loadWebauthnPasskeys();
     } catch (err) {
       setWebauthnMsg(err instanceof ApiError ? err.message : 'Failed to remove passkey.');
@@ -506,18 +524,18 @@ export function SuperAdminConsole({
     };
   }, [loadOverview, hasPendingCoAdmins, isCoSuper, accountBlockedReason, accountRestored]);
 
-  const handleStepUpSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const runStepUpExecute = async (passkeyOrToken: string) => {
     if (!stepUpAction || passkeyBlocked || (passkeyLockedUntil && passkeyLockedUntil > Date.now())) {
       return;
     }
     setStepUpBusy(true);
     setStepUpError(null);
     try {
-      await stepUpAction.execute(stepUpPasskey.trim());
+      await stepUpAction.execute(passkeyOrToken);
       setStepUpAction(null);
       setStepUpPasskey('');
       setStepUpError(null);
+      setShowRecoveryStepUp(false);
       setPasskeyLockedUntil(null);
       setPasskeyBlocked(false);
     } catch (err) {
@@ -545,6 +563,11 @@ export function SuperAdminConsole({
     } finally {
       setStepUpBusy(false);
     }
+  };
+
+  const handleStepUpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await runStepUpExecute(stepUpPasskey.trim());
   };
 
   const handleToggleDemoMode = () => {
@@ -2961,13 +2984,14 @@ export function SuperAdminConsole({
             </div>
           ) : null}
 
-          {!passkeyBlocked && !(passkeyLockedUntil && passkeyLockedUntil > Date.now()) && (
+          {!passkeyBlocked && !(passkeyLockedUntil && passkeyLockedUntil > Date.now()) && hasWebauthnPasskey && (
             <div className="space-y-2.5">
               <WebAuthnPasskeyPrompt
                 token={session.token}
                 onVerified={(updated) => {
                   setPasskeyInput('');
                   setPasskeyError(null);
+                  setShowRecovery15m(false);
                   setPasskeyLockedUntil(null);
                   setPasskeyBlocked(false);
                   setPasskeyRequired(false);
@@ -2975,24 +2999,30 @@ export function SuperAdminConsole({
                 }}
                 onError={(msg) => setPasskeyError(msg)}
               />
-              <div className="flex items-center gap-2 text-[11px] text-[#3C3C43]/50">
-                <div className="h-px flex-1 bg-black/8" />
-                <span>or recovery passkey</span>
-                <div className="h-px flex-1 bg-black/8" />
-              </div>
+              {!showRecovery15m && (
+                <button
+                  type="button"
+                  onClick={() => setShowRecovery15m(true)}
+                  className="w-full text-center text-[11px] font-medium text-[#3C3C43]/65 hover:text-black cursor-pointer"
+                >
+                  Use recovery passkey instead
+                </button>
+              )}
             </div>
           )}
 
-          <PasswordInput
-            required
-            autoFocus
-            disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
-            value={passkeyInput}
-            onChange={(e) => setPasskeyInput(e.target.value)}
-            placeholder="Enter Super Admin passkey"
-            className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
-          />
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+          {(!hasWebauthnPasskey || showRecovery15m) && (
+            <PasswordInput
+              required
+              autoFocus
+              disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
+              value={passkeyInput}
+              onChange={(e) => setPasskeyInput(e.target.value)}
+              placeholder={hasWebauthnPasskey ? 'Enter recovery passkey' : 'Enter Super Admin passkey'}
+              className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
+            />
+          )}
+          <div className={hasWebauthnPasskey && !showRecovery15m ? 'pt-1' : 'grid grid-cols-2 gap-2.5 pt-1'}>
             <button
               type="button"
               onClick={
@@ -3005,7 +3035,7 @@ export function SuperAdminConsole({
                     }
                   : onLogout
               }
-              className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+              className="w-full h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
             >
               {passkeyLockReason === 'manual' &&
               session.saPasskeyVerifiedAt &&
@@ -3013,23 +3043,25 @@ export function SuperAdminConsole({
                 ? 'Later'
                 : 'Sign Out'}
             </button>
-            <button
-              type="submit"
-              disabled={
-                passkeyBusy ||
-                passkeyBlocked ||
-                Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
-              }
-              className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press"
-            >
-              {passkeyBlocked
-                ? 'Blocked'
-                : passkeyLockedUntil && passkeyLockedUntil > Date.now()
-                  ? `Wait ${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m`
-                  : passkeyBusy
-                    ? 'Verifying...'
-                    : 'Verify'}
-            </button>
+            {(!hasWebauthnPasskey || showRecovery15m) && (
+              <button
+                type="submit"
+                disabled={
+                  passkeyBusy ||
+                  passkeyBlocked ||
+                  Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
+                }
+                className="h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press"
+              >
+                {passkeyBlocked
+                  ? 'Blocked'
+                  : passkeyLockedUntil && passkeyLockedUntil > Date.now()
+                    ? `Wait ${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m`
+                    : passkeyBusy
+                      ? 'Verifying...'
+                      : 'Verify'}
+              </button>
+            )}
           </div>
         </form>
       </IosSheet>
@@ -3095,16 +3127,41 @@ export function SuperAdminConsole({
               </div>
             ) : null}
 
-            <PasswordInput
-              required
-              autoFocus
-              disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
-              value={stepUpPasskey}
-              onChange={(e) => setStepUpPasskey(e.target.value)}
-              placeholder="Enter Super Admin passkey"
-              className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
-            />
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            {!passkeyBlocked && !(passkeyLockedUntil && passkeyLockedUntil > Date.now()) && hasWebauthnPasskey && (
+              <div className="space-y-2.5">
+                <WebAuthnPasskeyPrompt
+                  token={session.token}
+                  label={stepUpBusy ? 'Confirming...' : `Passkey · ${stepUpAction.actionLabel}`}
+                  onVerified={(updated) => {
+                    onUpdateSession?.(updated);
+                    void runStepUpExecute('__WEBAUTHN_VERIFIED__');
+                  }}
+                  onError={(msg) => setStepUpError(msg)}
+                />
+                {!showRecoveryStepUp && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRecoveryStepUp(true)}
+                    className="w-full text-center text-[11px] font-medium text-[#3C3C43]/65 hover:text-black cursor-pointer"
+                  >
+                    Use recovery passkey instead
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(!hasWebauthnPasskey || showRecoveryStepUp) && (
+              <PasswordInput
+                required
+                autoFocus
+                disabled={passkeyBlocked || Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())}
+                value={stepUpPasskey}
+                onChange={(e) => setStepUpPasskey(e.target.value)}
+                placeholder={hasWebauthnPasskey ? 'Enter recovery passkey' : 'Enter Super Admin passkey'}
+                className="w-full h-11 px-3.5 rounded-xl border border-black/15 bg-white text-sm text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF] disabled:opacity-60"
+              />
+            )}
+            <div className={hasWebauthnPasskey && !showRecoveryStepUp ? 'pt-1' : 'grid grid-cols-2 gap-2.5 pt-1'}>
               <button
                 type="button"
                 disabled={stepUpBusy}
@@ -3112,32 +3169,35 @@ export function SuperAdminConsole({
                   setStepUpAction(null);
                   setStepUpPasskey('');
                   setStepUpError(null);
+                  setShowRecoveryStepUp(false);
                 }}
-                className="h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
+                className="w-full h-11 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 text-black text-sm font-semibold transition-colors cursor-pointer ios-press"
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={
-                  stepUpBusy ||
-                  passkeyBlocked ||
-                  Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
-                }
-                className={`h-11 rounded-full text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press ${
-                  stepUpAction.tone === 'danger'
-                    ? 'bg-[#FF3B30] hover:bg-[#E0352B]'
-                    : 'bg-[#007AFF] hover:bg-[#0066D6]'
-                }`}
-              >
-                {passkeyBlocked
-                  ? 'Blocked'
-                  : passkeyLockedUntil && passkeyLockedUntil > Date.now()
-                    ? `Wait ${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m`
-                    : stepUpBusy
-                      ? 'Verifying...'
-                      : stepUpAction.actionLabel}
-              </button>
+              {(!hasWebauthnPasskey || showRecoveryStepUp) && (
+                <button
+                  type="submit"
+                  disabled={
+                    stepUpBusy ||
+                    passkeyBlocked ||
+                    Boolean(passkeyLockedUntil && passkeyLockedUntil > Date.now())
+                  }
+                  className={`h-11 rounded-full text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 ios-press ${
+                    stepUpAction.tone === 'danger'
+                      ? 'bg-[#FF3B30] hover:bg-[#E0352B]'
+                      : 'bg-[#007AFF] hover:bg-[#0066D6]'
+                  }`}
+                >
+                  {passkeyBlocked
+                    ? 'Blocked'
+                    : passkeyLockedUntil && passkeyLockedUntil > Date.now()
+                      ? `Wait ${Math.max(1, Math.ceil((passkeyLockedUntil - Date.now()) / 60000))}m`
+                      : stepUpBusy
+                        ? 'Verifying...'
+                        : stepUpAction.actionLabel}
+                </button>
+              )}
             </div>
           </form>
         )}

@@ -2385,7 +2385,20 @@ ${compactItems}`;
       });
       return false;
     }
-    if (!rawPasskey) {
+    if (
+      rawPasskey === '__WEBAUTHN_VERIFIED__' &&
+      ((req.authUser?.saPasskeyVerifiedAt && now - req.authUser.saPasskeyVerifiedAt < 120_000) ||
+        (sec?.lastWebauthnVerifiedAt && now - sec.lastWebauthnVerifiedAt < 120_000))
+    ) {
+      if (db.superAdminSecurity?.[user.id]) {
+        db.superAdminSecurity[user.id].failedAttempts = 0;
+        db.superAdminSecurity[user.id].consecutiveLockouts = 0;
+        db.superAdminSecurity[user.id].lockedUntil = 0;
+        saveDb(db);
+      }
+      return true;
+    }
+    if (!rawPasskey || rawPasskey === '__WEBAUTHN_VERIFIED__') {
       res.status(401).json({
         requiresStepUp: true,
         error: 'Passkey confirmation is required for this sensitive action.',
@@ -2517,6 +2530,7 @@ ${compactItems}`;
       if (rawPasskey === undefined || rawPasskey === '') {
         res.status(401).json({
           requiresPasskey: true,
+          hasWebauthnPasskey: (candidateUser.passkeys?.length ?? 0) > 0,
           error: 'Super Admin Passkey is required alongside your password.',
         });
         return;
@@ -2533,6 +2547,7 @@ ${compactItems}`;
         res.status(failRes.status).json({
           error: failRes.error,
           requiresPasskey: true,
+          hasWebauthnPasskey: (candidateUser.passkeys?.length ?? 0) > 0,
           ...(failRes.lockedUntil ? { lockedUntil: failRes.lockedUntil } : {}),
           ...(failRes.blocked ? { blocked: true } : {}),
         });
@@ -3014,7 +3029,7 @@ ${compactItems}`;
 
   app.get(
     '/api/auth/passkey/list',
-    requireAuth(['super_admin']),
+    requireAuth(['super_admin', 'restaurant_owner']),
     (req: AuthedRequest, res) => {
       const db = loadDb();
       const user = db.users.find((u) => u.id === req.authUser?.userId);
@@ -3037,7 +3052,7 @@ ${compactItems}`;
 
   app.post(
     '/api/auth/passkey/register-options',
-    requireAuth(['super_admin']),
+    requireAuth(['super_admin', 'restaurant_owner']),
     async (req: AuthedRequest, res) => {
       const db = loadDb();
       const user = db.users.find((u) => u.id === req.authUser?.userId);
@@ -3073,7 +3088,7 @@ ${compactItems}`;
 
   app.post(
     '/api/auth/passkey/register-verify',
-    requireAuth(['super_admin']),
+    requireAuth(['super_admin', 'restaurant_owner']),
     async (req: AuthedRequest, res) => {
       const { response, label } = (req.body ?? {}) as {
         response?: any;
@@ -3135,7 +3150,7 @@ ${compactItems}`;
 
   app.delete(
     '/api/auth/passkey/:credId',
-    requireAuth(['super_admin']),
+    requireAuth(['super_admin', 'restaurant_owner']),
     (req: AuthedRequest, res) => {
       const credId = String(req.params.credId ?? '').trim();
       const db = loadDb();
@@ -3157,8 +3172,12 @@ ${compactItems}`;
     if (authHeader?.startsWith('Bearer ')) {
       try {
         const decoded = verifyToken(authHeader.slice(7));
-        if (decoded?.role === 'super_admin') {
-          user = db.users.find((u) => u.id === decoded.userId && u.role === 'super_admin');
+        if (decoded && (decoded.role === 'super_admin' || decoded.role === 'restaurant_owner')) {
+          user = db.users.find(
+            (u) =>
+              u.id === decoded.userId &&
+              (u.role === 'super_admin' || u.role === 'restaurant_owner'),
+          );
         }
       } catch {
         // ignore invalid bearer and fall back to email lookup
@@ -3168,15 +3187,17 @@ ${compactItems}`;
       const email = String(req.body?.email ?? '').trim().toLowerCase();
       if (email) {
         user = db.users.find(
-          (u) => u.email.toLowerCase() === email && u.role === 'super_admin',
+          (u) =>
+            u.email.toLowerCase() === email &&
+            (u.role === 'super_admin' || u.role === 'restaurant_owner'),
         );
       }
     }
     if (!user) {
-      res.status(404).json({ error: 'Super Admin account not found.' });
+      res.status(404).json({ error: 'Admin account not found.' });
       return;
     }
-    const sec = db.superAdminSecurity?.[user.id];
+    const sec = user.role === 'super_admin' ? db.superAdminSecurity?.[user.id] : undefined;
     if (sec?.blocked) {
       res.status(403).json({
         error: 'Super Admin access is blocked due to repeated failed attempts. Use the developer unlock link.',
@@ -3186,7 +3207,7 @@ ${compactItems}`;
     }
     const passkeys = user.passkeys ?? [];
     if (passkeys.length === 0) {
-      res.status(400).json({ error: 'No passkeys registered for this Super Admin account yet.' });
+      res.status(400).json({ error: 'No passkeys registered for this account yet.' });
       return;
     }
     const { rpID } = getWebAuthnRp(req);
@@ -3218,13 +3239,16 @@ ${compactItems}`;
     }
     const db = loadDb();
     const user = db.users.find(
-      (u) => u.id === userId && u.role === 'super_admin' && u.active,
+      (u) =>
+        u.id === userId &&
+        (u.role === 'super_admin' || u.role === 'restaurant_owner') &&
+        u.active,
     );
     if (!user) {
-      res.status(404).json({ error: 'Super Admin account not found.' });
+      res.status(404).json({ error: 'Admin account not found.' });
       return;
     }
-    const sec = db.superAdminSecurity?.[user.id];
+    const sec = user.role === 'super_admin' ? db.superAdminSecurity?.[user.id] : undefined;
     if (sec?.blocked) {
       res.status(403).json({
         error: 'Super Admin access is blocked. Use the developer unlock link.',
@@ -3264,28 +3288,47 @@ ${compactItems}`;
       cred.counter = verification.authenticationInfo.newCounter;
       cred.lastUsedAt = new Date().toISOString();
       delete db.webauthnChallenges![`auth:${user.id}`];
-      if (db.superAdminSecurity?.[user.id]) {
+      if (user.role === 'super_admin') {
+        if (!db.superAdminSecurity) db.superAdminSecurity = {};
         db.superAdminSecurity[user.id] = {
           failedAttempts: 0,
           lockedUntil: 0,
           consecutiveLockouts: 0,
           blocked: false,
           guessSummaries: [],
+          lastWebauthnVerifiedAt: Date.now(),
         };
       }
       saveDb(db);
-      const saPasskeyVerifiedAt = Date.now();
+      if (user.role === 'super_admin') {
+        const saPasskeyVerifiedAt = Date.now();
+        const token = signToken({
+          userId: user.id,
+          restaurantId: null,
+          role: 'super_admin',
+          saPasskeyVerifiedAt,
+        });
+        res.json({
+          token,
+          user: toPublicUser(user),
+          restaurant: null,
+          saPasskeyVerifiedAt,
+        });
+        return;
+      }
+      const restaurant = user.restaurantId
+        ? db.restaurants.find((r) => r.id === user.restaurantId) ?? null
+        : null;
+      const activeRestaurantId = restaurant?.id ?? user.restaurantId ?? null;
       const token = signToken({
         userId: user.id,
-        restaurantId: null,
-        role: 'super_admin',
-        saPasskeyVerifiedAt,
+        restaurantId: activeRestaurantId,
+        role: user.role,
       });
       res.json({
         token,
-        user: toPublicUser(user),
-        restaurant: null,
-        saPasskeyVerifiedAt,
+        user: { ...toPublicUser(user), restaurantId: activeRestaurantId },
+        restaurant,
       });
     } catch (err) {
       res.status(401).json({
@@ -3293,6 +3336,25 @@ ${compactItems}`;
       });
     }
   });
+
+  app.post(
+    '/api/auth/verify-password',
+    requireAuth(['restaurant_owner', 'super_admin']),
+    (req: AuthedRequest, res) => {
+      const password = String((req.body ?? {}).password ?? '');
+      if (!password) {
+        res.status(400).json({ error: 'Password is required.' });
+        return;
+      }
+      const db = loadDb();
+      const user = db.users.find((u) => u.id === req.authUser?.userId && u.active);
+      if (!user || !verifyPassword(password, user.passwordHash)) {
+        res.status(401).json({ error: 'Incorrect password.' });
+        return;
+      }
+      res.json({ ok: true });
+    },
+  );
 
   // Developer 1-Click Unlock for Blocked Super Admin
   app.get('/api/auth/sa-unlock', (req, res) => {

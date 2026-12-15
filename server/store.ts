@@ -65,6 +65,7 @@ export interface SuperAdminSecurityState {
   lastUnlockEmailSentAt?: number;
   unlockEmailCount?: number;
   guessSummaries: string[];
+  lastWebauthnVerifiedAt?: number;
 }
 
 export interface DatabaseState {

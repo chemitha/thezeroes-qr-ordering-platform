@@ -73,6 +73,8 @@ export function LoginModal({
   );
   const [passkey, setPasskey] = useState('');
   const [passkeyPromptActive, setPasskeyPromptActive] = useState(requirePasskey);
+  const [hasWebauthnPasskey, setHasWebauthnPasskey] = useState(false);
+  const [showRecoveryPasskey, setShowRecoveryPasskey] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
   const [resendUnlockBusy, setResendUnlockBusy] = useState(false);
   const [resendCooldownUntil, setResendCooldownUntil] = useState<number | null>(null);
@@ -273,6 +275,9 @@ export function LoginModal({
       if (err instanceof ApiError) {
         if (err.data?.requiresPasskey) {
           setPasskeyPromptActive(true);
+          if (typeof err.data?.hasWebauthnPasskey === 'boolean') {
+            setHasWebauthnPasskey(err.data.hasWebauthnPasskey);
+          }
         }
         if (err.status === 423 || err.data?.blocked) {
           setIsBlocked(true);
@@ -438,8 +443,8 @@ export function LoginModal({
               </div>
 
               {(passkeyPromptActive || requirePasskey) && (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
                     <label
                       htmlFor="login-passkey"
                       className="block text-xs font-semibold text-slate-700"
@@ -450,24 +455,48 @@ export function LoginModal({
                       Re-verified every 15 mins
                     </span>
                   </div>
-                  <PasswordInput
-                    id="login-passkey"
-                    required
-                    disabled={isLockedOut || isBlocked}
-                    value={passkey}
-                    onChange={(e) => setPasskey(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    placeholder="Enter Super Admin passkey"
-                  />
+
                   {!isLockedOut && !isBlocked && email.trim() && (
-                    <div className="pt-2.5">
-                      <WebAuthnPasskeyPrompt
-                        email={email}
-                        label="Or verify with Google / Device Passkey"
-                        onVerified={(authRes) => onGoogleSuccess?.(authRes)}
-                        onError={(msg) => setError(msg)}
+                    <WebAuthnPasskeyPrompt
+                      email={email}
+                      label="Verify with Google / Device Passkey"
+                      onVerified={(authRes) => onGoogleSuccess?.(authRes)}
+                      onError={(msg) => setError(msg)}
+                    />
+                  )}
+
+                  {(!hasWebauthnPasskey || showRecoveryPasskey) ? (
+                    <>
+                      <PasswordInput
+                        id="login-passkey"
+                        required={!hasWebauthnPasskey || showRecoveryPasskey}
+                        disabled={isLockedOut || isBlocked}
+                        value={passkey}
+                        onChange={(e) => setPasskey(e.target.value)}
+                        className="w-full h-11 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 disabled:bg-slate-100 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        placeholder="Enter recovery Super Admin passkey"
                       />
-                    </div>
+                      {hasWebauthnPasskey && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowRecoveryPasskey(false);
+                            setPasskey('');
+                          }}
+                          className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          Hide recovery passkey
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowRecoveryPasskey(true)}
+                      className="w-full text-center text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Use recovery passkey instead
+                    </button>
                   )}
                 </div>
               )}
