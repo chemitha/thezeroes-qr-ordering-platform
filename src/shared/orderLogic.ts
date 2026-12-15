@@ -453,4 +453,68 @@ export function formatOrderTimestamp(iso: string, nowMs: number = Date.now()): s
   return `${dateStr}, ${timeStr}`;
 }
 
+export interface FinalBillInput {
+  foodSubtotal: number;
+  isRoom: boolean;
+  roomRateLkr?: number;
+  roomRateUnit?: 'per_night' | 'fixed_stay';
+  nights?: number;
+  serviceChargePercent?: number;
+  vatPercent?: number;
+  applyServiceChargeToRooms?: boolean;
+  waiveServiceCharge?: boolean;
+}
+
+export interface FinalBillBreakdown {
+  foodSubtotal: number;
+  roomCharge: number;
+  nights: number;
+  subtotal: number;
+  serviceChargePercent: number;
+  serviceCharge: number;
+  vatPercent: number;
+  vat: number;
+  grandTotal: number;
+}
+
+/**
+ * Computes itemized Final Bill (Food + Optional Room Stay + Optional Service Charge + Optional VAT).
+ */
+export function calculateFinalBill(input: FinalBillInput): FinalBillBreakdown {
+  const foodSubtotal = Math.max(0, Math.round(Number(input.foodSubtotal) || 0));
+  const rate = Math.max(0, Math.round(Number(input.roomRateLkr) || 0));
+  const nights = Math.max(1, Math.min(90, Math.round(Number(input.nights) || 1)));
+  const roomCharge =
+    input.isRoom && rate > 0
+      ? input.roomRateUnit === 'fixed_stay'
+        ? rate
+        : rate * nights
+      : 0;
+  const subtotal = foodSubtotal + roomCharge;
+
+  const scPct = Math.max(0, Math.min(30, Number(input.serviceChargePercent) || 0));
+  const vatPct = Math.max(0, Math.min(35, Number(input.vatPercent) || 0));
+
+  const scBase =
+    input.isRoom && input.applyServiceChargeToRooms === false ? foodSubtotal : subtotal;
+  const serviceCharge = input.waiveServiceCharge
+    ? 0
+    : Math.round((scBase * scPct) / 100);
+  const vat = Math.round(((subtotal + serviceCharge) * vatPct) / 100);
+  const grandTotal = subtotal + serviceCharge + vat;
+
+  return {
+    foodSubtotal,
+    roomCharge,
+    nights,
+    subtotal,
+    serviceChargePercent: input.waiveServiceCharge ? 0 : scPct,
+    serviceCharge,
+    vatPercent: vatPct,
+    vat,
+    grandTotal,
+  };
+}
+
+
 

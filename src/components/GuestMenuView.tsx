@@ -32,6 +32,7 @@ import {
 import { GUEST_COPY } from '../shared/i18n';
 import {
   calculateCartCount,
+  calculateFinalBill,
   calculateItemUnitPrice,
   calculateLineTotal,
   calculateOrderSubtotal,
@@ -105,6 +106,11 @@ interface PublicMenuResponse {
     wifiPassword?: string;
     googleReviewUrl?: string;
     gamesEnabled?: boolean;
+    billingConfig?: {
+      serviceChargePercent: number;
+      vatPercent: number;
+      applyServiceChargeToRooms?: boolean;
+    };
   };
   table: {
     id: string;
@@ -112,6 +118,8 @@ interface PublicMenuResponse {
     number: string;
     label: string;
     seats: number;
+    roomRateLkr?: number;
+    roomRateUnit?: 'per_night' | 'fixed_stay';
     qrCodeToken?: string;
   };
   tableSession: PublicTableSessionState;
@@ -1907,38 +1915,74 @@ export function GuestMenuView({
             ) : (
               <>
                 {/* Customer Running Grand Total Card */}
-                <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 sm:gap-4 ios-shadow-card">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wider text-white/65">
-                      {locationText} Grand Total
+                {(() => {
+                  const guestBill = calculateFinalBill({
+                    foodSubtotal: tableGrandTotal,
+                    isRoom,
+                    roomRateLkr: data.table.roomRateLkr,
+                    roomRateUnit: data.table.roomRateUnit,
+                    nights: 1,
+                    serviceChargePercent: data.restaurant.billingConfig?.serviceChargePercent ?? 0,
+                    vatPercent: data.restaurant.billingConfig?.vatPercent ?? 0,
+                    applyServiceChargeToRooms:
+                      data.restaurant.billingConfig?.applyServiceChargeToRooms !== false,
+                  });
+                  const hasExtras =
+                    guestBill.roomCharge > 0 || guestBill.serviceCharge > 0 || guestBill.vat > 0;
+                  return (
+                    <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 sm:gap-4 ios-shadow-card">
+                      <div>
+                        <div className="text-xs font-semibold uppercase tracking-wider text-white/65">
+                          {locationText} Final Bill
+                        </div>
+                        <div className="text-[13px] text-white/80 mt-0.5 tabular-nums">
+                          {data.orders.filter((o) => o.status !== 'cancelled').length}{' '}
+                          {data.orders.filter((o) => o.status !== 'cancelled').length === 1
+                            ? 'order'
+                            : 'orders'}{' '}
+                          sent to kitchen
+                        </div>
+                        {hasExtras && (
+                          <div className="text-[11px] text-white/65 mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 tabular-nums">
+                            <span>Food {formatLkr(guestBill.foodSubtotal)}</span>
+                            {guestBill.roomCharge > 0 && (
+                              <span>· Room {formatLkr(guestBill.roomCharge)}</span>
+                            )}
+                            {guestBill.serviceCharge > 0 && (
+                              <span>
+                                · Service ({guestBill.serviceChargePercent}%){' '}
+                                {formatLkr(guestBill.serviceCharge)}
+                              </span>
+                            )}
+                            {guestBill.vat > 0 && (
+                              <span>
+                                · VAT ({guestBill.vatPercent}%) {formatLkr(guestBill.vat)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-3 pt-3 border-t border-white/15 sm:border-0 sm:pt-0">
+                        <div className="text-[24px] sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
+                          {formatLkr(guestBill.grandTotal)}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={actionBusy !== null || billRequested}
+                          onClick={() => handleTableRequest('request_bill')}
+                          className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 shrink-0 ios-press ${
+                            billRequested
+                              ? 'bg-[#34C759] text-black'
+                              : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
+                          }`}
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          {billRequested ? 'Bill Requested ✓' : t.requestBill}
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[13px] text-white/80 mt-0.5 tabular-nums">
-                      {data.orders.filter((o) => o.status !== 'cancelled').length}{' '}
-                      {data.orders.filter((o) => o.status !== 'cancelled').length === 1
-                        ? 'order'
-                        : 'orders'}{' '}
-                      sent to kitchen
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-3 border-t border-white/15 sm:border-0 sm:pt-0">
-                    <div className="text-[24px] sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
-                      {formatLkr(tableGrandTotal)}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={actionBusy !== null || billRequested}
-                      onClick={() => handleTableRequest('request_bill')}
-                      className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 shrink-0 ios-press ${
-                        billRequested
-                          ? 'bg-[#34C759] text-black'
-                          : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
-                      }`}
-                    >
-                      <Receipt className="w-3.5 h-3.5" />
-                      {billRequested ? 'Bill Requested ✓' : t.requestBill}
-                    </button>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 <div className="grid md:grid-cols-2 gap-4">
                   {data.orders.map((order) => {

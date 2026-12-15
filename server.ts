@@ -804,6 +804,11 @@ export function createApiApp(): express.Express {
         wifiPassword: restaurant.wifiPassword ?? '',
         googleReviewUrl: restaurant.googleReviewUrl ?? '',
         gamesEnabled: restaurant.gamesEnabled !== false,
+        billingConfig: restaurant.billingConfig ?? {
+          serviceChargePercent: 0,
+          vatPercent: 0,
+          applyServiceChargeToRooms: true,
+        },
       },
       table: {
         id: table.id,
@@ -811,6 +816,8 @@ export function createApiApp(): express.Express {
         number: table.number,
         label: table.label,
         seats: table.seats,
+        roomRateLkr: table.roomRateLkr ?? 0,
+        roomRateUnit: table.roomRateUnit ?? 'per_night',
         qrCodeToken: table.qrCodeToken,
       },
       tableSession,
@@ -3990,6 +3997,40 @@ ${compactItems}`;
     },
   );
 
+  // Waiter / Staff: Update session billing metadata (nights / waive service charge)
+  app.patch(
+    '/api/tenant/table-sessions/:sessionId',
+    requireAuth(['restaurant_owner', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const session = db.tableSessions.find(
+        (s) => s.id === req.params.sessionId && s.restaurantId === restaurantId,
+      );
+      if (!session) {
+        res.status(404).json({ error: 'Table session not found.' });
+        return;
+      }
+      const { nights, waiveServiceCharge } = (req.body ?? {}) as {
+        nights?: number;
+        waiveServiceCharge?: boolean;
+      };
+      if (typeof nights === 'number' && Number.isFinite(nights)) {
+        session.nights = Math.max(1, Math.min(90, Math.round(nights)));
+      }
+      if (typeof waiveServiceCharge === 'boolean') {
+        session.waiveServiceCharge = waiveServiceCharge;
+      }
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'table_session:updated',
+        payload: { session },
+      });
+      res.json({ session });
+    },
+  );
+
   // Waiter / Staff: Bill Paid / Close Table Session (invalidates one-time code & all guest tokens)
   app.post(
     '/api/tenant/table-sessions/:sessionId/close',
@@ -4464,11 +4505,13 @@ ${compactItems}`;
     (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
-      const { number, label, seats, locationType } = req.body as {
+      const { number, label, seats, locationType, roomRateLkr, roomRateUnit } = req.body as {
         number?: string;
         label?: string;
         seats?: number;
         locationType?: string;
+        roomRateLkr?: number;
+        roomRateUnit?: 'per_night' | 'fixed_stay';
       };
       const codeCheck = validateLocationNumber(number);
       if (!codeCheck.valid) {
@@ -4499,6 +4542,11 @@ ${compactItems}`;
         return;
       }
       const cleanLabel = String(label ?? '').trim().slice(0, 40);
+      const safeRate =
+        resolvedType === 'room' && Number.isFinite(Number(roomRateLkr)) && Number(roomRateLkr) > 0
+          ? Math.min(5000000, Math.round(Number(roomRateLkr)))
+          : 0;
+      const safeUnit = roomRateUnit === 'fixed_stay' ? 'fixed_stay' : 'per_night';
       const table: CafeTable = {
         id: `${resolvedType === 'room' ? 'rm' : 'tbl'}-${crypto.randomBytes(4).toString('hex')}`,
         restaurantId,
@@ -4506,12 +4554,53 @@ ${compactItems}`;
         number: cleanNum,
         label: cleanLabel || formatLocationTitle(resolvedType, cleanNum),
         seats: Math.max(1, Math.min(24, Number(seats) || (resolvedType === 'room' ? 2 : 4))),
+        ...(safeRate > 0 ? { roomRateLkr: safeRate, roomRateUnit: safeUnit } : {}),
         qrCodeToken: generateUniqueQrUid(db.tables),
         active: true,
       };
       db.tables.push(table);
       saveDb(db);
       res.status(201).json({ table });
+    },
+  );
+
+  app.patch(
+    '/api/tenant/tables/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const table = db.tables.find(
+        (t) => t.id === req.params.id && t.restaurantId === restaurantId,
+      );
+      if (!table) {
+        res.status(404).json({ error: 'Table or room not found.' });
+        return;
+      }
+      const { label, seats, roomRateLkr, roomRateUnit } = (req.body ?? {}) as {
+        label?: string;
+        seats?: number;
+        roomRateLkr?: number;
+        roomRateUnit?: 'per_night' | 'fixed_stay';
+      };
+      if (typeof label === 'string' && label.trim().length > 0) {
+        table.label = label.trim().slice(0, 40);
+      }
+      if (typeof seats === 'number' && Number.isFinite(seats)) {
+        table.seats = Math.max(1, Math.min(24, Math.round(seats)));
+      }
+      if (normalizeLocationType(table.locationType, table.number) === 'room') {
+        if (roomRateLkr !== undefined) {
+          const parsed = Math.round(Number(roomRateLkr) || 0);
+          table.roomRateLkr = parsed > 0 ? Math.min(5000000, parsed) : 0;
+        }
+        if (roomRateUnit === 'per_night' || roomRateUnit === 'fixed_stay') {
+          table.roomRateUnit = roomRateUnit;
+        }
+      }
+      saveDb(db);
+      res.json({ table });
     },
   );
 
@@ -4747,6 +4836,34 @@ ${compactItems}`;
       }
       if (typeof patch.gamesEnabled === 'boolean') {
         restaurant.gamesEnabled = patch.gamesEnabled;
+      }
+      if (patch.billingConfig && typeof patch.billingConfig === 'object') {
+        const bc = patch.billingConfig;
+        const sc = Math.max(0, Math.min(30, Number(bc.serviceChargePercent) || 0));
+        const vat = Math.max(0, Math.min(35, Number(bc.vatPercent) || 0));
+        restaurant.billingConfig = {
+          serviceChargePercent: Math.round(sc * 10) / 10,
+          vatPercent: Math.round(vat * 10) / 10,
+          applyServiceChargeToRooms: bc.applyServiceChargeToRooms !== false,
+        };
+      }
+      if (patch.printerConfig && typeof patch.printerConfig === 'object') {
+        const pc = patch.printerConfig;
+        const allowedModes = ['browser', 'escpos_usb', 'rawbt', 'bridge'] as const;
+        const mode = allowedModes.includes(pc.mode as (typeof allowedModes)[number])
+          ? pc.mode
+          : 'browser';
+        const bridgeUrl =
+          typeof pc.bridgeUrl === 'string' && /^https?:\/\//i.test(pc.bridgeUrl.trim())
+            ? pc.bridgeUrl.trim().slice(0, 200)
+            : '';
+        restaurant.printerConfig = {
+          enabled: Boolean(pc.enabled),
+          paperWidth: pc.paperWidth === '58mm' ? '58mm' : '80mm',
+          mode,
+          bridgeUrl,
+          autoPrintKot: Boolean(pc.autoPrintKot),
+        };
       }
       if (typeof patch.activeServiceMode === 'string') {
         if (!canOwnerSwitchServiceMode(restaurant.provisionedServiceMode)) {

@@ -12,6 +12,24 @@ export type ServiceMode = 'tables' | 'rooms' | 'tables_rooms';
 
 export type StaffServiceScope = 'tables' | 'rooms' | 'both';
 
+export type RoomRateUnit = 'per_night' | 'fixed_stay';
+
+export interface RestaurantBillingConfig {
+  serviceChargePercent: number;
+  vatPercent: number;
+  applyServiceChargeToRooms?: boolean;
+}
+
+export type ThermalPrinterMode = 'browser' | 'escpos_usb' | 'rawbt' | 'bridge';
+
+export interface RestaurantPrinterConfig {
+  enabled: boolean;
+  paperWidth: '80mm' | '58mm';
+  mode: ThermalPrinterMode;
+  bridgeUrl?: string;
+  autoPrintKot?: boolean;
+}
+
 export interface Restaurant {
   id: string;
   slug: string;
@@ -38,6 +56,8 @@ export interface Restaurant {
   wifiPassword?: string;
   googleReviewUrl?: string;
   gamesEnabled?: boolean;
+  billingConfig?: RestaurantBillingConfig;
+  printerConfig?: RestaurantPrinterConfig;
   createdAt: string;
 }
 
@@ -90,6 +110,8 @@ export interface CafeTable {
   number: string;
   label: string;
   seats: number;
+  roomRateLkr?: number;
+  roomRateUnit?: RoomRateUnit;
   qrCodeToken: string;
   active: boolean;
 }
@@ -210,6 +232,8 @@ export interface TableSession {
   failedAttemptsByDevice: Record<string, number>;
   lockedDeviceIds: string[];
   verifiedDeviceIds: string[];
+  nights?: number;
+  waiveServiceCharge?: boolean;
   isSandbox?: boolean;
 }
 

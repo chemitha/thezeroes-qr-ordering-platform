@@ -87,6 +87,8 @@ import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
+import { printThermalDocument } from '../utils/thermalPrinter';
+import type { RoomRateUnit, ThermalPrinterMode } from '../shared/types';
 
 interface WorkspaceData {
   restaurant: Restaurant;
@@ -211,6 +213,33 @@ export function RestaurantAdmin({
   const [newTableNum, setNewTableNum] = useState('');
   const [newTableLabel, setNewTableLabel] = useState('');
   const [newTableSeats, setNewTableSeats] = useState('4');
+  const [newRoomRate, setNewRoomRate] = useState('');
+  const [newRoomRateUnit, setNewRoomRateUnit] = useState<RoomRateUnit>('per_night');
+  const [editingRoom, setEditingRoom] = useState<CafeTable | null>(null);
+  const [editRoomLabel, setEditRoomLabel] = useState('');
+  const [editRoomRate, setEditRoomRate] = useState('');
+  const [editRoomUnit, setEditRoomUnit] = useState<RoomRateUnit>('per_night');
+  const [editRoomBusy, setEditRoomBusy] = useState(false);
+  const [billingForm, setBillingForm] = useState({
+    serviceChargePercent: '0',
+    vatPercent: '0',
+    applyServiceChargeToRooms: true,
+  });
+  const [billingBusy, setBillingBusy] = useState(false);
+  const [printerForm, setPrinterForm] = useState<{
+    enabled: boolean;
+    paperWidth: '80mm' | '58mm';
+    mode: ThermalPrinterMode;
+    bridgeUrl: string;
+    autoPrintKot: boolean;
+  }>({
+    enabled: false,
+    paperWidth: '80mm',
+    mode: 'browser',
+    bridgeUrl: '',
+    autoPrintKot: false,
+  });
+  const [printerBusy, setPrinterBusy] = useState(false);
   const [locationFilter, setLocationFilter] = useState<'all' | ServiceLocationType>('all');
   const [qrPreview, setQrPreview] = useState<QrPreviewData | null>(null);
 
@@ -279,6 +308,136 @@ export function RestaurantAdmin({
       void loadGameLeaderboard(data.restaurant.slug);
     }
   }, [data?.restaurant.slug, section, loadGameLeaderboard]);
+
+  useEffect(() => {
+    if (!data?.restaurant) return;
+    const bc = data.restaurant.billingConfig;
+    setBillingForm({
+      serviceChargePercent: String(bc?.serviceChargePercent ?? 0),
+      vatPercent: String(bc?.vatPercent ?? 0),
+      applyServiceChargeToRooms: bc?.applyServiceChargeToRooms !== false,
+    });
+    const pc = data.restaurant.printerConfig;
+    setPrinterForm({
+      enabled: Boolean(pc?.enabled),
+      paperWidth: pc?.paperWidth === '58mm' ? '58mm' : '80mm',
+      mode: pc?.mode ?? 'browser',
+      bridgeUrl: pc?.bridgeUrl ?? '',
+      autoPrintKot: Boolean(pc?.autoPrintKot),
+    });
+  }, [data?.restaurant]);
+
+  const handleSaveBillingConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    setBillingBusy(true);
+    try {
+      const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+        method: 'PATCH',
+        token: session.token,
+        body: {
+          billingConfig: {
+            serviceChargePercent: Math.max(0, Math.min(30, Number(billingForm.serviceChargePercent) || 0)),
+            vatPercent: Math.max(0, Math.min(35, Number(billingForm.vatPercent) || 0)),
+            applyServiceChargeToRooms: billingForm.applyServiceChargeToRooms,
+          },
+        },
+      });
+      setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+      setStatusNotice({ message: 'Billing, Service Charge & VAT settings saved.' });
+    } catch (err) {
+      handleApiError(err, 'Could not save billing settings.');
+    } finally {
+      setBillingBusy(false);
+    }
+  };
+
+  const handleSavePrinterConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    setPrinterBusy(true);
+    try {
+      const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+        method: 'PATCH',
+        token: session.token,
+        body: {
+          printerConfig: printerForm,
+        },
+      });
+      setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+      setStatusNotice({
+        message: printerForm.enabled
+          ? `Thermal printer enabled (${printerForm.paperWidth}, ${printerForm.mode}).`
+          : 'Thermal printer integration disabled.',
+      });
+    } catch (err) {
+      handleApiError(err, 'Could not save thermal printer settings.');
+    } finally {
+      setPrinterBusy(false);
+    }
+  };
+
+  const handleTestThermalPrint = async () => {
+    if (!data) return;
+    try {
+      const scPct = Number(billingForm.serviceChargePercent) || 0;
+      const vatPct = Number(billingForm.vatPercent) || 0;
+      const sc = Math.round(1500 * (scPct / 100));
+      const vat = Math.round((1500 + sc) * (vatPct / 100));
+      const result = await printThermalDocument(printerForm, {
+        kind: 'bill',
+        restaurant: data.restaurant,
+        locationTitle: 'Test Receipt',
+        orders: [],
+        bill: {
+          foodSubtotal: 1500,
+          roomCharge: 0,
+          nights: 1,
+          subtotal: 1500,
+          serviceChargePercent: scPct,
+          serviceCharge: sc,
+          vatPercent: vatPct,
+          vat,
+          grandTotal: 1500 + sc + vat,
+        },
+      });
+      setStatusNotice({ message: result.message });
+    } catch (err) {
+      handleApiError(err, 'Thermal test print failed.');
+    }
+  };
+
+  const handleSaveEditRoom = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingRoom) return;
+    setEditRoomBusy(true);
+    try {
+      const res = await apiRequest<{ table: CafeTable }>(
+        `/api/tenant/tables/${encodeURIComponent(editingRoom.id)}`,
+        {
+          method: 'PATCH',
+          token: session.token,
+          body: {
+            label: editRoomLabel.trim(),
+            roomRateLkr: Math.max(0, Math.round(Number(editRoomRate) || 0)),
+            roomRateUnit: editRoomUnit,
+          },
+        },
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              tables: prev.tables.map((t) => (t.id === res.table.id ? res.table : t)),
+            }
+          : prev,
+      );
+      setEditingRoom(null);
+      setStatusNotice({ message: `Updated ${formatLocationTitle('room', res.table.number)} rate.` });
+    } catch (err) {
+      handleApiError(err, 'Could not update room rate.');
+    } finally {
+      setEditRoomBusy(false);
+    }
+  };
 
   const handleToggleGames = async (next: boolean) => {
     setGamesBusy(true);
@@ -912,6 +1071,12 @@ export function RestaurantAdmin({
             `${newLocationType === 'room' ? 'Room' : 'Table'} ${cleanedCode}`,
           seats: Number(newTableSeats) || defaultCapacity,
           locationType: newLocationType,
+          ...(newLocationType === 'room' && Number(newRoomRate) > 0
+            ? {
+                roomRateLkr: Math.round(Number(newRoomRate)),
+                roomRateUnit: newRoomRateUnit,
+              }
+            : {}),
         },
       });
       setData((prev) =>
@@ -919,6 +1084,7 @@ export function RestaurantAdmin({
       );
       setNewTableNum('');
       setNewTableLabel('');
+      setNewRoomRate('');
       setStatusNotice({
         message: `${formatLocationTitle(res.table.locationType, res.table.number)} created.`,
       });
@@ -2064,6 +2230,29 @@ export function RestaurantAdmin({
                     }
                     className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm w-24 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
+                  {effectiveNewLocationType === 'room' && (
+                    <>
+                      <input
+                        type="number"
+                        min={0}
+                        step={100}
+                        value={newRoomRate}
+                        onChange={(e) => setNewRoomRate(e.target.value)}
+                        placeholder="Room Rate LKR (optional)"
+                        aria-label="Optional Room Rate in LKR"
+                        className="h-10 px-3.5 rounded-xl border border-black/6 bg-[#F2F2F7] text-sm w-44 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      />
+                      <select
+                        value={newRoomRateUnit}
+                        onChange={(e) => setNewRoomRateUnit(e.target.value as RoomRateUnit)}
+                        aria-label="Room rate billing unit"
+                        className="h-10 px-3 rounded-xl border border-black/6 bg-[#F2F2F7] text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                      >
+                        <option value="per_night">Per Night</option>
+                        <option value="fixed_stay">Fixed Stay</option>
+                      </select>
+                    </>
+                  )}
                   <button
                     type="submit"
                     onClick={() => {
@@ -2226,7 +2415,28 @@ export function RestaurantAdmin({
                                 </span>
                               </div>
                               <p className="text-xs text-[#3C3C43] mt-1">{room.label}</p>
-                              <p className="font-mono text-[11px] text-[#3C3C43]/55 mt-2 truncate">
+                              <div className="mt-1.5 flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-[#9333EA] tabular-nums">
+                                  {room.roomRateLkr && room.roomRateLkr > 0
+                                    ? `${formatLkr(room.roomRateLkr)} / ${
+                                        room.roomRateUnit === 'fixed_stay' ? 'stay' : 'night'
+                                      }`
+                                    : 'No room rate set (F&B only)'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingRoom(room);
+                                    setEditRoomLabel(room.label);
+                                    setEditRoomRate(String(room.roomRateLkr ?? 0));
+                                    setEditRoomUnit(room.roomRateUnit ?? 'per_night');
+                                  }}
+                                  className="text-[11px] font-semibold text-[#007AFF] hover:underline cursor-pointer shrink-0"
+                                >
+                                  Edit Rate
+                                </button>
+                              </div>
+                              <p className="font-mono text-[11px] text-[#3C3C43]/55 mt-1.5 truncate">
                                 /menu/{data.restaurant.slug}/{room.qrCodeToken}
                               </p>
                             </div>
@@ -2890,6 +3100,197 @@ export function RestaurantAdmin({
                   </form>
                 </div>
               </div>
+
+              {/* Billing, Service Charge & VAT (Sensitive Admin Config) */}
+              <form
+                onSubmit={handleSaveBillingConfig}
+                className="bg-white rounded-[22px] border border-black/8 p-6 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-black">
+                      Billing, Service Charge &amp; VAT
+                    </h2>
+                    <p className="text-xs text-[#3C3C43]/70">
+                      Automatically included in Guest &amp; Waiter final bills (set 0% to disable).
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-[#FF9500]/12 text-[#C96A00] text-[10px] font-bold uppercase shrink-0">
+                    Admin Only
+                  </span>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                      Service Charge (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      step={0.5}
+                      value={billingForm.serviceChargePercent}
+                      onChange={(e) =>
+                        setBillingForm((f) => ({ ...f, serviceChargePercent: e.target.value }))
+                      }
+                      placeholder="e.g. 10"
+                      className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                      VAT / Tax (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={35}
+                      step={0.5}
+                      value={billingForm.vatPercent}
+                      onChange={(e) =>
+                        setBillingForm((f) => ({ ...f, vatPercent: e.target.value }))
+                      }
+                      placeholder="e.g. 18"
+                      className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2.5 text-xs font-medium text-[#3C3C43] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={billingForm.applyServiceChargeToRooms}
+                    onChange={(e) =>
+                      setBillingForm((f) => ({ ...f, applyServiceChargeToRooms: e.target.checked }))
+                    }
+                    className="w-4 h-4 rounded accent-[#007AFF]"
+                  />
+                  Apply Service Charge to Hotel Room Stay charges as well as Food &amp; Beverages
+                </label>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={billingBusy}
+                    className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                  >
+                    {billingBusy ? 'Saving...' : 'Save Billing & Tax'}
+                  </button>
+                </div>
+              </form>
+
+              {/* Optional Thermal Printer Integration */}
+              <form
+                onSubmit={handleSavePrinterConfig}
+                className="bg-white rounded-[22px] border border-black/8 p-6 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-black">
+                      Thermal Printer Integration (Optional)
+                    </h2>
+                    <p className="text-xs text-[#3C3C43]/70">
+                      Connect 80mm / 58mm receipt &amp; KOT printers via OS driver, USB ESC/POS, RawBT Bluetooth (Android), or Local Print Bridge.
+                    </p>
+                  </div>
+                  <IosSwitch
+                    checked={printerForm.enabled}
+                    ariaLabel="Enable Thermal Printer Integration"
+                    onToggle={() => setPrinterForm((p) => ({ ...p, enabled: !p.enabled }))}
+                  />
+                </div>
+
+                {printerForm.enabled && (
+                  <div className="space-y-4 pt-2 border-t border-black/6">
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                          Connection Method
+                        </label>
+                        <select
+                          value={printerForm.mode}
+                          onChange={(e) =>
+                            setPrinterForm((p) => ({
+                              ...p,
+                              mode: e.target.value as ThermalPrinterMode,
+                            }))
+                          }
+                          className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                        >
+                          <option value="browser">Standard 80mm / 58mm OS Printer Driver</option>
+                          <option value="escpos_usb">Direct USB ESC/POS (Web Serial · Silent)</option>
+                          <option value="rawbt">Android Bluetooth ESC/POS (RawBT)</option>
+                          <option value="bridge">Local LAN / POS Print Bridge Webhook</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                          Paper Roll Width
+                        </label>
+                        <select
+                          value={printerForm.paperWidth}
+                          onChange={(e) =>
+                            setPrinterForm((p) => ({
+                              ...p,
+                              paperWidth: e.target.value === '58mm' ? '58mm' : '80mm',
+                            }))
+                          }
+                          className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                        >
+                          <option value="80mm">80mm (Standard Thermal POS / KOT)</option>
+                          <option value="58mm">58mm (Compact / Mobile Bluetooth)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {printerForm.mode === 'bridge' && (
+                      <div>
+                        <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                          Local Print Bridge URL
+                        </label>
+                        <input
+                          type="url"
+                          value={printerForm.bridgeUrl}
+                          onChange={(e) =>
+                            setPrinterForm((p) => ({ ...p, bridgeUrl: e.target.value }))
+                          }
+                          placeholder="http://localhost:9100/print"
+                          className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                        />
+                      </div>
+                    )}
+
+                    <label className="flex items-center gap-2.5 text-xs font-medium text-[#3C3C43] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={printerForm.autoPrintKot}
+                        onChange={(e) =>
+                          setPrinterForm((p) => ({ ...p, autoPrintKot: e.target.checked }))
+                        }
+                        className="w-4 h-4 rounded accent-[#007AFF]"
+                      />
+                      Auto-print KOT ticket on Kitchen Display when a new order arrives
+                    </label>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2">
+                  {printerForm.enabled && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTestThermalPrint()}
+                      className="h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer ios-press"
+                    >
+                      Test Print
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={printerBusy}
+                    className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                  >
+                    {printerBusy ? 'Saving...' : 'Save Printer Settings'}
+                  </button>
+                </div>
+              </form>
 
               {/* Table Games & Live Scoreboard Controls */}
               <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
@@ -3640,6 +4041,82 @@ export function RestaurantAdmin({
                 className="flex-1 h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
               >
                 Save Changes
+              </button>
+            </div>
+          </form>
+        )}
+      </IosSheet>
+
+      {/* Edit Room Rate Sheet */}
+      <IosSheet
+        open={Boolean(editingRoom)}
+        onClose={() => setEditingRoom(null)}
+        ariaLabel="Edit Room Rate"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {editingRoom && (
+          <form onSubmit={handleSaveEditRoom} className="px-6 pt-3 pb-6 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-black">
+                {formatLocationTitle('room', editingRoom.number)} · Rate
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingRoom(null)}
+                className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Room Label</label>
+              <input
+                type="text"
+                value={editRoomLabel}
+                onChange={(e) => setEditRoomLabel(e.target.value)}
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                  Rate (LKR, 0 = off)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={100}
+                  value={editRoomRate}
+                  onChange={(e) => setEditRoomRate(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">Billing Unit</label>
+                <select
+                  value={editRoomUnit}
+                  onChange={(e) => setEditRoomUnit(e.target.value as RoomRateUnit)}
+                  className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs font-semibold text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                >
+                  <option value="per_night">Per Night</option>
+                  <option value="fixed_stay">Fixed Stay</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingRoom(null)}
+                className="flex-1 h-11 rounded-full bg-[#F2F2F7] text-xs font-semibold text-black cursor-pointer ios-press"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={editRoomBusy}
+                className="flex-1 h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+              >
+                {editRoomBusy ? 'Saving...' : 'Save Rate'}
               </button>
             </div>
           </form>

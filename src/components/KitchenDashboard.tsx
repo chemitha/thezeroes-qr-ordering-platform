@@ -7,6 +7,7 @@ import {
   Maximize2,
   Minimize2,
   Pencil,
+  Printer,
   Volume2,
   VolumeX,
   X,
@@ -38,6 +39,7 @@ import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import { playKitchenChime } from '../utils/sound';
+import { printThermalDocument } from '../utils/thermalPrinter';
 
 interface WorkspaceResponse {
   restaurant: Restaurant;
@@ -984,7 +986,31 @@ export function KitchenDashboard({
                       </div>
 
                       {/* Uniform Aligned Action Footer */}
-                      <div className={`px-4 pb-4 pt-3 border-t mt-auto ${isLight ? 'border-black/8' : 'border-white/10'}`}>
+                      <div className={`px-4 pb-4 pt-3 border-t mt-auto space-y-2 ${isLight ? 'border-black/8' : 'border-white/10'}`}>
+                        {restaurant?.printerConfig?.enabled && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void printThermalDocument(restaurant.printerConfig, {
+                                kind: 'kot',
+                                restaurantName: restaurant.name,
+                                order,
+                              }).catch((err) =>
+                                setErrorMsg(
+                                  err instanceof Error ? err.message : 'KOT thermal print failed.',
+                                ),
+                              )
+                            }
+                            className={`w-full h-9 px-3 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press ${
+                              isLight
+                                ? 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black'
+                                : 'bg-white/10 hover:bg-white/16 text-white'
+                            }`}
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print KOT ({restaurant.printerConfig.paperWidth})</span>
+                          </button>
+                        )}
                         {col.key === 'received' &&
                           (canControlKitchen ? (
                             <div className="flex items-center gap-2.5">

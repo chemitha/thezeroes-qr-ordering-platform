@@ -4,6 +4,7 @@ import {
   Bell,
   CheckCircle2,
   KeyRound,
+  Printer,
   Receipt,
   ShieldCheck,
   Volume2,
@@ -12,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  calculateFinalBill,
   canStaffAccessLocation,
   formatLocationTitle,
   formatLkr,
@@ -23,6 +25,7 @@ import {
 } from '../shared/orderLogic';
 import type {
   AuthSession,
+  CafeTable,
   Order,
   Restaurant,
   ServiceLocationType,
@@ -41,10 +44,12 @@ import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { WaiterBoardSkeleton } from './ui/RoleSkeletons';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
+import { printThermalDocument } from '../utils/thermalPrinter';
 
 interface WorkspaceResponse {
   restaurant: Restaurant;
   currentUser?: StaffUser | null;
+  tables?: CafeTable[];
   orders: Order[];
   tableRequests: TableRequest[];
   tableSessions?: TableSession[];
@@ -73,6 +78,7 @@ export function WaiterScreen({
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
   const [currentUser, setCurrentUser] = useState<StaffUser>(session.user);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [tables, setTables] = useState<CafeTable[]>([]);
   const [requests, setRequests] = useState<TableRequest[]>([]);
   const [tableSessions, setTableSessions] = useState<TableSession[]>([]);
   const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
@@ -105,6 +111,7 @@ export function WaiterScreen({
         setCurrentUser(res.currentUser);
       }
       setOrders(res.orders);
+      setTables(res.tables ?? []);
       setRequests(res.tableRequests);
       setTableSessions(res.tableSessions ?? []);
       setAccessRequests(res.tableAccessRequests ?? []);
@@ -1195,6 +1202,43 @@ export function WaiterScreen({
                     ord.status === 'ready',
                 );
                 const hasUnserved = unservedOrders.length > 0;
+                const roomTable = tables.find((t) => t.id === selectedSession.tableId);
+                const isRoomSess =
+                  normalizeLocationType(selectedSession.locationType, selectedSession.tableNumber) === 'room';
+                const bill = calculateFinalBill({
+                  foodSubtotal: grandTotal,
+                  isRoom: isRoomSess,
+                  roomRateLkr: roomTable?.roomRateLkr,
+                  roomRateUnit: roomTable?.roomRateUnit,
+                  nights: selectedSession.nights ?? 1,
+                  serviceChargePercent: restaurant?.billingConfig?.serviceChargePercent ?? 0,
+                  vatPercent: restaurant?.billingConfig?.vatPercent ?? 0,
+                  applyServiceChargeToRooms:
+                    restaurant?.billingConfig?.applyServiceChargeToRooms !== false,
+                  waiveServiceCharge: Boolean(selectedSession.waiveServiceCharge),
+                });
+                const scConfigured = (restaurant?.billingConfig?.serviceChargePercent ?? 0) > 0;
+                const updateSessionMeta = async (patch: {
+                  nights?: number;
+                  waiveServiceCharge?: boolean;
+                }) => {
+                  try {
+                    const res = await apiRequest<{ session: TableSession }>(
+                      `/api/tenant/table-sessions/${encodeURIComponent(selectedSession.id)}`,
+                      {
+                        method: 'PATCH',
+                        token: session.token,
+                        body: patch,
+                      },
+                    );
+                    setSelectedSession(res.session);
+                    setTableSessions((prev) =>
+                      prev.map((s) => (s.id === res.session.id ? res.session : s)),
+                    );
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : 'Could not update bill options.');
+                  }
+                };
                 return (
                   <div className="p-4 border-t-[0.5px] border-[#E5E5EA] bg-white safe-bottom space-y-3">
                     {hasUnserved && (
@@ -1204,26 +1248,138 @@ export function WaiterScreen({
                         {unservedOrders.length > 1 ? 'them' : 'it'} served before closing.
                       </div>
                     )}
+
+                    {/* Itemized Final Bill Breakdown */}
+                    {(bill.roomCharge > 0 || scConfigured || bill.vat > 0) && (
+                      <div className="space-y-1.5 text-xs text-[#3C3C43] pb-2 border-b border-black/6">
+                        <div className="flex items-center justify-between">
+                          <span>Food &amp; Beverages</span>
+                          <span className="font-semibold text-black tabular-nums">
+                            {formatLkr(bill.foodSubtotal)}
+                          </span>
+                        </div>
+                        {bill.roomCharge > 0 && (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span>
+                                Room Stay
+                                {roomTable?.roomRateUnit === 'fixed_stay'
+                                  ? ' (Fixed)'
+                                  : ` (${bill.nights} night${bill.nights > 1 ? 's' : ''})`}
+                              </span>
+                              {roomTable?.roomRateUnit !== 'fixed_stay' && (
+                                <span className="inline-flex items-center gap-1 bg-[#F2F2F7] rounded-full px-1.5 py-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void updateSessionMeta({
+                                        nights: Math.max(1, (selectedSession.nights ?? 1) - 1),
+                                      })
+                                    }
+                                    className="w-4 h-4 rounded-full bg-white text-black font-bold leading-none cursor-pointer"
+                                  >
+                                    −
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void updateSessionMeta({
+                                        nights: Math.min(90, (selectedSession.nights ?? 1) + 1),
+                                      })
+                                    }
+                                    className="w-4 h-4 rounded-full bg-white text-black font-bold leading-none cursor-pointer"
+                                  >
+                                    +
+                                  </button>
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-semibold text-black tabular-nums">
+                              {formatLkr(bill.roomCharge)}
+                            </span>
+                          </div>
+                        )}
+                        {scConfigured && (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span>
+                                Service Charge ({bill.serviceChargePercent}%)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void updateSessionMeta({
+                                    waiveServiceCharge: !selectedSession.waiveServiceCharge,
+                                  })
+                                }
+                                className="text-[10px] font-bold text-[#007AFF] hover:underline cursor-pointer"
+                              >
+                                {selectedSession.waiveServiceCharge ? 'Restore' : 'Waive'}
+                              </button>
+                            </div>
+                            <span className="font-semibold text-black tabular-nums">
+                              {formatLkr(bill.serviceCharge)}
+                            </span>
+                          </div>
+                        )}
+                        {bill.vat > 0 && (
+                          <div className="flex items-center justify-between">
+                            <span>VAT ({bill.vatPercent}%)</span>
+                            <span className="font-semibold text-black tabular-nums">
+                              {formatLkr(bill.vat)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-[#6B6B6B]">Grand Total</span>
+                      <span className="text-sm font-semibold text-[#6B6B6B]">Final Bill</span>
                       <span className="text-[22px] font-bold text-black tabular-nums">
-                        {formatLkr(grandTotal)}
+                        {formatLkr(bill.grandTotal)}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      disabled={busyId === selectedSession.id || hasUnserved}
-                      onClick={() => {
-                        const id = selectedSession.id;
-                        setSelectedSession(null);
-                        void closeTableSession(id);
-                      }}
-                      className="w-full h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
-                    >
-                      {hasUnserved
-                        ? 'Serve Pending Orders First'
-                        : `Bill Paid · Close ${locationTitle}`}
-                    </button>
+
+                    <div className="flex items-center gap-2">
+                      {restaurant?.printerConfig?.enabled && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void printThermalDocument(restaurant.printerConfig, {
+                              kind: 'bill',
+                              restaurant,
+                              locationTitle,
+                              sessionCode: selectedSession.code,
+                              orders: sessionOrders,
+                              bill,
+                              roomRateUnit: roomTable?.roomRateUnit,
+                            }).catch((err) =>
+                              setErrorMsg(
+                                err instanceof Error ? err.message : 'Thermal print failed.',
+                              ),
+                            )
+                          }
+                          className="h-12 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ios-press"
+                        >
+                          <Printer className="w-4 h-4" />
+                          <span>Print</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busyId === selectedSession.id || hasUnserved}
+                        onClick={() => {
+                          const id = selectedSession.id;
+                          setSelectedSession(null);
+                          void closeTableSession(id);
+                        }}
+                        className="flex-1 h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
+                      >
+                        {hasUnserved
+                          ? 'Serve Pending Orders First'
+                          : `Bill Paid · Close ${locationTitle}`}
+                      </button>
+                    </div>
                   </div>
                 );
               })()}
