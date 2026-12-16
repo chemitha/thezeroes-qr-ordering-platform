@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Fingerprint,
   Gamepad2,
@@ -84,6 +85,7 @@ import { AdminGlobalSearch } from './admin/AdminGlobalSearch';
 import { AdminOverview, type AdminSectionId } from './admin/AdminOverview';
 import { AdminSuggestionsInbox } from './admin/AdminSuggestionsInbox';
 import { IosSheet } from './IosSheet';
+import { ZReportPreviewModal } from './ReportPreview';
 import { PushToggleButton } from './PushToggleButton';
 import { InPlaceAuthModal } from './InPlaceAuthModal';
 import { FloatingTopBar } from './ui/FloatingTopBar';
@@ -263,6 +265,10 @@ export function RestaurantAdmin({
   );
   const [zReportData, setZReportData] = useState<DailyZReport | null>(null);
   const [zReportSnapshots, setZReportSnapshots] = useState<ZReportSnapshot[]>([]);
+  const [previewZReport, setPreviewZReport] = useState<{
+    report: DailyZReport;
+    savedMeta?: { savedAt: string; trigger: ZReportSnapshot['trigger'] };
+  } | null>(null);
   const [zReportBusy, setZReportBusy] = useState(false);
   const [zSnapshotBusy, setZSnapshotBusy] = useState(false);
   const [reconcileShift, setReconcileShift] = useState<CashShiftRecord | null>(null);
@@ -6316,6 +6322,16 @@ export function RestaurantAdmin({
         )}
       </IosSheet>
 
+      <ZReportPreviewModal
+        open={Boolean(previewZReport)}
+        onClose={() => setPreviewZReport(null)}
+        report={previewZReport?.report ?? null}
+        savedMeta={previewZReport?.savedMeta}
+        printerConfig={data.restaurant.printerConfig}
+        restaurantSlug={data.restaurant.slug}
+        onError={(msg) => setStatusNotice({ message: msg })}
+      />
+
       {/* End-of-Day Z-Report & Cash Shift Reconciliation Sheet */}
       <IosSheet
         open={zReportOpen}
@@ -6363,9 +6379,26 @@ export function RestaurantAdmin({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setPreviewZReport({ report: zReportData })}
+                  className="h-9 px-3.5 rounded-full bg-black text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Preview
+                </button>
+                <a
+                  href={`/reports/z-report?date=${encodeURIComponent(zReportData.date)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-3 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  New Tab
+                </a>
+                <button
+                  type="button"
                   disabled={zSnapshotBusy}
                   onClick={() => void handleSaveZSnapshot()}
-                  className="h-9 px-3 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  className="h-9 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 >
                   {zSnapshotBusy ? 'Saving...' : 'Save Snapshot'}
                 </button>
@@ -6377,10 +6410,10 @@ export function RestaurantAdmin({
                       report: zReportData,
                     }).catch((err) => handleApiError(err, 'Z-Report print failed.'))
                   }
-                  className="h-9 px-3.5 rounded-full bg-black text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                  className="h-9 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  Print Z-Report
+                  Print
                 </button>
                 <button
                   type="button"
@@ -6653,6 +6686,19 @@ export function RestaurantAdmin({
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewZReport({
+                                report: snap.report,
+                                savedMeta: { savedAt: snap.savedAt, trigger: snap.trigger },
+                              })
+                            }
+                            title="Preview Z-Report"
+                            className="w-7 h-7 rounded-full bg-black text-white hover:bg-black/85 flex items-center justify-center cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() =>

@@ -7,6 +7,7 @@ import {
   Banknote,
   CreditCard,
   Download,
+  Eye,
   FileText,
   Printer,
   Receipt,
@@ -37,6 +38,7 @@ import type {
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { printThermalDocument } from '../utils/thermalPrinter';
 import { IosSheet } from './IosSheet';
+import { ZReportPreviewModal } from './ReportPreview';
 import { StatusBanner } from './ui/StatusBanner';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
@@ -86,6 +88,10 @@ export function CashierView({
   } | null>(null);
   const [zReport, setZReport] = useState<DailyZReport | null>(null);
   const [zSnapshots, setZSnapshots] = useState<ZReportSnapshot[]>([]);
+  const [previewZReport, setPreviewZReport] = useState<{
+    report: DailyZReport;
+    savedMeta?: { savedAt: string; trigger: ZReportSnapshot['trigger'] };
+  } | null>(null);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
@@ -747,7 +753,15 @@ export function CashierView({
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewZReport({ report: zReport })}
+                    className="flex-1 h-9 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Preview Report
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -758,10 +772,10 @@ export function CashierView({
                         setErrorMsg(err instanceof Error ? err.message : 'Z-Report print failed.'),
                       )
                     }
-                    className="flex-1 h-9 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="h-9 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    Print Z-Report
+                    Print
                   </button>
                   <button
                     type="button"
@@ -817,6 +831,19 @@ export function CashierView({
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewZReport({
+                                  report: snap.report,
+                                  savedMeta: { savedAt: snap.savedAt, trigger: snap.trigger },
+                                })
+                              }
+                              title="Preview Z-Report"
+                              className="w-7 h-7 rounded-full bg-black text-white hover:bg-black/85 flex items-center justify-center cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" />
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
@@ -1245,6 +1272,16 @@ export function CashierView({
           );
         })()}
       </IosSheet>
+
+      <ZReportPreviewModal
+        open={Boolean(previewZReport)}
+        onClose={() => setPreviewZReport(null)}
+        report={previewZReport?.report ?? null}
+        savedMeta={previewZReport?.savedMeta}
+        printerConfig={restaurant?.printerConfig}
+        restaurantSlug={restaurant?.slug}
+        onError={(msg) => setErrorMsg(msg)}
+      />
     </div>
   );
 }

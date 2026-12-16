@@ -193,6 +193,14 @@ function buildPlainTextLines(payload: ThermalPrintPayload, cols: number): string
   return lines;
 }
 
+export function formatThermalPreviewText(
+  payload: ThermalPrintPayload,
+  paperWidth: '80mm' | '58mm' = '80mm',
+): string {
+  const cols = paperWidth === '58mm' ? 32 : 48;
+  return buildPlainTextLines(payload, cols).join('\n');
+}
+
 export function buildEscPosBytes(
   payload: ThermalPrintPayload,
   paperWidth: '80mm' | '58mm' = '80mm',

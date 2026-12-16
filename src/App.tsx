@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AdminSandboxPreview } from './components/AdminSandboxPreview';
 import { CashierView } from './components/CashierView';
+import { SecuredZReportPage } from './components/ReportPreview';
 import { GuestMenuView } from './components/GuestMenuView';
 import { KitchenDashboard } from './components/KitchenDashboard';
 import { LoginModal } from './components/LoginModal';
@@ -608,6 +609,16 @@ export default function App() {
           onLogout={handleLogout}
           theme={theme}
           onToggleTheme={handleToggleTheme}
+        />
+      );
+    }
+
+    if (pathname === '/reports/z-report') {
+      return (
+        <SecuredZReportPage
+          session={session}
+          onNavigate={navigate}
+          onLogout={handleLogout}
         />
       );
     }
