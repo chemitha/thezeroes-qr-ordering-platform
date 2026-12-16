@@ -1949,6 +1949,19 @@ ${compactItems}`;
         });
         return;
       }
+      if (
+        !isSandboxPreview &&
+        typeof menuItem.stockCount === 'number' &&
+        line.quantity > menuItem.stockCount
+      ) {
+        res.status(409).json({
+          error:
+            menuItem.stockCount <= 0
+              ? `"${menuItem.name}" just ran out of stock.`
+              : `Only ${menuItem.stockCount} of "${menuItem.name}" left in stock.`,
+        });
+        return;
+      }
 
       const selectedOptions: SelectedOption[] = [];
       const chosenIds = new Set(line.selectedOptionChoiceIds ?? []);
@@ -5541,6 +5554,16 @@ ${compactItems}`;
           res.status(400).json({ error: `${menuItem.name} is currently Sold Out.` });
           return;
         }
+        const reqQty = Math.max(1, Math.min(50, Math.round(Number(line.quantity) || 1)));
+        if (typeof menuItem.stockCount === 'number' && reqQty > menuItem.stockCount) {
+          res.status(409).json({
+            error:
+              menuItem.stockCount <= 0
+                ? `${menuItem.name} is out of stock.`
+                : `Only ${menuItem.stockCount} of ${menuItem.name} left in stock.`,
+          });
+          return;
+        }
         const selectedOptions: SelectedOption[] = [];
         for (const group of menuItem.optionGroups ?? []) {
           const chosenIds = (line.selectedOptionIds ?? []).filter((id: string) =>
@@ -5728,6 +5751,18 @@ ${compactItems}`;
         return;
       }
 
+      if (
+        !id &&
+        db.ingredients.some(
+          (i) => i.restaurantId === restaurantId && i.name.toLowerCase() === cleanName.toLowerCase(),
+        )
+      ) {
+        res.status(409).json({
+          error: `"${cleanName}" already exists in your ingredients. Tap it to Restock instead.`,
+        });
+        return;
+      }
+
       const created: InventoryIngredient = {
         id: `ing-${crypto.randomBytes(5).toString('hex')}`,
         restaurantId,
@@ -5786,12 +5821,13 @@ ${compactItems}`;
     (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
-      const { targetType, targetId, mode, amount, lowStockThreshold, note } = (req.body ?? {}) as {
+      const { targetType, targetId, mode, amount, lowStockThreshold, dailyParLevel, note } = (req.body ?? {}) as {
         targetType?: 'dish' | 'ingredient';
         targetId?: string;
         mode?: 'add' | 'waste' | 'set' | 'unlimited';
         amount?: number;
         lowStockThreshold?: number;
+        dailyParLevel?: number | null;
         note?: string;
       };
       const db = loadDb();
@@ -5808,6 +5844,11 @@ ${compactItems}`;
         }
         if (typeof lowStockThreshold === 'number' && Number.isFinite(lowStockThreshold)) {
           dish.lowStockThreshold = Math.max(0, Math.round(lowStockThreshold));
+        }
+        if (dailyParLevel === null) {
+          dish.dailyParLevel = null;
+        } else if (typeof dailyParLevel === 'number' && Number.isFinite(dailyParLevel)) {
+          dish.dailyParLevel = dailyParLevel > 0 ? Math.round(dailyParLevel) : null;
         }
         if (mode === 'unlimited') {
           dish.stockCount = null;
@@ -5868,6 +5909,38 @@ ${compactItems}`;
               : val;
         ing.currentStock = next;
         ing.updatedAt = new Date().toISOString();
+        let menuUpdated = false;
+        // Auto-86 linked dishes if ingredient hits 0; auto-restore when restocked from 0 -> >0
+        if (next === 0) {
+          for (const linked of db.menuItems) {
+            if (
+              linked.restaurantId === restaurantId &&
+              !linked.soldOut &&
+              linked.recipe?.some((r) => r.ingredientId === ing.id)
+            ) {
+              linked.soldOut = true;
+              menuUpdated = true;
+            }
+          }
+        } else if (prev === 0 && next > 0) {
+          for (const linked of db.menuItems) {
+            if (
+              linked.restaurantId === restaurantId &&
+              linked.soldOut &&
+              linked.stockCount !== 0 &&
+              linked.recipe?.some((r) => r.ingredientId === ing.id)
+            ) {
+              const allOtherIngsOk = linked.recipe.every((r) => {
+                const other = (db.ingredients ?? []).find((x) => x.id === r.ingredientId);
+                return !other || other.currentStock > 0;
+              });
+              if (allOtherIngsOk) {
+                linked.soldOut = false;
+                menuUpdated = true;
+              }
+            }
+          }
+        }
         recordInventoryLog(db, {
           restaurantId,
           targetType: 'ingredient',
@@ -5881,11 +5954,56 @@ ${compactItems}`;
           actorName: actor?.name ?? 'Owner',
         });
         saveDb(db);
+        if (menuUpdated) {
+          broadcastToRestaurant(restaurantId, { type: 'menu:updated', payload: { restaurantId } });
+        }
         res.json({ ingredient: ing });
         return;
       }
 
       res.status(400).json({ error: 'Invalid targetType.' });
+    },
+  );
+
+  // 1-Click Morning Prep Reset (resets all dishes with a saved dailyParLevel)
+  app.post(
+    '/api/tenant/inventory/morning-reset',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      let updatedCount = 0;
+      for (const dish of db.menuItems) {
+        if (
+          dish.restaurantId === restaurantId &&
+          typeof dish.dailyParLevel === 'number' &&
+          dish.dailyParLevel > 0
+        ) {
+          const prev = typeof dish.stockCount === 'number' ? dish.stockCount : 0;
+          dish.stockCount = dish.dailyParLevel;
+          dish.soldOut = false;
+          updatedCount += 1;
+          recordInventoryLog(db, {
+            restaurantId,
+            targetType: 'dish',
+            targetId: dish.id,
+            targetName: dish.name,
+            delta: dish.dailyParLevel - prev,
+            newBalance: dish.dailyParLevel,
+            unit: 'portions',
+            reason: 'restock',
+            note: 'Morning Prep Reset',
+            actorName: actor?.name ?? 'Owner',
+          });
+        }
+      }
+      if (updatedCount > 0) {
+        saveDb(db);
+        broadcastToRestaurant(restaurantId, { type: 'menu:updated', payload: { restaurantId } });
+      }
+      res.json({ updatedCount });
     },
   );
 
@@ -6357,14 +6475,17 @@ ${compactItems}`;
         item.lowStockThreshold = Math.max(0, Math.round(patch.lowStockThreshold));
       }
       if (Array.isArray(patch.recipe)) {
+        const seen = new Set<string>();
         item.recipe = patch.recipe
           .filter(
             (r): r is MenuItemRecipeEntry =>
               Boolean(r) &&
               typeof r.ingredientId === 'string' &&
+              !seen.has(r.ingredientId) &&
               typeof r.quantity === 'number' &&
               Number.isFinite(r.quantity) &&
-              r.quantity > 0,
+              r.quantity > 0 &&
+              (seen.add(r.ingredientId), true),
           )
           .map((r) => ({
             ingredientId: r.ingredientId,

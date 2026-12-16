@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Boxes,
+  Check,
+  CheckCircle2,
+  ClipboardCopy,
   History,
-  Infinity as InfinityIcon,
   Layers,
   Plus,
+  Sparkles,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
@@ -22,14 +26,18 @@ import { CustomDropdown } from './ui/CustomDropdown';
 
 interface InventoryManagerProps {
   token: string;
+  restaurantName?: string;
   menuItems: MenuItem[];
   onRefreshWorkspace: () => Promise<void> | void;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
 }
 
+const WASTE_REASONS = ['Spilled / Dropped', 'Expired / Spoiled', 'Staff Meal', 'Kitchen Mistake'];
+
 export function InventoryManager({
   token,
+  restaurantName = 'Restaurant',
   menuItems,
   onRefreshWorkspace,
   onNotice,
@@ -39,30 +47,37 @@ export function InventoryManager({
   const [logs, setLogs] = useState<InventoryLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [copiedList, setCopiedList] = useState(false);
+  const [confirmMorningReset, setConfirmMorningReset] = useState(false);
 
-  // New / Edit ingredient form
+  // New ingredient form
   const [ingName, setIngName] = useState('');
   const [ingUnit, setIngUnit] = useState<InventoryUnit>('pcs');
   const [ingStock, setIngStock] = useState('');
   const [ingThreshold, setIngThreshold] = useState('10');
 
-  // Adjust / Restock / Waste modal
-  const [adjustTarget, setAdjustTarget] = useState<{
-    targetType: 'dish' | 'ingredient';
-    id: string;
-    name: string;
-    current: number | null;
-    unit: string;
-    threshold: number;
-  } | null>(null);
-  const [adjustMode, setAdjustMode] = useState<'add' | 'waste' | 'set'>('add');
-  const [adjustAmount, setAdjustAmount] = useState('');
-  const [adjustThreshold, setAdjustThreshold] = useState('');
-  const [adjustNote, setAdjustNote] = useState('');
+  // Dish Stock Sheet state
+  const [stockDish, setStockDish] = useState<MenuItem | null>(null);
+  const [dishTrackMode, setDishTrackMode] = useState<'unlimited' | 'tracked'>('unlimited');
+  const [dishActionTab, setDishActionTab] = useState<'add' | 'waste' | 'set'>('set');
+  const [dishAmount, setDishAmount] = useState('20');
+  const [dishThreshold, setDishThreshold] = useState('5');
+  const [dishParLevel, setDishParLevel] = useState('');
+  const [dishNote, setDishNote] = useState('');
 
-  // Recipe editor modal for a dish
+  // Ingredient Restock / Waste Sheet state
+  const [adjustIng, setAdjustIng] = useState<InventoryIngredient | null>(null);
+  const [ingActionTab, setIngActionTab] = useState<'add' | 'waste' | 'set'>('add');
+  const [ingAdjustAmount, setIngAdjustAmount] = useState('');
+  const [ingAdjustNote, setIngAdjustNote] = useState('');
+
+  // Recipe Sheet state
   const [recipeDish, setRecipeDish] = useState<MenuItem | null>(null);
   const [recipeDraft, setRecipeDraft] = useState<MenuItemRecipeEntry[]>([]);
+  const [quickIngOpen, setQuickIngOpen] = useState(false);
+  const [quickIngName, setQuickIngName] = useState('');
+  const [quickIngUnit, setQuickIngUnit] = useState<InventoryUnit>('pcs');
+  const [quickIngStock, setQuickIngStock] = useState('50');
 
   const loadInventory = useCallback(async () => {
     try {
@@ -83,6 +98,151 @@ export function InventoryManager({
     void loadInventory();
   }, [loadInventory]);
 
+  const ingredientMap = useMemo(() => {
+    const map = new Map<string, InventoryIngredient>();
+    for (const ing of ingredients) map.set(ing.id, ing);
+    return map;
+  }, [ingredients]);
+
+  // Compute how many portions a dish can make from its linked recipe ingredients
+  const computeRecipeCapacity = useCallback(
+    (dish: MenuItem): { portions: number; bottleneck: string } | null => {
+      if (!dish.recipe || dish.recipe.length === 0) return null;
+      let minPortions = Number.POSITIVE_INFINITY;
+      let bottleneck = '';
+      for (const r of dish.recipe) {
+        const ing = ingredientMap.get(r.ingredientId);
+        if (!ing || r.quantity <= 0) continue;
+        const canMake = Math.floor(ing.currentStock / r.quantity);
+        if (canMake < minPortions) {
+          minPortions = canMake;
+          bottleneck = ing.name;
+        }
+      }
+      if (!Number.isFinite(minPortions)) return null;
+      return { portions: minPortions, bottleneck };
+    },
+    [ingredientMap],
+  );
+
+  // Health summary for the top Grandma-friendly status strip
+  const healthSummary = useMemo(() => {
+    const lowItems: string[] = [];
+    const outItems: string[] = [];
+    let parCount = 0;
+
+    for (const d of menuItems) {
+      if (typeof d.dailyParLevel === 'number' && d.dailyParLevel > 0) parCount += 1;
+      if (typeof d.stockCount === 'number') {
+        if (d.stockCount <= 0) {
+          outItems.push(`${d.name} (0 left)`);
+        } else if (d.stockCount <= (d.lowStockThreshold ?? 5)) {
+          lowItems.push(`${d.name} (${d.stockCount} left)`);
+        }
+      }
+    }
+    for (const ing of ingredients) {
+      if (ing.currentStock <= 0) {
+        outItems.push(`${ing.name} (0 ${ing.unit})`);
+      } else if (ing.currentStock <= ing.lowStockThreshold) {
+        lowItems.push(`${ing.name} (${ing.currentStock} ${ing.unit} left)`);
+      }
+    }
+    return { lowItems, outItems, parCount };
+  }, [menuItems, ingredients]);
+
+  const handleCopyShoppingList = async () => {
+    const lines = [
+      `Shopping List — ${restaurantName}`,
+      ...(healthSummary.outItems.length > 0
+        ? ['', 'OUT OF STOCK:', ...healthSummary.outItems.map((x) => `• ${x}`)]
+        : []),
+      ...(healthSummary.lowItems.length > 0
+        ? ['', 'RUNNING LOW:', ...healthSummary.lowItems.map((x) => `• ${x}`)]
+        : []),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedList(true);
+      onNotice('Shopping list copied — paste straight into WhatsApp!');
+      window.setTimeout(() => setCopiedList(false), 2500);
+    } catch {
+      onError('Could not copy to clipboard.');
+    }
+  };
+
+  const handleMorningReset = async () => {
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ updatedCount: number }>('/api/tenant/inventory/morning-reset', {
+        method: 'POST',
+        token,
+      });
+      setConfirmMorningReset(false);
+      onNotice(`Morning Prep Reset complete — ${res.updatedCount} dish(es) refilled to daily target.`);
+      await Promise.all([loadInventory(), onRefreshWorkspace()]);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Morning Prep Reset failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openDishStockSheet = (dish: MenuItem) => {
+    const isTracked = typeof dish.stockCount === 'number';
+    setStockDish(dish);
+    setDishTrackMode(isTracked ? 'tracked' : 'unlimited');
+    setDishActionTab(isTracked ? 'add' : 'set');
+    setDishAmount(isTracked ? '' : String(dish.dailyParLevel ?? 20));
+    setDishThreshold(String(dish.lowStockThreshold ?? 5));
+    setDishParLevel(dish.dailyParLevel ? String(dish.dailyParLevel) : '');
+    setDishNote('');
+  };
+
+  const handleSaveDishStock = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!stockDish) return;
+    setBusy(true);
+    try {
+      if (dishTrackMode === 'unlimited') {
+        await apiRequest('/api/tenant/inventory/adjust', {
+          method: 'POST',
+          token,
+          body: {
+            targetType: 'dish',
+            targetId: stockDish.id,
+            mode: 'unlimited',
+            dailyParLevel: null,
+          },
+        });
+        onNotice(`${stockDish.name} set to Always Available.`);
+      } else {
+        const wasTracked = typeof stockDish.stockCount === 'number';
+        const effectiveMode = wasTracked ? dishActionTab : 'set';
+        await apiRequest('/api/tenant/inventory/adjust', {
+          method: 'POST',
+          token,
+          body: {
+            targetType: 'dish',
+            targetId: stockDish.id,
+            mode: effectiveMode,
+            amount: Number(dishAmount) || 0,
+            lowStockThreshold: Number(dishThreshold) || 0,
+            dailyParLevel: dishParLevel.trim() ? Number(dishParLevel) || null : null,
+            note: dishNote.trim() || undefined,
+          },
+        });
+        onNotice(`Stock updated for ${stockDish.name}.`);
+      }
+      setStockDish(null);
+      await Promise.all([loadInventory(), onRefreshWorkspace()]);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not update dish stock.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAddIngredient = async (e: FormEvent) => {
     e.preventDefault();
     if (!ingName.trim()) return;
@@ -101,10 +261,72 @@ export function InventoryManager({
       setIngName('');
       setIngStock('');
       setIngThreshold('10');
-      onNotice('Ingredient added to inventory.');
+      onNotice('Ingredient added.');
       await loadInventory();
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Could not add ingredient.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickCreateAndLinkIngredient = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!quickIngName.trim()) return;
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ ingredient: InventoryIngredient }>(
+        '/api/tenant/inventory/ingredients',
+        {
+          method: 'POST',
+          token,
+          body: {
+            name: quickIngName.trim(),
+            unit: quickIngUnit,
+            currentStock: Number(quickIngStock) || 0,
+            lowStockThreshold: 10,
+          },
+        },
+      );
+      await loadInventory();
+      setRecipeDraft((prev) => [
+        ...prev,
+        { ingredientId: res.ingredient.id, quantity: 1 },
+      ]);
+      setQuickIngName('');
+      setQuickIngStock('50');
+      setQuickIngOpen(false);
+      onNotice(`Created "${res.ingredient.name}" and added it to this recipe.`);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not create ingredient.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveIngredientAdjust = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adjustIng) return;
+    setBusy(true);
+    try {
+      await apiRequest('/api/tenant/inventory/adjust', {
+        method: 'POST',
+        token,
+        body: {
+          targetType: 'ingredient',
+          targetId: adjustIng.id,
+          mode: ingActionTab,
+          amount: Number(ingAdjustAmount) || 0,
+          note: ingAdjustNote.trim() || undefined,
+        },
+      });
+      onNotice(`Updated ${adjustIng.name} stock.`);
+      setAdjustIng(null);
+      setIngAdjustAmount('');
+      setIngAdjustNote('');
+      await Promise.all([loadInventory(), onRefreshWorkspace()]);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not update ingredient.');
     } finally {
       setBusy(false);
     }
@@ -117,81 +339,10 @@ export function InventoryManager({
         method: 'DELETE',
         token,
       });
-      onNotice(`Removed ${ing.name} from inventory.`);
+      onNotice(`Removed ${ing.name}.`);
       await Promise.all([loadInventory(), onRefreshWorkspace()]);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Could not remove ingredient.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleQuickDishAdd = async (dish: MenuItem, delta: number) => {
-    setBusy(true);
-    try {
-      await apiRequest('/api/tenant/inventory/adjust', {
-        method: 'POST',
-        token,
-        body: {
-          targetType: 'dish',
-          targetId: dish.id,
-          mode: 'add',
-          amount: delta,
-          note: `Quick +${delta} restock`,
-        },
-      });
-      onNotice(`Added +${delta} stock to ${dish.name}.`);
-      await Promise.all([loadInventory(), onRefreshWorkspace()]);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not update dish stock.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSetDishUnlimited = async (dish: MenuItem) => {
-    setBusy(true);
-    try {
-      await apiRequest('/api/tenant/inventory/adjust', {
-        method: 'POST',
-        token,
-        body: { targetType: 'dish', targetId: dish.id, mode: 'unlimited' },
-      });
-      onNotice(`${dish.name} set to Unlimited stock.`);
-      await Promise.all([loadInventory(), onRefreshWorkspace()]);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not update dish stock.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSubmitAdjust = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!adjustTarget) return;
-    setBusy(true);
-    try {
-      await apiRequest('/api/tenant/inventory/adjust', {
-        method: 'POST',
-        token,
-        body: {
-          targetType: adjustTarget.targetType,
-          targetId: adjustTarget.id,
-          mode: adjustMode,
-          amount: Number(adjustAmount) || 0,
-          ...(adjustTarget.targetType === 'dish' && adjustThreshold !== ''
-            ? { lowStockThreshold: Number(adjustThreshold) || 0 }
-            : {}),
-          note: adjustNote.trim() || undefined,
-        },
-      });
-      onNotice(`Updated stock for ${adjustTarget.name}.`);
-      setAdjustTarget(null);
-      setAdjustAmount('');
-      setAdjustNote('');
-      await Promise.all([loadInventory(), onRefreshWorkspace()]);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not adjust stock.');
     } finally {
       setBusy(false);
     }
@@ -201,13 +352,18 @@ export function InventoryManager({
     if (!recipeDish) return;
     setBusy(true);
     try {
-      const clean = recipeDraft.filter((r) => r.ingredientId && r.quantity > 0);
+      const seen = new Set<string>();
+      const clean = recipeDraft.filter((r) => {
+        if (!r.ingredientId || r.quantity <= 0 || seen.has(r.ingredientId)) return false;
+        seen.add(r.ingredientId);
+        return true;
+      });
       await apiRequest(`/api/tenant/menu-items/${encodeURIComponent(recipeDish.id)}`, {
         method: 'PATCH',
         token,
         body: { recipe: clean },
       });
-      onNotice(`Saved ingredient recipe for ${recipeDish.name}.`);
+      onNotice(`Saved recipe for ${recipeDish.name}.`);
       setRecipeDish(null);
       await onRefreshWorkspace();
     } catch (err) {
@@ -217,27 +373,108 @@ export function InventoryManager({
     }
   };
 
+  const usedIngredientIds = new Set(recipeDraft.map((r) => r.ingredientId));
+  const remainingIngredients = ingredients.filter((i) => !usedIngredientIds.has(i.id));
+
   return (
     <div className="space-y-6">
-      {/* 1. Dish-Level Daily Stock Counters */}
+      {/* 0. Grandma-Friendly Health Summary + 1-Tap Automations */}
+      <div className="bg-white border border-black/8 rounded-[22px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+              healthSummary.outItems.length > 0
+                ? 'bg-[#FF3B30]/15 text-[#FF3B30]'
+                : healthSummary.lowItems.length > 0
+                  ? 'bg-[#FF9500]/15 text-[#C96A00]'
+                  : 'bg-[#34C759]/15 text-[#15803D]'
+            }`}
+          >
+            {healthSummary.outItems.length > 0 || healthSummary.lowItems.length > 0 ? (
+              <AlertTriangle className="w-5 h-5" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5" />
+            )}
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-black">
+              {healthSummary.outItems.length > 0
+                ? `${healthSummary.outItems.length} Out of Stock · ${healthSummary.lowItems.length} Running Low`
+                : healthSummary.lowItems.length > 0
+                  ? `${healthSummary.lowItems.length} Item(s) Running Low`
+                  : 'Everything is Well-Stocked'}
+            </h2>
+            <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+              {healthSummary.outItems.length > 0 || healthSummary.lowItems.length > 0
+                ? 'Copy a ready-made shopping list for WhatsApp, or tap any item below to restock.'
+                : 'Orders automatically deduct tracked dishes & ingredients and restore stock if cancelled.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
+          {(healthSummary.outItems.length > 0 || healthSummary.lowItems.length > 0) && (
+            <button
+              type="button"
+              onClick={() => void handleCopyShoppingList()}
+              className="h-9 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+            >
+              {copiedList ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+              {copiedList ? 'Copied for WhatsApp!' : 'Copy Shopping List'}
+            </button>
+          )}
+          {healthSummary.parCount > 0 && !confirmMorningReset && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmMorningReset(true)}
+              className="h-9 px-3.5 rounded-full bg-[#34C759]/15 hover:bg-[#34C759]/25 text-[#15803D] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+            >
+              <Sun className="w-3.5 h-3.5" />
+              Morning Prep Reset ({healthSummary.parCount})
+            </button>
+          )}
+          {confirmMorningReset && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleMorningReset()}
+                className="h-9 px-3.5 rounded-full bg-[#34C759] text-white text-xs font-bold cursor-pointer"
+              >
+                {busy ? 'Resetting...' : 'Confirm Refill All'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmMorningReset(false)}
+                className="h-9 px-3 rounded-full bg-[#F2F2F7] text-black text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 1. Dishes & Daily Portions */}
       <div className="bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-black flex items-center gap-2">
             <Boxes className="w-4 h-4 text-[#007AFF]" />
-            Dish Stock Counters &amp; Auto-86
+            Menu Dishes &amp; Daily Stock
           </h2>
           <p className="text-xs text-[#3C3C43]/70 mt-0.5">
-            Track daily portions for specials, pastries, or bottled drinks. When stock hits 0, the dish automatically marks itself Sold Out (and restores if an order is cancelled). Leave Unlimited for untracked dishes.
+            Tap <strong>Stock</strong> to count daily portions (great for pastries, specials &amp; drinks) or <strong>Recipe</strong> to link kitchen ingredients.
           </p>
         </div>
 
         <div className="divide-y divide-black/6 border border-black/8 rounded-2xl overflow-hidden">
           {menuItems.map((dish) => {
             const tracked = typeof dish.stockCount === 'number';
-            const low =
-              tracked &&
-              (dish.stockCount ?? 0) <= (dish.lowStockThreshold ?? 5);
+            const low = tracked && (dish.stockCount ?? 0) <= (dish.lowStockThreshold ?? 5);
+            const recipeCap = computeRecipeCapacity(dish);
             const recipeCount = dish.recipe?.length ?? 0;
+
             return (
               <div
                 key={dish.id}
@@ -245,10 +482,10 @@ export function InventoryManager({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-black">{dish.name}</span>
+                    <span className="text-sm font-bold text-black">{dish.name}</span>
                     {tracked ? (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
                           (dish.stockCount ?? 0) === 0
                             ? 'bg-[#FF3B30]/15 text-[#FF3B30]'
                             : low
@@ -256,70 +493,53 @@ export function InventoryManager({
                               : 'bg-[#34C759]/15 text-[#15803D]'
                         }`}
                       >
-                        {dish.stockCount} left
+                        {(dish.stockCount ?? 0) === 0 ? 'Out of Stock' : `${dish.stockCount} left`}
+                      </span>
+                    ) : recipeCap !== null ? (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                          recipeCap.portions === 0
+                            ? 'bg-[#FF3B30]/15 text-[#FF3B30]'
+                            : recipeCap.portions <= 5
+                              ? 'bg-[#FF9500]/15 text-[#C96A00]'
+                              : 'bg-[#34C759]/15 text-[#15803D]'
+                        }`}
+                      >
+                        {recipeCap.portions === 0
+                          ? `Out of ${recipeCap.bottleneck}`
+                          : `Can make ~${recipeCap.portions}`}
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[#3C3C43]/70 text-[10px] font-semibold inline-flex items-center gap-1">
-                        <InfinityIcon className="w-3 h-3" /> Unlimited
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#F2F2F7] text-[#3C3C43]/75 text-[11px] font-semibold">
+                        Always Available
                       </span>
                     )}
-                    {recipeCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[10px] font-semibold">
-                        Recipe ({recipeCount} ing.)
+                    {typeof dish.dailyParLevel === 'number' && dish.dailyParLevel > 0 && (
+                      <span className="text-[10px] text-[#3C3C43]/60 font-medium">
+                        · Daily target: {dish.dailyParLevel}
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void handleQuickDishAdd(dish, 10)}
-                    className="h-7 px-2.5 rounded-full bg-[#34C759]/12 hover:bg-[#34C759]/20 text-[#15803D] text-[11px] font-bold cursor-pointer"
+                    onClick={() => openDishStockSheet(dish)}
+                    className="h-8 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer ios-press"
                   >
-                    +10
+                    {tracked ? 'Update Stock' : 'Set Stock'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setAdjustTarget({
-                        targetType: 'dish',
-                        id: dish.id,
-                        name: dish.name,
-                        current: dish.stockCount ?? null,
-                        unit: 'portions',
-                        threshold: dish.lowStockThreshold ?? 5,
-                      });
-                      setAdjustMode('set');
-                      setAdjustAmount(String(dish.stockCount ?? 20));
-                      setAdjustThreshold(String(dish.lowStockThreshold ?? 5));
-                      setAdjustNote('');
-                    }}
-                    className="h-7 px-2.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-[11px] font-semibold cursor-pointer"
-                  >
-                    Adjust / Waste
-                  </button>
-                  {tracked && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleSetDishUnlimited(dish)}
-                      className="h-7 px-2.5 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-[#3C3C43] text-[11px] font-semibold cursor-pointer"
-                    >
-                      Unlimited
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setRecipeDish(dish);
                       setRecipeDraft(dish.recipe ? [...dish.recipe] : []);
+                      setQuickIngOpen(false);
                     }}
-                    className="h-7 px-2.5 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/18 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                    className="h-8 px-3.5 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold cursor-pointer ios-press"
                   >
-                    Recipe ({recipeCount})
+                    {recipeCount > 0 ? `Recipe (${recipeCount})` : '+ Recipe'}
                   </button>
                 </div>
               </div>
@@ -328,28 +548,34 @@ export function InventoryManager({
         </div>
       </div>
 
-      {/* 2. Raw Ingredients (BOM) */}
+      {/* 2. Kitchen Ingredients (Raw Materials) */}
       <div className="bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-black flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#007AFF]" />
-            Raw Ingredients &amp; Recipe Stock ({ingredients.length})
+            Kitchen Ingredients ({ingredients.length})
           </h2>
           <p className="text-xs text-[#3C3C43]/70 mt-0.5">
-            Optional ingredient-level tracking (e.g., Burger Buns, Chicken, Milk, Eggs). Attach ingredients to any dish above using &ldquo;Recipe&rdquo; to auto-deduct on every order.
+            Track countable kitchen supplies (Ice, Burger Buns, Eggs, Milk, Chicken). When an ingredient hits 0, linked dishes automatically mark Sold Out — and come right back when you restock!
           </p>
         </div>
 
-        <form onSubmit={handleAddIngredient} className="grid sm:grid-cols-12 gap-2">
-          <input
-            type="text"
-            required
-            value={ingName}
-            onChange={(e) => setIngName(e.target.value)}
-            placeholder="Ingredient (e.g. Chicken, Burger Buns)"
-            className="sm:col-span-4 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs"
-          />
+        <form onSubmit={handleAddIngredient} className="grid sm:grid-cols-12 gap-2.5 items-end">
+          <div className="sm:col-span-4">
+            <label className="block text-[11px] font-semibold text-[#3C3C43]/80 mb-1">
+              Ingredient Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={ingName}
+              onChange={(e) => setIngName(e.target.value)}
+              placeholder="e.g. Ice, Milk, Burger Buns"
+              className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black"
+            />
+          </div>
           <div className="sm:col-span-2">
+            <label className="block text-[11px] font-semibold text-[#3C3C43]/80 mb-1">Unit</label>
             <CustomDropdown
               value={ingUnit}
               onChange={(v) => setIngUnit(v as InventoryUnit)}
@@ -363,29 +589,39 @@ export function InventoryManager({
               ]}
             />
           </div>
-          <input
-            type="number"
-            min={0}
-            step="any"
-            required
-            value={ingStock}
-            onChange={(e) => setIngStock(e.target.value)}
-            placeholder="Starting stock"
-            className="sm:col-span-2 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs tabular-nums"
-          />
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={ingThreshold}
-            onChange={(e) => setIngThreshold(e.target.value)}
-            placeholder="Low alert at"
-            className="sm:col-span-2 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs tabular-nums"
-          />
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-semibold text-[#3C3C43]/80 mb-1">
+              Starting Qty *
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              required
+              value={ingStock}
+              onChange={(e) => setIngStock(e.target.value)}
+              placeholder="e.g. 50"
+              className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black tabular-nums"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-semibold text-[#3C3C43]/80 mb-1">
+              Warn Below
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={ingThreshold}
+              onChange={(e) => setIngThreshold(e.target.value)}
+              placeholder="10"
+              className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black tabular-nums"
+            />
+          </div>
           <button
             type="submit"
             disabled={busy}
-            className="sm:col-span-2 h-10 px-3 rounded-full bg-black text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ios-press"
+            className="sm:col-span-2 h-10 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ios-press"
           >
             <Plus className="w-3.5 h-3.5" />
             Add
@@ -395,57 +631,58 @@ export function InventoryManager({
         {loading ? (
           <div className="py-6 text-center text-xs text-[#3C3C43]/60">Loading ingredients...</div>
         ) : ingredients.length === 0 ? (
-          <div className="rounded-2xl bg-[#F2F2F7] p-5 text-center text-xs text-[#3C3C43]/65">
-            No raw ingredients added yet. Add countable items like Burger Buns, Patties, or Eggs above.
+          <div className="rounded-2xl bg-[#F2F2F7] p-5 text-center text-xs text-[#3C3C43]/70">
+            No kitchen ingredients added yet. Add one above or create it directly inside a dish&apos;s Recipe.
           </div>
         ) : (
-          <div className="grid sm:grid-cols-2 gap-2.5">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {ingredients.map((ing) => {
-              const isLow = ing.currentStock <= ing.lowStockThreshold;
+              const isOut = ing.currentStock <= 0;
+              const isLow = !isOut && ing.currentStock <= ing.lowStockThreshold;
               return (
                 <div
                   key={ing.id}
-                  className="rounded-2xl border border-black/8 bg-[#F2F2F7]/50 p-3.5 flex items-center justify-between gap-2"
+                  className="rounded-2xl border border-black/8 bg-[#F2F2F7] p-4 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-black truncate">{ing.name}</span>
-                      {isLow && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#FF9500]/15 text-[#C96A00] text-[9px] font-bold">
-                          <AlertTriangle className="w-2.5 h-2.5" /> Low
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-bold text-black truncate">{ing.name}</span>
+                      {isOut ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#FF3B30]/15 text-[#FF3B30] text-[10px] font-bold">
+                          Out
                         </span>
-                      )}
+                      ) : isLow ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#FF9500]/15 text-[#C96A00] text-[10px] font-bold">
+                          Low
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="text-sm font-extrabold text-black tabular-nums mt-0.5">
-                      {ing.currentStock} <span className="text-xs font-semibold text-[#3C3C43]/70">{ing.unit}</span>
+                    <div className="text-base font-extrabold text-black tabular-nums mt-0.5">
+                      {ing.currentStock}{' '}
+                      <span className="text-xs font-semibold text-[#3C3C43]/70">{ing.unit}</span>
+                    </div>
+                    <div className="text-[10px] text-[#3C3C43]/60">
+                      Alert below {ing.lowStockThreshold} {ing.unit}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
-                        setAdjustTarget({
-                          targetType: 'ingredient',
-                          id: ing.id,
-                          name: ing.name,
-                          current: ing.currentStock,
-                          unit: ing.unit,
-                          threshold: ing.lowStockThreshold,
-                        });
-                        setAdjustMode('add');
-                        setAdjustAmount('');
-                        setAdjustThreshold(String(ing.lowStockThreshold));
-                        setAdjustNote('');
+                        setAdjustIng(ing);
+                        setIngActionTab('add');
+                        setIngAdjustAmount('');
+                        setIngAdjustNote('');
                       }}
-                      className="h-8 px-3 rounded-full bg-white border border-black/10 hover:bg-[#E5E5EA] text-[11px] font-semibold cursor-pointer"
+                      className="h-8 px-3 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold cursor-pointer ios-press"
                     >
-                      Restock / Waste
+                      Restock
                     </button>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleDeleteIngredient(ing)}
-                      className="w-8 h-8 rounded-full hover:bg-[#FF3B30]/12 text-[#3C3C43]/60 hover:text-[#FF3B30] flex items-center justify-center cursor-pointer"
+                      className="w-8 h-8 rounded-full hover:bg-[#FF3B30]/15 text-[#3C3C43]/65 hover:text-[#FF3B30] flex items-center justify-center cursor-pointer"
                       aria-label={`Delete ${ing.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -466,14 +703,14 @@ export function InventoryManager({
         </h2>
         {logs.length === 0 ? (
           <div className="rounded-xl bg-[#F2F2F7] p-4 text-xs text-[#3C3C43]/65">
-            Stock deductions, restocks, and waste logs will appear here automatically.
+            Stock changes, sales deductions, and waste logs will appear here automatically.
           </div>
         ) : (
           <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
             {logs.map((log) => (
               <div
                 key={log.id}
-                className="rounded-xl bg-[#F2F2F7]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-[#F2F2F7] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0">
                   <div className="font-semibold text-black truncate">
@@ -497,7 +734,7 @@ export function InventoryManager({
                     {log.delta} {log.unit ?? ''}
                   </div>
                   <div className="text-[10px] text-[#3C3C43]/65">
-                    Bal: {log.newBalance === null ? '∞' : `${log.newBalance} ${log.unit ?? ''}`}
+                    Now: {log.newBalance === null ? 'Always Available' : `${log.newBalance} ${log.unit ?? ''}`}
                   </div>
                 </div>
               </div>
@@ -506,102 +743,344 @@ export function InventoryManager({
         )}
       </div>
 
-      {/* Adjust / Restock / Waste Modal */}
+      {/* Dish Stock Sheet (Grandma-Friendly!) */}
       <IosSheet
-        open={Boolean(adjustTarget)}
-        onClose={() => setAdjustTarget(null)}
-        ariaLabel="Adjust Stock"
+        open={Boolean(stockDish)}
+        onClose={() => setStockDish(null)}
+        ariaLabel="Dish Stock Settings"
         maxWidthClass="sm:max-w-md"
       >
-        {adjustTarget && (
-          <form onSubmit={handleSubmitAdjust} className="p-6 space-y-4">
-            <div className="flex items-center justify-between">
+        {stockDish && (
+          <form onSubmit={handleSaveDishStock} className="p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-black">{adjustTarget.name}</h3>
+                <h3 className="text-base font-bold text-black">{stockDish.name}</h3>
                 <p className="text-xs text-[#3C3C43]/70">
-                  Current: {adjustTarget.current === null ? 'Unlimited' : `${adjustTarget.current} ${adjustTarget.unit}`}
+                  Currently:{' '}
+                  <strong>
+                    {typeof stockDish.stockCount === 'number'
+                      ? `${stockDish.stockCount} portions left`
+                      : 'Always Available'}
+                  </strong>
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setAdjustTarget(null)}
+                onClick={() => setStockDish(null)}
                 className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'add', label: '+ Restock' },
-                  { id: 'waste', label: '− Waste' },
-                  { id: 'set', label: '= Set Exact' },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setAdjustMode(m.id)}
-                  className={`h-9 rounded-xl text-xs font-semibold cursor-pointer ${
-                    adjustMode === m.id ? 'bg-black text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+
+            {/* Simple 2-Choice Mode Switch */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDishTrackMode('unlimited')}
+                className={`h-10 rounded-xl text-xs font-bold cursor-pointer transition ${
+                  dishTrackMode === 'unlimited'
+                    ? 'bg-[#007AFF] text-white'
+                    : 'bg-[#F2F2F7] text-[#3C3C43]'
+                }`}
+              >
+                Always Available
+              </button>
+              <button
+                type="button"
+                onClick={() => setDishTrackMode('tracked')}
+                className={`h-10 rounded-xl text-xs font-bold cursor-pointer transition ${
+                  dishTrackMode === 'tracked'
+                    ? 'bg-[#007AFF] text-white'
+                    : 'bg-[#F2F2F7] text-[#3C3C43]'
+                }`}
+              >
+                Count Daily Portions
+              </button>
             </div>
+
+            {dishTrackMode === 'unlimited' ? (
+              <div className="rounded-2xl bg-[#F2F2F7] p-4 text-xs text-[#3C3C43]/80 leading-relaxed">
+                This dish will stay available all day (unless you manually toggle Sold Out or a linked Recipe ingredient runs out).
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {typeof stockDish.stockCount === 'number' && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setDishActionTab('add')}
+                      className={`h-9 rounded-xl text-xs font-bold cursor-pointer transition ${
+                        dishActionTab === 'add'
+                          ? 'bg-[#34C759] text-white'
+                          : 'bg-[#F2F2F7] text-[#3C3C43]'
+                      }`}
+                    >
+                      + Add More
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDishActionTab('waste')}
+                      className={`h-9 rounded-xl text-xs font-bold cursor-pointer transition ${
+                        dishActionTab === 'waste'
+                          ? 'bg-[#FF3B30] text-white'
+                          : 'bg-[#F2F2F7] text-[#3C3C43]'
+                      }`}
+                    >
+                      − Log Waste
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDishActionTab('set')}
+                      className={`h-9 rounded-xl text-xs font-bold cursor-pointer transition ${
+                        dishActionTab === 'set'
+                          ? 'bg-[#007AFF] text-white'
+                          : 'bg-[#F2F2F7] text-[#3C3C43]'
+                      }`}
+                    >
+                      = Set Total
+                    </button>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                    {typeof stockDish.stockCount !== 'number' || dishActionTab === 'set'
+                      ? 'How many portions do you have right now? *'
+                      : dishActionTab === 'add'
+                        ? 'How many portions to add? *'
+                        : 'How many portions were wasted/spoiled? *'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={dishAmount}
+                    onChange={(e) => setDishAmount(e.target.value)}
+                    placeholder="e.g. 20"
+                    className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/10 text-sm font-bold text-black tabular-nums"
+                  />
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {[5, 10, 20, 30, 50].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setDishAmount(String(n))}
+                        className="h-7 px-2.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[11px] font-bold text-black cursor-pointer"
+                      >
+                        {dishActionTab === 'add' ? `+${n}` : n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {typeof stockDish.stockCount === 'number' && dishActionTab === 'waste' && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {WASTE_REASONS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setDishNote(r)}
+                        className={`h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                          dishNote === r
+                            ? 'bg-[#FF3B30] text-white'
+                            : 'bg-[#F2F2F7] text-[#3C3C43]'
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                      Warn me when below
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={dishThreshold}
+                      onChange={(e) => setDishThreshold(e.target.value)}
+                      className="w-full h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                      Daily Morning Target
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={dishParLevel}
+                      onChange={(e) => setDishParLevel(e.target.value)}
+                      placeholder="Optional (e.g. 20)"
+                      className="w-full h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  value={dishNote}
+                  onChange={(e) => setDishNote(e.target.value)}
+                  placeholder="Optional note (e.g. Fresh morning batch)"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold cursor-pointer disabled:opacity-50 ios-press"
+            >
+              {busy ? 'Saving...' : 'Save Stock'}
+            </button>
+          </form>
+        )}
+      </IosSheet>
+
+      {/* Ingredient Restock / Waste Sheet (High-Contrast Dark-Safe!) */}
+      <IosSheet
+        open={Boolean(adjustIng)}
+        onClose={() => setAdjustIng(null)}
+        ariaLabel="Restock or Log Ingredient Waste"
+        maxWidthClass="sm:max-w-md"
+      >
+        {adjustIng && (
+          <form onSubmit={handleSaveIngredientAdjust} className="p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-black">{adjustIng.name}</h3>
+                <p className="text-xs text-[#3C3C43]/70">
+                  Current stock: <strong>{adjustIng.currentStock} {adjustIng.unit}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdjustIng(null)}
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIngActionTab('add')}
+                className={`h-9 rounded-xl text-xs font-bold cursor-pointer transition ${
+                  ingActionTab === 'add' ? 'bg-[#34C759] text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'
+                }`}
+              >
+                + Restock
+              </button>
+              <button
+                type="button"
+                onClick={() => setIngActionTab('waste')}
+                className={`h-9 rounded-xl text-xs font-bold cursor-pointer transition ${
+                  ingActionTab === 'waste' ? 'bg-[#FF3B30] text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'
+                }`}
+              >
+                − Waste
+              </button>
+              <button
+                type="button"
+                onClick={() => setIngActionTab('set')}
+                className={`h-9 rounded-xl text-xs font-bold cursor-pointer transition ${
+                  ingActionTab === 'set' ? 'bg-[#007AFF] text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'
+                }`}
+              >
+                = Set Exact
+              </button>
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                Quantity ({adjustTarget.unit}) *
+                Quantity ({adjustIng.unit}) *
               </label>
               <input
                 type="number"
                 min={0}
                 step="any"
                 required
-                value={adjustAmount}
-                onChange={(e) => setAdjustAmount(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm font-bold tabular-nums"
+                value={ingAdjustAmount}
+                onChange={(e) => setIngAdjustAmount(e.target.value)}
+                placeholder={`Enter ${adjustIng.unit}`}
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/10 text-sm font-bold text-black tabular-nums"
               />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {[5, 10, 25, 50, 100].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setIngAdjustAmount(String(n))}
+                    className="h-7 px-2.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[11px] font-bold text-black cursor-pointer"
+                  >
+                    {ingActionTab === 'add' ? `+${n}` : n} {adjustIng.unit}
+                  </button>
+                ))}
+              </div>
             </div>
-            {adjustTarget.targetType === 'dish' && (
-              <div>
-                <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                  Low-Stock Alert Threshold
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={adjustThreshold}
-                  onChange={(e) => setAdjustThreshold(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm tabular-nums"
-                />
+
+            {ingActionTab === 'waste' && (
+              <div className="flex flex-wrap gap-1.5">
+                {WASTE_REASONS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setIngAdjustNote(r)}
+                    className={`h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                      ingAdjustNote === r
+                        ? 'bg-[#FF3B30] text-white'
+                        : 'bg-[#F2F2F7] text-[#3C3C43]'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
               </div>
             )}
+
             <div>
               <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
                 Note / Reason (Optional)
               </label>
               <input
                 type="text"
-                value={adjustNote}
-                onChange={(e) => setAdjustNote(e.target.value)}
-                placeholder="e.g. Morning delivery / Spoiled batch"
-                className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs"
+                value={ingAdjustNote}
+                onChange={(e) => setIngAdjustNote(e.target.value)}
+                placeholder="e.g. Morning market delivery / Spoiled batch"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black"
               />
             </div>
+
             <button
               type="submit"
               disabled={busy}
-              className="w-full h-11 rounded-full bg-black text-white text-xs font-bold cursor-pointer disabled:opacity-50 ios-press"
+              className={`w-full h-11 rounded-full text-white text-xs font-bold cursor-pointer disabled:opacity-50 ios-press ${
+                ingActionTab === 'waste'
+                  ? 'bg-[#FF3B30] hover:bg-[#E0352B]'
+                  : ingActionTab === 'add'
+                    ? 'bg-[#34C759] hover:bg-[#2DB34E]'
+                    : 'bg-[#007AFF] hover:bg-[#0066D6]'
+              }`}
             >
-              {busy ? 'Saving...' : 'Save Stock Adjustment'}
+              {busy
+                ? 'Saving...'
+                : ingActionTab === 'add'
+                  ? 'Add to Stock'
+                  : ingActionTab === 'waste'
+                    ? 'Record Waste'
+                    : 'Save Exact Stock'}
             </button>
           </form>
         )}
       </IosSheet>
 
-      {/* Recipe Builder Sheet */}
+      {/* Bug-Free Recipe Sheet (No Duplicates + 1-Tap Suggestions + Inline Quick-Add) */}
       <IosSheet
         open={Boolean(recipeDish)}
         onClose={() => setRecipeDish(null)}
@@ -610,11 +1089,11 @@ export function InventoryManager({
       >
         {recipeDish && (
           <div className="p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-bold text-black">Recipe · {recipeDish.name}</h3>
                 <p className="text-xs text-[#3C3C43]/70">
-                  Ingredients deducted per 1× ordered
+                  Used per 1× ordered (auto-deducted on every sale)
                 </p>
               </div>
               <button
@@ -625,74 +1104,187 @@ export function InventoryManager({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {ingredients.length === 0 ? (
-              <div className="rounded-xl bg-[#F2F2F7] p-4 text-xs text-[#3C3C43]/70">
-                Add at least one Raw Ingredient first, then link it to this dish.
+
+            {/* 1-Tap Suggestions from dish.ingredients[] */}
+            {recipeDish.ingredients && recipeDish.ingredients.length > 0 && (
+              <div className="rounded-2xl bg-[#007AFF]/[0.08] border border-[#007AFF]/20 p-3 space-y-1.5">
+                <div className="text-[11px] font-bold text-[#007AFF] inline-flex items-center gap-1">
+                  <Sparkles className="w-3 h-3" /> Quick-add from dish description
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {recipeDish.ingredients.map((sugName) => {
+                    const matched = ingredients.find(
+                      (i) => i.name.toLowerCase() === sugName.toLowerCase(),
+                    );
+                    const alreadyLinked = matched && usedIngredientIds.has(matched.id);
+                    return (
+                      <button
+                        key={sugName}
+                        type="button"
+                        disabled={Boolean(alreadyLinked)}
+                        onClick={() => {
+                          if (matched) {
+                            setRecipeDraft((prev) => [
+                              ...prev,
+                              { ingredientId: matched.id, quantity: 1 },
+                            ]);
+                          } else {
+                            setQuickIngName(sugName);
+                            setQuickIngOpen(true);
+                          }
+                        }}
+                        className={`h-7 px-2.5 rounded-full text-[11px] font-semibold cursor-pointer ${
+                          alreadyLinked
+                            ? 'bg-[#34C759]/15 text-[#15803D] cursor-default'
+                            : 'bg-white border border-black/10 text-black hover:bg-[#F2F2F7]'
+                        }`}
+                      >
+                        {alreadyLinked ? `✓ ${sugName}` : matched ? `+ Link ${sugName}` : `+ Create ${sugName}`}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            ) : (
-              <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                {recipeDraft.map((row, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <div className="flex-1">
-                      <CustomDropdown
-                        value={row.ingredientId}
-                        onChange={(val) =>
+            )}
+
+            {/* Linked Ingredient Rows (Zero Duplicates Possible!) */}
+            <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+              {recipeDraft.length === 0 ? (
+                <div className="rounded-xl bg-[#F2F2F7] p-4 text-xs text-[#3C3C43]/70 text-center">
+                  No ingredients linked yet. Add one below so stock updates automatically on every order.
+                </div>
+              ) : (
+                recipeDraft.map((row, idx) => {
+                  const rowOptions = ingredients.filter(
+                    (ing) => ing.id === row.ingredientId || !usedIngredientIds.has(ing.id),
+                  );
+                  return (
+                    <div key={row.ingredientId} className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <CustomDropdown
+                          value={row.ingredientId}
+                          onChange={(val) =>
+                            setRecipeDraft((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, ingredientId: val } : r)),
+                            )
+                          }
+                          ariaLabel="Select ingredient"
+                          options={rowOptions.map((ing) => ({
+                            value: ing.id,
+                            label: `${ing.name} (${ing.unit})`,
+                          }))}
+                        />
+                      </div>
+                      <input
+                        type="number"
+                        min={0.01}
+                        step="any"
+                        value={row.quantity}
+                        onChange={(e) =>
                           setRecipeDraft((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, ingredientId: val } : r)),
+                            prev.map((r, i) =>
+                              i === idx ? { ...r, quantity: Number(e.target.value) || 0 } : r,
+                            ),
                           )
                         }
-                        ariaLabel="Select ingredient"
-                        options={ingredients.map((ing) => ({
-                          value: ing.id,
-                          label: `${ing.name} (${ing.unit})`,
-                        }))}
+                        className="w-20 h-10 px-2.5 rounded-xl bg-[#F2F2F7] border border-black/10 text-xs font-bold text-black tabular-nums"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setRecipeDraft((prev) => prev.filter((_, i) => i !== idx))}
+                        className="w-8 h-8 rounded-full hover:bg-[#FF3B30]/15 text-[#FF3B30] flex items-center justify-center cursor-pointer shrink-0"
+                        aria-label="Remove row"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <input
-                      type="number"
-                      min={0.01}
-                      step="any"
-                      value={row.quantity}
-                      onChange={(e) =>
-                        setRecipeDraft((prev) =>
-                          prev.map((r, i) =>
-                            i === idx ? { ...r, quantity: Number(e.target.value) || 0 } : r,
-                          ),
-                        )
-                      }
-                      className="w-24 h-10 px-2.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs font-bold tabular-nums"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRecipeDraft((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      className="w-8 h-8 rounded-full hover:bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                  );
+                })
+              )}
+            </div>
+
+            {/* Add Existing or Create New Ingredient inline */}
+            <div className="flex flex-wrap items-center gap-2">
+              {remainingIngredients.length > 0 && (
                 <button
                   type="button"
                   onClick={() =>
                     setRecipeDraft((prev) => [
                       ...prev,
-                      { ingredientId: ingredients[0].id, quantity: 1 },
+                      { ingredientId: remainingIngredients[0].id, quantity: 1 },
                     ])
                   }
-                  className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Add Ingredient Row
+                  Add Existing Ingredient
                 </button>
-              </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setQuickIngOpen((v) => !v)}
+                className="h-8 px-3 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Create New Ingredient
+              </button>
+            </div>
+
+            {quickIngOpen && (
+              <form
+                onSubmit={handleQuickCreateAndLinkIngredient}
+                className="rounded-2xl bg-[#F2F2F7] p-3.5 space-y-2.5"
+              >
+                <div className="text-[11px] font-bold text-black">Quick-Create &amp; Link Ingredient</div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={quickIngName}
+                    onChange={(e) => setQuickIngName(e.target.value)}
+                    placeholder="Name (e.g. Milk)"
+                    className="col-span-2 h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black"
+                  />
+                  <CustomDropdown
+                    value={quickIngUnit}
+                    onChange={(v) => setQuickIngUnit(v as InventoryUnit)}
+                    ariaLabel="Unit"
+                    options={[
+                      { value: 'pcs', label: 'pcs' },
+                      { value: 'g', label: 'g' },
+                      { value: 'ml', label: 'ml' },
+                      { value: 'kg', label: 'kg' },
+                      { value: 'L', label: 'L' },
+                    ]}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    required
+                    value={quickIngStock}
+                    onChange={(e) => setQuickIngStock(e.target.value)}
+                    placeholder="Current stock"
+                    className="flex-1 h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black tabular-nums"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="h-9 px-4 rounded-full bg-[#007AFF] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Create &amp; Add
+                  </button>
+                </div>
+              </form>
             )}
+
             <button
               type="button"
               disabled={busy}
               onClick={() => void handleSaveRecipe()}
-              className="w-full h-11 rounded-full bg-black text-white text-xs font-bold cursor-pointer disabled:opacity-50 ios-press"
+              className="w-full h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold cursor-pointer disabled:opacity-50 ios-press"
             >
               {busy ? 'Saving Recipe...' : 'Save Recipe'}
             </button>

@@ -506,10 +506,20 @@ export function GuestMenuView({
     const cartKey = `${customizingItem.id}::${optionSig}::${trimmedNote}`;
 
     setCart((prev) => {
+      const maxStock =
+        typeof customizingItem.stockCount === 'number' ? customizingItem.stockCount : null;
+      const alreadyInCart = prev
+        .filter((c) => c.menuItem.id === customizingItem.id)
+        .reduce((s, c) => s + c.quantity, 0);
+      const allowedAdd =
+        maxStock !== null ? Math.max(0, maxStock - alreadyInCart) : itemQty;
+      const addQty = Math.min(itemQty, allowedAdd);
+      if (addQty <= 0) return prev;
+
       const existingIdx = prev.findIndex((c) => c.cartKey === cartKey);
       if (existingIdx >= 0) {
         const updated = [...prev];
-        const nextQty = updated[existingIdx].quantity + itemQty;
+        const nextQty = updated[existingIdx].quantity + addQty;
         updated[existingIdx] = {
           ...updated[existingIdx],
           quantity: nextQty,
@@ -522,11 +532,11 @@ export function GuestMenuView({
         {
           cartKey,
           menuItem: customizingItem,
-          quantity: itemQty,
+          quantity: addQty,
           selectedOptions,
           notes: trimmedNote,
           unitPrice,
-          lineTotal,
+          lineTotal: calculateLineTotal(unitPrice, addQty),
         },
       ];
     });
@@ -596,7 +606,15 @@ export function GuestMenuView({
       prev
         .map((entry) => {
           if (entry.cartKey !== cartKey) return entry;
-          const nextQty = entry.quantity + delta;
+          let nextQty = entry.quantity + delta;
+          if (nextQty <= 0) return null;
+          if (delta > 0 && typeof entry.menuItem.stockCount === 'number') {
+            const otherQty = prev
+              .filter((c) => c.menuItem.id === entry.menuItem.id && c.cartKey !== cartKey)
+              .reduce((s, c) => s + c.quantity, 0);
+            const maxForLine = Math.max(0, entry.menuItem.stockCount - otherQty);
+            if (nextQty > maxForLine) nextQty = maxForLine;
+          }
           if (nextQty <= 0) return null;
           return {
             ...entry,
@@ -1661,18 +1679,27 @@ export function GuestMenuView({
                                       </span>
                                     </div>
                                   ) : (
-                                    <button
-                                      type="button"
-                                      disabled={!data.restaurant.isOpen}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        openItemModal(item);
-                                      }}
-                                      aria-label={`${t.add} ${displayTitle}`}
-                                      className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.18)] flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer ios-press"
-                                    >
-                                      <Plus className="w-5 h-5" />
-                                    </button>
+                                    <>
+                                      {typeof item.stockCount === 'number' &&
+                                        item.stockCount > 0 &&
+                                        item.stockCount <= (item.lowStockThreshold ?? 5) && (
+                                          <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#FF9500] text-white text-[10px] font-bold shadow-xs">
+                                            Only {item.stockCount} left
+                                          </span>
+                                        )}
+                                      <button
+                                        type="button"
+                                        disabled={!data.restaurant.isOpen}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openItemModal(item);
+                                        }}
+                                        aria-label={`${t.add} ${displayTitle}`}
+                                        className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.18)] flex items-center justify-center hover:bg-black hover:text-white transition-colors cursor-pointer ios-press"
+                                      >
+                                        <Plus className="w-5 h-5" />
+                                      </button>
+                                    </>
                                   )}
                                 </div>
                               </article>

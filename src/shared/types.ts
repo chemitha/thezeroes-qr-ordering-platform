@@ -152,6 +152,8 @@ export interface MenuItem {
   /** Optional dish-level daily stock counter; null/undefined = unlimited */
   stockCount?: number | null;
   lowStockThreshold?: number;
+  /** Optional daily morning prep target (par level) for 1-click Morning Reset */
+  dailyParLevel?: number | null;
   /** Optional raw-ingredient recipe (BOM) mapping */
   recipe?: MenuItemRecipeEntry[];
 }

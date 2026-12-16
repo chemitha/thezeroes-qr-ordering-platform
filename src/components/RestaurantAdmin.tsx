@@ -2262,28 +2262,20 @@ export function RestaurantAdmin({
         ? 'Hotel Rooms'
         : 'Tables & Rooms';
 
-  const handleRequestPasswordChangeEmail = () => {
-    requireAdminScope(
-      'security',
-      'Send Password Change Link',
-      `Confirm your passkey to email an encrypted password-change link to ${session.user.email}.`,
-      'Send Email Link',
-      async () => {
-        setPwResetBusy(true);
-        setPwResetMsg(null);
-        try {
-          await apiRequest('/api/auth/forgot-password', {
-            method: 'POST',
-            body: { email: session.user.email },
-          });
-          setPwResetMsg(`Encrypted password-change link sent to ${session.user.email}. Check your inbox.`);
-        } catch (err) {
-          handleApiError(err, 'Could not send password change link.');
-        } finally {
-          setPwResetBusy(false);
-        }
-      },
-    );
+  const handleRequestPasswordChangeEmail = async () => {
+    setPwResetBusy(true);
+    setPwResetMsg(null);
+    try {
+      await apiRequest('/api/auth/forgot-password', {
+        method: 'POST',
+        body: { email: session.user.email },
+      });
+      setPwResetMsg(`Encrypted password-change link sent to ${session.user.email}. Check your inbox.`);
+    } catch (err) {
+      handleApiError(err, 'Could not send password change link.');
+    } finally {
+      setPwResetBusy(false);
+    }
   };
 
   const handleTransferOwnership = (e: FormEvent) => {
@@ -2952,6 +2944,7 @@ export function RestaurantAdmin({
               {menuSubTab === 'inventory' ? (
                 <InventoryManager
                   token={session.token}
+                  restaurantName={data.restaurant.name}
                   menuItems={data.menuItems}
                   onRefreshWorkspace={() => loadWorkspace()}
                   onNotice={(msg) => setStatusNotice({ message: msg })}
@@ -3095,6 +3088,19 @@ export function RestaurantAdmin({
                                     {isAutoFeatured && (
                                       <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
                                         Auto Featured
+                                      </span>
+                                    )}
+                                    {typeof item.stockCount === 'number' && (
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                                          item.stockCount <= 0
+                                            ? 'bg-[#FF3B30]/15 text-[#FF3B30]'
+                                            : item.stockCount <= (item.lowStockThreshold ?? 5)
+                                              ? 'bg-[#FF9500]/15 text-[#C96A00]'
+                                              : 'bg-[#007AFF]/12 text-[#007AFF]'
+                                        }`}
+                                      >
+                                        {item.stockCount <= 0 ? '0 left' : `${item.stockCount} left`}
                                       </span>
                                     )}
                                   </div>

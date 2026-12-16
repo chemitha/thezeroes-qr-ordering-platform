@@ -94,6 +94,13 @@ export function CounterQuickOrder({
       .sort()
       .join(',');
     const key = `${item.id}::${optKey}::${notes.trim()}`;
+    const currentTotal = cart
+      .filter((l) => l.menuItem.id === item.id)
+      .reduce((s, l) => s + l.quantity, 0);
+    if (typeof item.stockCount === 'number' && currentTotal >= item.stockCount) {
+      onError(`Only ${item.stockCount} of ${item.name} left in stock.`);
+      return;
+    }
     setCart((prev) => {
       const idx = prev.findIndex((l) => l.key === key);
       if (idx !== -1) {
@@ -147,6 +154,18 @@ export function CounterQuickOrder({
   };
 
   const updateQty = (key: string, delta: number) => {
+    if (delta > 0) {
+      const target = cart.find((l) => l.key === key);
+      if (target && typeof target.menuItem.stockCount === 'number') {
+        const totalForDish = cart
+          .filter((l) => l.menuItem.id === target.menuItem.id)
+          .reduce((s, l) => s + l.quantity, 0);
+        if (totalForDish >= target.menuItem.stockCount) {
+          onError(`Only ${target.menuItem.stockCount} of ${target.menuItem.name} left in stock.`);
+          return;
+        }
+      }
+    }
     setCart((prev) =>
       prev
         .map((l) => (l.key === key ? { ...l, quantity: l.quantity + delta } : l))
