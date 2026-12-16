@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Reorder } from 'motion/react';
+import { AnimatePresence, motion, Reorder } from 'motion/react';
 import { startRegistration } from '@simplewebauthn/browser';
 import {
   BarChart3,
   BedDouble,
+  Bell,
+  CheckCheck,
   ChefHat,
   ChevronLeft,
   ClipboardList,
@@ -98,7 +100,7 @@ import { PasswordInput } from './ui/PasswordInput';
 import { OpeningHoursPicker } from './ui/OpeningHoursPicker';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import { printThermalDocument } from '../utils/thermalPrinter';
-import type { RoomRateUnit, ThermalPrinterMode } from '../shared/types';
+import type { AdminNotification, RoomRateUnit, ThermalPrinterMode } from '../shared/types';
 
 interface WorkspaceData {
   restaurant: Restaurant;
@@ -110,6 +112,7 @@ interface WorkspaceData {
   menuItems: MenuItem[];
   staff: StaffUser[];
   feedbacks?: GuestFeedback[];
+  adminNotifications?: AdminNotification[];
 }
 
 interface QrPreviewData {
@@ -184,6 +187,7 @@ export function RestaurantAdmin({
         saved === 'tables' ||
         saved === 'orders' ||
         saved === 'suggestions' ||
+        saved === 'notifications' ||
         saved === 'settings' ||
         saved === 'security'
       ) {
@@ -262,6 +266,10 @@ export function RestaurantAdmin({
   const [reconcileCategory, setReconcileCategory] = useState('Owner Withdrawal');
   const [reconcileNote, setReconcileNote] = useState('');
   const [reconcileBusy, setReconcileBusy] = useState(false);
+  const [adminNotifDrawerOpen, setAdminNotifDrawerOpen] = useState(false);
+  const [adminNotifFilter, setAdminNotifFilter] = useState<'all' | 'unread' | 'action'>('all');
+  const [adminNotifSearch, setAdminNotifSearch] = useState('');
+  const [cancelDecisionBusyId, setCancelDecisionBusyId] = useState<string | null>(null);
 
   const loadZReport = useCallback(
     async (dateStr: string) => {
@@ -490,6 +498,11 @@ export function RestaurantAdmin({
   };
   const [storeCloseConfirmOpen, setStoreCloseConfirmOpen] = useState(false);
   const [data, setData] = useState<WorkspaceData | null>(null);
+  const adminNotifications = data?.adminNotifications ?? [];
+  const unreadAdminNotifs = adminNotifications.filter((n) => !n.read).length;
+  const actionRequiredAdminNotifs = adminNotifications.filter(
+    (n) => n.actionRequired && !n.resolved,
+  ).length;
   const [loading, setLoading] = useState(true);
   const [statusNotice, setStatusNotice] = useState<StatusNotice | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
@@ -1147,6 +1160,15 @@ export function RestaurantAdmin({
       setStatusNotice({
         message: `${event.payload.user.name} (${event.payload.user.email}) confirmed their email address.`,
       });
+    } else if (event.type === 'admin_notification:created') {
+      const notif = event.payload.notification;
+      setData((prev) => {
+        if (!prev) return prev;
+        const existing = prev.adminNotifications ?? [];
+        if (existing.some((n) => n.id === notif.id)) return prev;
+        return { ...prev, adminNotifications: [notif, ...existing] };
+      });
+      setStatusNotice({ message: `${notif.title}: ${notif.message}` });
     }
   }, []);
 
@@ -2268,6 +2290,92 @@ export function RestaurantAdmin({
     }
   };
 
+  const handleMarkAdminNotifRead = async (id: string) => {
+    try {
+      await apiRequest(`/api/tenant/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'PATCH',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              adminNotifications: (prev.adminNotifications ?? []).map((n) =>
+                n.id === id ? { ...n, read: true } : n,
+              ),
+            }
+          : prev,
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMarkAllAdminNotifsRead = async () => {
+    try {
+      await apiRequest('/api/tenant/notifications/read-all', {
+        method: 'POST',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              adminNotifications: (prev.adminNotifications ?? []).map((n) => ({
+                ...n,
+                read: true,
+              })),
+            }
+          : prev,
+      );
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCancelDecision = async (orderId: string, decision: 'approve' | 'reject') => {
+    setCancelDecisionBusyId(orderId);
+    try {
+      const res = await apiRequest<{ order: Order }>(
+        `/api/tenant/orders/${encodeURIComponent(orderId)}/cancel-decision`,
+        {
+          method: 'POST',
+          token: session.token,
+          body: { decision },
+        },
+      );
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              orders: prev.orders.map((o) => (o.id === res.order.id ? res.order : o)),
+              adminNotifications: (prev.adminNotifications ?? []).map((n) =>
+                n.orderId === orderId && n.kind === 'cancel_request' && !n.resolved
+                  ? {
+                      ...n,
+                      resolved: true,
+                      read: true,
+                      resolutionNote:
+                        decision === 'approve' ? 'Cancelled by Admin' : 'Kept active by Admin',
+                    }
+                  : n,
+              ),
+            }
+          : prev,
+      );
+      setStatusNotice({
+        message:
+          decision === 'approve'
+            ? `Order ${res.order.orderNumber} cancelled.`
+            : `Order ${res.order.orderNumber} kept active.`,
+      });
+    } catch (err) {
+      handleApiError(err, 'Could not process cancel decision.');
+    } finally {
+      setCancelDecisionBusyId(null);
+    }
+  };
+
   const sectionTitleMap: Record<AdminSection, string> = {
     overview: 'Overview',
     analytics: 'Analytics',
@@ -2275,6 +2383,7 @@ export function RestaurantAdmin({
     tables: locationsNavLabel,
     orders: 'Order History',
     suggestions: 'Suggestions',
+    notifications: 'Notifications',
     settings: 'Settings & Staff',
     security: 'Security',
   };
@@ -2297,6 +2406,13 @@ export function RestaurantAdmin({
       icon: <MessageSquareHeart className="w-4 h-4" />,
       badge: unresolvedFeedbackCount,
       badgeTone: 'red',
+    },
+    {
+      id: 'notifications',
+      label: 'Notifications',
+      icon: <Bell className="w-4 h-4" />,
+      badge: unreadAdminNotifs,
+      badgeTone: actionRequiredAdminNotifs > 0 ? 'red' : 'amber',
     },
     { id: 'settings', label: 'Settings & Staff', icon: <Settings className="w-4 h-4" /> },
     { id: 'security', label: 'Security', icon: <ShieldCheck className="w-4 h-4" /> },
@@ -2535,6 +2651,19 @@ export function RestaurantAdmin({
             >
               <span>Preview Guest Menu</span>
               <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminNotifDrawerOpen(true)}
+              aria-label="Open notifications"
+              className="relative w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press shrink-0"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadAdminNotifs > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadAdminNotifs > 99 ? '99+' : unreadAdminNotifs}
+                </span>
+              )}
             </button>
             <UniversalProfileMenu
               mode="staff"
@@ -4239,6 +4368,158 @@ export function RestaurantAdmin({
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* NOTIFICATIONS TAB */}
+          {section === 'notifications' && (
+            <div className="bg-white border border-black/8 rounded-[22px] p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-black flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-[#007AFF]" />
+                    Store Notifications &amp; Cancel Requests
+                    {actionRequiredAdminNotifs > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#FF3B30]/15 text-[#FF3B30] text-[10px] font-bold">
+                        {actionRequiredAdminNotifs} Action Required
+                      </span>
+                    )}
+                  </h2>
+                  <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                    Review waiter/kitchen order cancellation requests and store alerts in real time.
+                  </p>
+                </div>
+                {unreadAdminNotifs > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleMarkAllAdminNotifsRead()}
+                    className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer self-start sm:self-auto"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    Mark all read
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: `All (${adminNotifications.length})` },
+                      { id: 'unread', label: `Unread (${unreadAdminNotifs})` },
+                      { id: 'action', label: `Action Required (${actionRequiredAdminNotifs})` },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setAdminNotifFilter(pill.id)}
+                      className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer transition ${
+                        adminNotifFilter === pill.id
+                          ? 'bg-black text-white'
+                          : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#3C3C43]/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={adminNotifSearch}
+                    onChange={(e) => setAdminNotifSearch(e.target.value)}
+                    placeholder="Search notifications..."
+                    className="w-full sm:w-64 h-8 pl-8 pr-3 rounded-xl bg-[#F2F2F7] border border-black/6 text-xs focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const filtered = adminNotifications.filter((n) => {
+                  if (adminNotifFilter === 'unread' && n.read) return false;
+                  if (adminNotifFilter === 'action' && (!n.actionRequired || n.resolved)) return false;
+                  const q = adminNotifSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    n.title.toLowerCase().includes(q) ||
+                    n.message.toLowerCase().includes(q) ||
+                    n.actorName.toLowerCase().includes(q)
+                  );
+                });
+                if (filtered.length === 0) {
+                  return (
+                    <div className="rounded-2xl bg-[#F2F2F7] px-4 py-8 text-center text-xs text-[#3C3C43]/70">
+                      No notifications match this filter.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="divide-y divide-black/6">
+                    {filtered.map((n) => (
+                      <div
+                        key={n.id}
+                        className={`py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs ${
+                          !n.read ? 'bg-[#007AFF]/[0.03] -mx-3 px-3 rounded-xl' : ''
+                        }`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {!n.read && <span className="w-2 h-2 rounded-full bg-[#007AFF] shrink-0" />}
+                            <span className="font-bold text-black">{n.title}</span>
+                            {n.resolved && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                                Resolved
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[#3C3C43]/85 leading-relaxed">{n.message}</p>
+                          <div className="text-[11px] text-[#3C3C43]/60">
+                            By {n.actorName} · {new Date(n.createdAt).toLocaleString()}
+                          </div>
+                          {n.resolutionNote && (
+                            <div className="text-[11px] font-medium text-[#15803D]">
+                              {n.resolutionNote}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {n.kind === 'cancel_request' && n.orderId && !n.resolved && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={cancelDecisionBusyId === n.orderId}
+                                onClick={() => void handleCancelDecision(n.orderId!, 'approve')}
+                                className="h-8 px-3 rounded-full bg-[#FF3B30] hover:bg-[#E0352B] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Approve Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={cancelDecisionBusyId === n.orderId}
+                                onClick={() => void handleCancelDecision(n.orderId!, 'reject')}
+                                className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                Keep Order
+                              </button>
+                            </>
+                          )}
+                          {!n.read && (
+                            <button
+                              type="button"
+                              onClick={() => void handleMarkAdminNotifRead(n.id)}
+                              className="h-8 px-2.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                            >
+                              Mark read
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -6307,6 +6588,129 @@ export function RestaurantAdmin({
           </div>
         </div>
       </IosSheet>
+
+      {/* Admin Slide-Over Notifications Aside Drawer */}
+      <AnimatePresence>
+        {adminNotifDrawerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setAdminNotifDrawerOpen(false)}
+            className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex justify-end"
+          >
+            <motion.aside
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white h-full shadow-2xl border-l border-black/10 flex flex-col"
+            >
+              <div className="px-5 py-4 border-b border-black/8 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-black flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-[#007AFF]" />
+                    Store Alerts
+                  </h2>
+                  <p className="text-[11px] text-[#3C3C43]/65">
+                    {unreadAdminNotifs} unread · {actionRequiredAdminNotifs} pending approval
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {unreadAdminNotifs > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void handleMarkAllAdminNotifsRead()}
+                      className="h-8 px-2.5 rounded-full bg-[#F2F2F7] text-[11px] font-semibold text-black cursor-pointer"
+                    >
+                      Read all
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminNotifDrawerOpen(false);
+                      navigateSection('notifications');
+                    }}
+                    className="h-8 px-2.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                  >
+                    Full Tab
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Close notifications"
+                    onClick={() => setAdminNotifDrawerOpen(false)}
+                    className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center text-black cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+                {adminNotifications.length === 0 ? (
+                  <div className="rounded-2xl bg-[#F2F2F7] p-6 text-center text-xs text-[#3C3C43]/70">
+                    No notifications yet. Waiter cancel requests and alerts will appear here.
+                  </div>
+                ) : (
+                  adminNotifications.slice(0, 40).map((n) => (
+                    <div
+                      key={n.id}
+                      className={`rounded-2xl border p-3.5 text-xs space-y-2 ${
+                        !n.read
+                          ? 'bg-[#007AFF]/[0.04] border-[#007AFF]/20'
+                          : 'bg-white border-black/8'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-bold text-black">{n.title}</div>
+                        <span className="text-[10px] text-[#3C3C43]/60 shrink-0">
+                          {new Date(n.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-[#3C3C43]/80 leading-relaxed">{n.message}</p>
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                        {n.kind === 'cancel_request' && n.orderId && !n.resolved && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={cancelDecisionBusyId === n.orderId}
+                              onClick={() => void handleCancelDecision(n.orderId!, 'approve')}
+                              className="h-7 px-2.5 rounded-full bg-[#FF3B30] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Approve Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cancelDecisionBusyId === n.orderId}
+                              onClick={() => void handleCancelDecision(n.orderId!, 'reject')}
+                              className="h-7 px-2.5 rounded-full bg-[#F2F2F7] text-black text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Keep
+                            </button>
+                          </>
+                        )}
+                        {!n.read && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkAdminNotifRead(n.id)}
+                            className="h-7 px-2.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
+                          >
+                            Read
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <InPlaceAuthModal
         open={authModalOpen}

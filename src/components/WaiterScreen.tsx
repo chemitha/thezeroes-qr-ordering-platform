@@ -86,6 +86,10 @@ export function WaiterScreen({
   const [selectedSession, setSelectedSession] = useState<TableSession | null>(null);
   const [settleMethod, setSettleMethod] = useState<'cash' | 'card' | 'split'>('cash');
   const [settleCashInput, setSettleCashInput] = useState('');
+  const [cancelReqOrder, setCancelReqOrder] = useState<Order | null>(null);
+  const [cancelReqReason, setCancelReqReason] = useState('Guest changed mind');
+  const [cancelReqCustom, setCancelReqCustom] = useState('');
+  const [cancelReqBusy, setCancelReqBusy] = useState(false);
   const [channelTab, setChannelTab] = useState<'all' | ServiceLocationType>(() => {
     try {
       const saved = sessionStorage.getItem('tz_tab_waiter');
@@ -364,6 +368,33 @@ export function WaiterScreen({
       setErrorMsg(err instanceof Error ? err.message : 'Unable to deny table request.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleSubmitCancelRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelReqOrder) return;
+    const finalReason =
+      cancelReqReason === 'Other' ? cancelReqCustom.trim() : cancelReqReason;
+    if (finalReason.length < 2) {
+      setErrorMsg('Please enter a reason for cancelling.');
+      return;
+    }
+    setCancelReqBusy(true);
+    try {
+      await apiRequest(`/api/tenant/orders/${encodeURIComponent(cancelReqOrder.id)}/request-cancel`, {
+        method: 'POST',
+        token: session.token,
+        body: { reason: finalReason },
+      });
+      setCancelReqOrder(null);
+      setCancelReqReason('Guest changed mind');
+      setCancelReqCustom('');
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to send cancel request.');
+    } finally {
+      setCancelReqBusy(false);
     }
   };
 
@@ -748,17 +779,30 @@ export function WaiterScreen({
                     </div>
 
                     {canControlFloor ? (
-                      <button
-                        type="button"
-                        disabled={busyId === order.id}
-                        onClick={() => markServed(order.id)}
-                        className="w-full min-h-[44px] px-4 rounded-full bg-[#34C759] hover:bg-[#2DB84E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        {isRoom
-                          ? `Mark Delivered to ${locationTitle}`
-                          : `Mark Served to ${locationTitle}`}
-                      </button>
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={busyId === order.id}
+                          onClick={() => markServed(order.id)}
+                          className="w-full min-h-[44px] px-4 rounded-full bg-[#34C759] hover:bg-[#2DB84E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          {isRoom
+                            ? `Mark Delivered to ${locationTitle}`
+                            : `Mark Served to ${locationTitle}`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelReqOrder(order);
+                            setCancelReqReason('Guest changed mind');
+                            setCancelReqCustom('');
+                          }}
+                          className="w-full text-center text-[11px] font-semibold text-[#FF3B30] hover:underline py-0.5 cursor-pointer"
+                        >
+                          Request Admin Cancel
+                        </button>
+                      </div>
                     ) : (
                       <div className="w-full min-h-[40px] px-4 rounded-full bg-slate-100 text-slate-500 text-xs font-semibold inline-flex items-center justify-center">
                         Waiter Control Only
@@ -1494,6 +1538,70 @@ export function WaiterScreen({
           );
         })()}
       </IosSheet>
+      <IosSheet
+        open={Boolean(cancelReqOrder)}
+        onClose={() => setCancelReqOrder(null)}
+        ariaLabel="Request Admin Cancel"
+        maxWidthClass="sm:max-w-md"
+      >
+        {cancelReqOrder && (
+          <form onSubmit={handleSubmitCancelRequest} className="p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-black">
+                  Request Admin Cancel · {cancelReqOrder.orderNumber}
+                </h2>
+                <p className="text-xs text-[#3C3C43]/70">
+                  {formatLocationTitle(cancelReqOrder.locationType, cancelReqOrder.tableNumber)} · Notify Property Admin to approve cancellation.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelReqOrder(null)}
+                className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {['Guest changed mind', 'Wrong item ordered', 'Spilled / Kitchen issue', 'Other'].map(
+                (preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setCancelReqReason(preset)}
+                    className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ${
+                      cancelReqReason === preset
+                        ? 'bg-black text-white'
+                        : 'bg-[#F2F2F7] text-[#3C3C43]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ),
+              )}
+            </div>
+            {cancelReqReason === 'Other' && (
+              <input
+                type="text"
+                required
+                value={cancelReqCustom}
+                onChange={(e) => setCancelReqCustom(e.target.value)}
+                placeholder="Type reason for Admin..."
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm"
+              />
+            )}
+            <button
+              type="submit"
+              disabled={cancelReqBusy}
+              className="w-full h-11 rounded-full bg-[#FF3B30] hover:bg-[#E0352B] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+            >
+              {cancelReqBusy ? 'Sending to Admin...' : 'Send Cancel Request to Admin'}
+            </button>
+          </form>
+        )}
+      </IosSheet>
+
       {ownerGuardModal}
     </div>
   );

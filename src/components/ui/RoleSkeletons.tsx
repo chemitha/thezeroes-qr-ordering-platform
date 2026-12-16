@@ -9,7 +9,7 @@ export function GuestMenuSkeleton({ isDark = false }: { isDark?: boolean }) {
   const barSoft = isDark ? 'bg-white/6' : 'bg-black/5';
 
   return (
-    <div className={`min-h-screen ${bg} pb-24 animate-pulse`}>
+    <div className={`min-h-screen ${bg} pb-24 tz-skeleton-shimmer`}>
       {/* Top sticky header */}
       <div className={`h-14 border-b px-4 flex items-center justify-between ${card}`}>
         <div className="flex items-center gap-2.5">
@@ -68,7 +68,7 @@ export function KitchenBoardSkeleton({ isLight = false }: { isLight?: boolean })
   const barSoft = isLight ? 'bg-black/6' : 'bg-white/6';
 
   return (
-    <div className="grid lg:grid-cols-3 gap-4 animate-pulse">
+    <div className="grid lg:grid-cols-3 gap-4 tz-skeleton-shimmer">
       {[0, 1, 2].map((col) => (
         <div key={col} className={`rounded-[24px] border p-4 space-y-3.5 ${card}`}>
           <div className="flex items-center justify-between pb-1">
@@ -96,7 +96,7 @@ export function KitchenBoardSkeleton({ isLight = false }: { isLight?: boolean })
 
 export function WaiterBoardSkeleton() {
   return (
-    <div className="grid sm:grid-cols-2 gap-4 animate-pulse">
+    <div className="grid sm:grid-cols-2 gap-4 tz-skeleton-shimmer">
       {[0, 1, 2, 3].map((idx) => (
         <div
           key={idx}
@@ -119,7 +119,7 @@ export function WaiterBoardSkeleton() {
 
 export function AdminWorkspaceSkeleton() {
   return (
-    <div className="min-h-screen bg-[#F2F2F7] animate-pulse">
+    <div className="min-h-screen bg-[#F2F2F7] tz-skeleton-shimmer">
       <div className="h-14 bg-white border-b border-black/8 px-5 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-black/8" />
@@ -153,7 +153,7 @@ export function AdminWorkspaceSkeleton() {
 
 export function SuperAdminTableSkeleton() {
   return (
-    <div className="p-5 space-y-3 animate-pulse">
+    <div className="p-5 space-y-3 tz-skeleton-shimmer">
       {[0, 1, 2, 3, 4].map((row) => (
         <div key={row} className="flex items-center justify-between gap-4 py-2">
           <div className="space-y-1.5 flex-1">

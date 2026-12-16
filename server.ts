@@ -44,6 +44,8 @@ import {
   type OrderInputLine,
 } from './src/shared/orderLogic.js';
 import type {
+  AdminNotification,
+  AdminNotificationKind,
   CafeTable,
   CashShiftRecord,
   Category,
@@ -2370,6 +2372,54 @@ ${compactItems}`;
     return str.replace(/\D/g, '').length >= 7;
   };
 
+  const recordAdminNotification = (
+    db: ReturnType<typeof loadDb>,
+    entry: {
+      restaurantId: string;
+      kind: AdminNotificationKind;
+      severity?: 'info' | 'warning' | 'critical';
+      title: string;
+      message: string;
+      orderId?: string;
+      orderNumber?: string;
+      tableNumber?: string;
+      locationType?: ServiceLocationType;
+      requestedReason?: string;
+      actorName: string;
+      actorRole: UserRole;
+      actionRequired?: boolean;
+    },
+  ): AdminNotification => {
+    if (!Array.isArray(db.adminNotifications)) db.adminNotifications = [];
+    const item: AdminNotification = {
+      id: `adm-${crypto.randomBytes(5).toString('hex')}`,
+      restaurantId: entry.restaurantId,
+      kind: entry.kind,
+      severity: entry.severity ?? 'info',
+      title: entry.title,
+      message: entry.message,
+      ...(entry.orderId ? { orderId: entry.orderId } : {}),
+      ...(entry.orderNumber ? { orderNumber: entry.orderNumber } : {}),
+      ...(entry.tableNumber ? { tableNumber: entry.tableNumber } : {}),
+      ...(entry.locationType ? { locationType: entry.locationType } : {}),
+      ...(entry.requestedReason ? { requestedReason: entry.requestedReason } : {}),
+      actorName: entry.actorName,
+      actorRole: entry.actorRole,
+      read: false,
+      ...(entry.actionRequired ? { actionRequired: true, resolved: false } : {}),
+      createdAt: new Date().toISOString(),
+    };
+    db.adminNotifications.unshift(item);
+    const forRest = db.adminNotifications.filter((n) => n.restaurantId === entry.restaurantId);
+    if (forRest.length > 200) {
+      const keepIds = new Set(forRest.slice(0, 200).map((n) => n.id));
+      db.adminNotifications = db.adminNotifications.filter(
+        (n) => n.restaurantId !== entry.restaurantId || keepIds.has(n.id),
+      );
+    }
+    return item;
+  };
+
   const recordSaNotification = (
     db: ReturnType<typeof loadDb>,
     entry: {
@@ -3701,6 +3751,13 @@ ${compactItems}`;
               .map((r) => ({ id: r.id, name: r.name, slug: r.slug }))
           : [];
 
+      const adminNotifications =
+        role === 'restaurant_owner'
+          ? (db.adminNotifications ?? [])
+              .filter((n) => n.restaurantId === restaurantId)
+              .slice(0, 150)
+          : [];
+
       res.json({
         restaurant,
         managedRestaurants,
@@ -3713,6 +3770,7 @@ ${compactItems}`;
         categories,
         menuItems,
         staff,
+        adminNotifications,
         feedbacks,
       });
     },
@@ -4978,6 +5036,182 @@ ${compactItems}`;
         shifts: dayShifts,
       };
       res.json({ report });
+    },
+  );
+
+  // Waiter / Kitchen -> Admin Cancel Request + Admin Notification Center
+  app.post(
+    '/api/tenant/orders/:id/request-cancel',
+    requireAuth(['waiter', 'kitchen', 'restaurant_owner']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const reason = String((req.body ?? {}).reason ?? '').trim().slice(0, 200);
+      if (reason.length < 2) {
+        res.status(400).json({ error: 'Please select or enter a reason for cancelling.' });
+        return;
+      }
+      const db = loadDb();
+      const order = db.orders.find(
+        (o) => o.id === req.params.id && o.restaurantId === restaurantId,
+      );
+      if (!order) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+      if (order.status === 'cancelled') {
+        res.status(400).json({ error: 'Order is already cancelled.' });
+        return;
+      }
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      const locTitle = formatLocationTitle(order.locationType, order.tableNumber);
+      const notif = recordAdminNotification(db, {
+        restaurantId,
+        kind: 'cancel_request',
+        severity: 'critical',
+        title: `Cancel Request · ${order.orderNumber} (${locTitle})`,
+        message: `${actor?.name ?? 'Staff'} (${req.authUser?.role ?? 'waiter'}) requested to cancel ${order.orderNumber} for ${locTitle} (Status: ${order.status}, LKR ${order.subtotal.toLocaleString()}). Reason: ${reason}`,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        tableNumber: order.tableNumber,
+        locationType: order.locationType,
+        requestedReason: reason,
+        actorName: actor?.name ?? 'Staff',
+        actorRole: actor?.role ?? req.authUser!.role,
+        actionRequired: true,
+      });
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'admin_notification:created',
+        payload: { notification: notif },
+      });
+      void dispatchPushNotifications(
+        db,
+        {
+          restaurantId,
+          roles: ['restaurant_owner'],
+        },
+        {
+          title: `Cancel Request: ${order.orderNumber}`,
+          body: `${locTitle} · ${reason}`,
+          url: '/admin',
+          tag: `cancel-req-${order.id}`,
+        },
+      );
+      res.status(201).json({ notification: notif });
+    },
+  );
+
+  app.get(
+    '/api/tenant/notifications',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const notifications = (db.adminNotifications ?? [])
+        .filter((n) => n.restaurantId === restaurantId)
+        .slice(0, 150);
+      res.json({
+        notifications,
+        unreadCount: notifications.filter((n) => !n.read).length,
+      });
+    },
+  );
+
+  app.patch(
+    '/api/tenant/notifications/:id/read',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const item = (db.adminNotifications ?? []).find(
+        (n) => n.id === req.params.id && n.restaurantId === restaurantId,
+      );
+      if (!item) {
+        res.status(404).json({ error: 'Notification not found.' });
+        return;
+      }
+      item.read = true;
+      saveDb(db);
+      res.json({ ok: true });
+    },
+  );
+
+  app.post(
+    '/api/tenant/notifications/read-all',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      for (const n of db.adminNotifications ?? []) {
+        if (n.restaurantId === restaurantId) n.read = true;
+      }
+      saveDb(db);
+      res.json({ ok: true });
+    },
+  );
+
+  app.post(
+    '/api/tenant/orders/:id/cancel-decision',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { decision, note } = (req.body ?? {}) as {
+        decision?: 'approve' | 'reject';
+        note?: string;
+      };
+      if (decision !== 'approve' && decision !== 'reject') {
+        res.status(400).json({ error: 'Decision must be "approve" or "reject".' });
+        return;
+      }
+      const db = loadDb();
+      const order = db.orders.find(
+        (o) => o.id === req.params.id && o.restaurantId === restaurantId,
+      );
+      if (!order) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      const cleanNote = String(note ?? '').trim().slice(0, 200);
+      if (decision === 'approve' && order.status !== 'cancelled') {
+        const matchingReq = (db.adminNotifications ?? []).find(
+          (n) =>
+            n.restaurantId === restaurantId &&
+            n.kind === 'cancel_request' &&
+            n.orderId === order.id &&
+            !n.resolved,
+        );
+        order.status = 'cancelled';
+        order.cancelReason = cleanNote || matchingReq?.requestedReason || 'Approved by Admin';
+        order.cancelledByRole = 'restaurant_owner';
+        order.updatedAt = new Date().toISOString();
+        broadcastToRestaurant(restaurantId, {
+          type: 'order:updated',
+          payload: { order },
+        });
+      }
+      for (const n of db.adminNotifications ?? []) {
+        if (
+          n.restaurantId === restaurantId &&
+          n.kind === 'cancel_request' &&
+          n.orderId === order.id &&
+          !n.resolved
+        ) {
+          n.resolved = true;
+          n.read = true;
+          n.resolutionNote =
+            decision === 'approve'
+              ? `Cancelled by ${actor?.name ?? 'Admin'}`
+              : `Kept active by ${actor?.name ?? 'Admin'}`;
+        }
+      }
+      saveDb(db);
+      res.json({ order });
     },
   );
 

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  AdminNotification,
   BackupMeta,
   CafeTable,
   CashShiftRecord,
@@ -96,6 +97,7 @@ export interface DatabaseState {
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
   saNotifications?: SuperAdminNotification[];
+  adminNotifications?: AdminNotification[];
   backupSnapshots?: Array<BackupMeta & { contentJson: string }>;
   cashShifts?: CashShiftRecord[];
   errorLogs: ErrorLogEntry[];
@@ -1267,6 +1269,10 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   }
   if (!Array.isArray(state.saNotifications)) {
     state.saNotifications = [];
+    changed = true;
+  }
+  if (!Array.isArray(state.adminNotifications)) {
+    state.adminNotifications = [];
     changed = true;
   }
   if (!Array.isArray(state.backupSnapshots)) {

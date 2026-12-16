@@ -29,6 +29,7 @@ export type AdminSectionId =
   | 'tables'
   | 'orders'
   | 'suggestions'
+  | 'notifications'
   | 'settings'
   | 'security';
 

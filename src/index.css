@@ -238,6 +238,42 @@ html.dark textarea::placeholder {
   color: #8E8E93 !important;
 }
 
+/* Skeleton Shimmer & Smooth Reveal */
+@keyframes tz-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.tz-skeleton-shimmer [class*="bg-black/"],
+.tz-skeleton-shimmer [class*="bg-white/10"],
+.tz-skeleton-shimmer [class*="bg-white/6"] {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: tz-shimmer 1.35s ease-in-out infinite;
+}
+
+html.dark .tz-skeleton-shimmer [class*="bg-black/"],
+html.dark .tz-skeleton-shimmer [class*="bg-white/10"],
+html.dark .tz-skeleton-shimmer [class*="bg-white/6"] {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: tz-shimmer 1.35s ease-in-out infinite;
+}
+
 /* Global Custom Scrollbar (Light & Dark, Desktop & Mobile) */
 :root {
   color-scheme: light;

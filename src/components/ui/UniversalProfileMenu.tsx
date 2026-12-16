@@ -475,35 +475,17 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
 
             {/* Primary Workspace & Owner Shortcuts */}
             <div className="space-y-2">
-              {currentPath === '/' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    onNavigate(workspacePath);
-                  }}
-                  className="w-full h-9 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <LayoutDashboard className="w-3.5 h-3.5" />
-                  Open My Workspace
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    onNavigate('/');
-                  }}
-                  className={`w-full h-9 rounded-xl text-xs font-semibold flex items-center justify-between px-3 cursor-pointer transition-colors ${
-                    isDark
-                      ? 'bg-white/8 hover:bg-white/14 text-white'
-                      : 'bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black'
-                  }`}
-                >
-                  <span>Back to Portal</span>
-                  <ExternalLink className="w-3.5 h-3.5 opacity-60" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onNavigate(workspacePath);
+                }}
+                className="w-full h-9 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                Open My Workspace
+              </button>
 
               {isOwner && (
                 <div className="grid grid-cols-2 gap-1.5">
@@ -681,6 +663,21 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
                 isDark ? 'border-white/10' : 'border-black/8'
               }`}
             >
+              {currentPath !== '/' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onNavigate('/');
+                    }}
+                    className="hover:underline cursor-pointer"
+                  >
+                    Portal
+                  </button>
+                  <span>·</span>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {

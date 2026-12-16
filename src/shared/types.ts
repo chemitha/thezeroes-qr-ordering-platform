@@ -425,7 +425,31 @@ export type WsEvent =
   | { type: 'feedback:updated'; payload: { feedback: GuestFeedback } }
   | { type: 'feedback:deleted'; payload: { feedbackId: string; restaurantId: string } }
   | { type: 'game:score'; payload: { entry: GameScoreEntry } }
-  | { type: 'staff:verified'; payload: { user: StaffUser } };
+  | { type: 'staff:verified'; payload: { user: StaffUser } }
+  | { type: 'admin_notification:created'; payload: { notification: AdminNotification } };
+
+export type AdminNotificationKind = 'cancel_request' | 'order_event' | 'security_alert';
+
+export interface AdminNotification {
+  id: string;
+  restaurantId: string;
+  kind: AdminNotificationKind;
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  message: string;
+  orderId?: string;
+  orderNumber?: string;
+  tableNumber?: string;
+  locationType?: ServiceLocationType;
+  requestedReason?: string;
+  actorName: string;
+  actorRole: UserRole;
+  read: boolean;
+  actionRequired?: boolean;
+  resolved?: boolean;
+  resolutionNote?: string;
+  createdAt: string;
+}
 
 export type PushRole = 'guest' | 'waiter' | 'kitchen' | 'restaurant_owner';
 
