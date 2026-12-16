@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { AnimatePresence, motion, Reorder } from 'motion/react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
 import { startRegistration } from '@simplewebauthn/browser';
 import {
   BarChart3,
@@ -170,6 +170,31 @@ const PHOTO_CHOICES = [
     value: '/src/assets/images/dish_wattalapam_cake_1796923887130.jpg',
   },
 ];
+
+function DragHandleReorderItem<T>({
+  value,
+  className,
+  children,
+}: {
+  value: T;
+  className: string;
+  children: (startDrag: (e: React.PointerEvent) => void) => ReactNode;
+}) {
+  const dragControls = useDragControls();
+  return (
+    <Reorder.Item
+      value={value}
+      dragListener={false}
+      dragControls={dragControls}
+      className={className}
+    >
+      {children((e) => {
+        e.preventDefault();
+        dragControls.start(e);
+      })}
+    </Reorder.Item>
+  );
+}
 
 export function RestaurantAdmin({
   session,
@@ -2935,30 +2960,40 @@ export function RestaurantAdmin({
                   className="space-y-2"
                 >
                   {data.categories.map((cat) => (
-                    <Reorder.Item
+                    <DragHandleReorderItem
                       key={cat.id}
                       value={cat}
-                      className="px-3.5 py-2.5 rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing touch-none select-none"
+                      className="px-3.5 py-2.5 rounded-2xl bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black flex items-center justify-between gap-3"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <GripVertical className="w-4 h-4 text-[#3C3C43]/45 shrink-0" />
-                        <span className="truncate">{cat.name}</span>
-                        {cat.nameSi && (
-                          <span className="text-[#3C3C43]/65 font-normal truncate">
-                            · {cat.nameSi}
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => openEditCategory(cat)}
-                        aria-label={`Edit ${cat.name}`}
-                        className="w-7 h-7 rounded-full hover:bg-black/8 flex items-center justify-center cursor-pointer shrink-0"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-[#3C3C43]/65" />
-                      </button>
-                    </Reorder.Item>
+                      {(startDrag) => (
+                        <>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onPointerDown={startDrag}
+                              aria-label={`Drag to reorder ${cat.name}`}
+                              className="p-1.5 -ml-1.5 rounded-lg text-[#3C3C43]/50 hover:text-black hover:bg-black/6 cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
+                            >
+                              <GripVertical className="w-4 h-4" />
+                            </button>
+                            <span className="truncate">{cat.name}</span>
+                            {cat.nameSi && (
+                              <span className="text-[#3C3C43]/65 font-normal truncate">
+                                · {cat.nameSi}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openEditCategory(cat)}
+                            aria-label={`Edit ${cat.name}`}
+                            className="w-7 h-7 rounded-full hover:bg-black/8 flex items-center justify-center cursor-pointer shrink-0"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-[#3C3C43]/65" />
+                          </button>
+                        </>
+                      )}
+                    </DragHandleReorderItem>
                   ))}
                 </Reorder.Group>
               </div>
@@ -2999,67 +3034,78 @@ export function RestaurantAdmin({
                       const cat = data.categories.find((c) => c.id === item.categoryId);
                       const isAutoFeatured = smartFeaturedIds.has(item.id);
                       return (
-                        <Reorder.Item
+                        <DragHandleReorderItem
                           key={item.id}
                           value={item}
-                          className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white hover:bg-[#F2F2F7]/50 transition-colors cursor-grab active:cursor-grabbing"
+                          className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white hover:bg-[#F2F2F7]/50 transition-colors"
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <GripVertical className="w-4 h-4 text-[#3C3C43]/40 shrink-0 touch-none" />
-                            <div className="min-w-0">
-                              <div className="text-sm font-bold text-black flex items-center gap-2 flex-wrap">
-                                <span>{item.name}</span>
-                                {item.nameSi && (
-                                  <span className="font-normal text-[#3C3C43]/65">
-                                    · {item.nameSi}
-                                  </span>
-                                )}
-                                {isAutoFeatured && (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
-                                    Auto Featured
-                                  </span>
-                                )}
+                          {(startDrag) => (
+                            <>
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <button
+                                  type="button"
+                                  onPointerDown={startDrag}
+                                  aria-label={`Drag to reorder ${item.name}`}
+                                  className="p-2 -ml-2 rounded-lg text-[#3C3C43]/45 hover:text-black hover:bg-black/6 cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
+                                >
+                                  <GripVertical className="w-4 h-4" />
+                                </button>
+                                <div className="min-w-0">
+                                  <div className="text-sm font-bold text-black flex items-center gap-2 flex-wrap">
+                                    <span>{item.name}</span>
+                                    {item.nameSi && (
+                                      <span className="font-normal text-[#3C3C43]/65">
+                                        · {item.nameSi}
+                                      </span>
+                                    )}
+                                    {isAutoFeatured && (
+                                      <span className="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#15803D] text-[10px] font-bold">
+                                        Auto Featured
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-[#3C3C43]/70 mt-0.5">
+                                    {cat?.name ?? 'Menu'} ·{' '}
+                                    <span className="font-mono font-semibold text-black tabular-nums">
+                                      {formatLkr(item.price)}
+                                    </span>
+                                  </div>
+                                </div>
                               </div>
-                              <div className="text-xs text-[#3C3C43]/70 mt-0.5">
-                                {cat?.name ?? 'Menu'} ·{' '}
-                                <span className="font-mono font-semibold text-black tabular-nums">
-                                  {formatLkr(item.price)}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
 
-                          <div className="flex items-center gap-2.5 shrink-0">
-                            <span
-                              className={`text-xs font-semibold ${
-                                item.soldOut ? 'text-[#FF3B30]' : 'text-[#15803D]'
-                              }`}
-                            >
-                              {item.soldOut ? 'Sold Out' : 'In Stock'}
-                            </span>
-                            <IosSwitch
-                              checked={!item.soldOut}
-                              onToggle={() => void handleToggleSoldOut(item)}
-                              ariaLabel={`Toggle availability for ${item.name}`}
-                            />
-                            <button
-                              type="button"
-                              aria-label={`Edit ${item.name}`}
-                              onClick={() => openEditItem(item)}
-                              className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Delete ${item.name}`}
-                              onClick={() => handleDeleteItem(item)}
-                              className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#FF3B30]/12 hover:text-[#FF3B30] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </Reorder.Item>
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    item.soldOut ? 'text-[#FF3B30]' : 'text-[#15803D]'
+                                  }`}
+                                >
+                                  {item.soldOut ? 'Sold Out' : 'In Stock'}
+                                </span>
+                                <IosSwitch
+                                  checked={!item.soldOut}
+                                  onToggle={() => void handleToggleSoldOut(item)}
+                                  ariaLabel={`Toggle availability for ${item.name}`}
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Edit ${item.name}`}
+                                  onClick={() => openEditItem(item)}
+                                  className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${item.name}`}
+                                  onClick={() => handleDeleteItem(item)}
+                                  className="w-9 h-9 rounded-full bg-[#F2F2F7] hover:bg-[#FF3B30]/12 hover:text-[#FF3B30] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </DragHandleReorderItem>
                       );
                     });
                   })()}
