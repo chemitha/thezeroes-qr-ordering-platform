@@ -21,6 +21,68 @@ interface IosSheetProps {
 
 const SKIRT_HEIGHT = 84;
 
+// Shared sheet stack so closing one IosSheet while opening another (e.g. Go Live -> Passkey step-up)
+// never triggers a stale async `window.history.back()` popstate that immediately closes the new sheet.
+interface SheetStackEntry {
+  id: number;
+  onClose: () => void;
+}
+let nextSheetId = 1;
+const activeSheetStack: SheetStackEntry[] = [];
+let hasSheetHistoryGuard = false;
+let pendingProgrammaticBacks = 0;
+let popstateListenerAttached = false;
+
+function ensureSheetPopstateListener() {
+  if (popstateListenerAttached || typeof window === 'undefined') return;
+  popstateListenerAttached = true;
+  window.addEventListener('popstate', () => {
+    if (pendingProgrammaticBacks > 0) {
+      pendingProgrammaticBacks -= 1;
+      return;
+    }
+    if (activeSheetStack.length === 0) {
+      hasSheetHistoryGuard = false;
+      return;
+    }
+    const top = activeSheetStack.pop()!;
+    hasSheetHistoryGuard = false;
+    if (activeSheetStack.length > 0) {
+      window.history.pushState({ ...(window.history.state ?? {}), __iosSheet: true }, '');
+      hasSheetHistoryGuard = true;
+    }
+    top.onClose();
+  });
+}
+
+function registerSheetInStack(onClose: () => void): number {
+  const id = nextSheetId++;
+  activeSheetStack.push({ id, onClose });
+  if (typeof window !== 'undefined') {
+    ensureSheetPopstateListener();
+    if (!hasSheetHistoryGuard) {
+      window.history.pushState({ ...(window.history.state ?? {}), __iosSheet: true }, '');
+      hasSheetHistoryGuard = true;
+    }
+  }
+  return id;
+}
+
+function unregisterSheetFromStack(id: number) {
+  const idx = activeSheetStack.findIndex((entry) => entry.id === id);
+  if (idx !== -1) {
+    activeSheetStack.splice(idx, 1);
+  }
+  // Defer history.back() so a sibling IosSheet opening in the same commit can claim the guard
+  queueMicrotask(() => {
+    if (activeSheetStack.length === 0 && hasSheetHistoryGuard && typeof window !== 'undefined') {
+      hasSheetHistoryGuard = false;
+      pendingProgrammaticBacks += 1;
+      window.history.back();
+    }
+  });
+}
+
 /**
  * Native iOS-style bottom sheet on mobile (slide-up + pull-down-to-close)
  * and blur-in / blur-out centered dialog on desktop, with background scroll lock.
@@ -39,7 +101,6 @@ export function IosSheet({
   const overlayDownYRef = useRef<number>(0);
   const overlayDraggedRef = useRef<boolean>(false);
   const closingFromDragRef = useRef<boolean>(false);
-  const pushedHistoryRef = useRef<boolean>(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const y = useMotionValue(0);
@@ -86,33 +147,20 @@ export function IosSheet({
     document.body.style.overscrollBehavior = 'none';
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key === 'Escape') {
+        const top = activeSheetStack[activeSheetStack.length - 1];
+        if (!top || top.id === sheetId) onCloseRef.current();
+      }
     };
     window.addEventListener('keydown', onKey);
 
-    // Push a history entry so browser/mobile Back closes this sheet instead of leaving the page
-    if (typeof window !== 'undefined' && !pushedHistoryRef.current) {
-      window.history.pushState({ ...(window.history.state ?? {}), __iosSheet: true }, '');
-      pushedHistoryRef.current = true;
-    }
-
-    const onPopState = () => {
-      if (pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('popstate', onPopState);
+    const sheetId = registerSheetInStack(() => onCloseRef.current());
 
     return () => {
       document.body.style.overflow = prevOverflow;
       document.body.style.overscrollBehavior = prevOverscroll;
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('popstate', onPopState);
-      if (pushedHistoryRef.current) {
-        pushedHistoryRef.current = false;
-        window.history.back();
-      }
+      unregisterSheetFromStack(sheetId);
     };
   }, [open]);
 

@@ -7297,6 +7297,7 @@ ${compactItems}`;
         'room.chef@ceylonroast.lk',
         'waiter@ceylonroast.lk',
         'room.runner@ceylonroast.lk',
+        'cashier@ceylonroast.lk',
       ]);
 
       if (!demoMode) {
