@@ -12,6 +12,7 @@ import {
   Printer,
   Receipt,
   Save,
+  ShoppingBag,
   Trash2,
   Wallet,
   X,
@@ -27,7 +28,9 @@ import type {
   CafeTable,
   CashMovementDirection,
   CashShiftRecord,
+  Category,
   DailyZReport,
+  MenuItem,
   Order,
   PaymentMethod,
   Restaurant,
@@ -38,10 +41,17 @@ import type {
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { printThermalDocument } from '../utils/thermalPrinter';
 import { IosSheet } from './IosSheet';
+import { CounterQuickOrder } from './CounterQuickOrder';
 import { ZReportPreviewModal } from './ReportPreview';
 import { StatusBanner } from './ui/StatusBanner';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { OfflineSyncPill } from './ui/OfflineSyncPill';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
+import {
+  loadOfflineSnapshot,
+  offlineAwareRequest,
+  saveOfflineSnapshot,
+} from '../utils/offlineQueue';
 
 interface CashierViewProps {
   session: AuthSession;
@@ -75,9 +85,19 @@ export function CashierView({
   onToggleTheme,
 }: CashierViewProps) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(session.restaurant);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [tables, setTables] = useState<CafeTable[]>([]);
   const [tableSessions, setTableSessions] = useState<TableSession[]>([]);
+  const [cashierTab, setCashierTab] = useState<'bills' | 'walkin'>(() => {
+    try {
+      return sessionStorage.getItem('tz_tab_cashier') === 'walkin' ? 'walkin' : 'bills';
+    } catch {
+      return 'bills';
+    }
+  });
+  const [pickupBusyId, setPickupBusyId] = useState<string | null>(null);
   const [openShift, setOpenShift] = useState<CashShiftRecord | null>(null);
   const [liveSummary, setLiveSummary] = useState<{
     cashSalesLkr: number;
@@ -123,6 +143,8 @@ export function CashierView({
       const [wsRes, shiftRes, zRes, archiveRes] = await Promise.all([
         apiRequest<{
           restaurant: Restaurant;
+          categories?: Category[];
+          menuItems?: MenuItem[];
           orders: Order[];
           tables: CafeTable[];
           tableSessions?: TableSession[];
@@ -145,6 +167,8 @@ export function CashierView({
         }).catch(() => ({ snapshots: [] as ZReportSnapshot[] })),
       ]);
       setRestaurant(wsRes.restaurant);
+      setCategories(wsRes.categories ?? []);
+      setMenuItems(wsRes.menuItems ?? []);
       setOrders(wsRes.orders);
       setTables(wsRes.tables);
       setTableSessions((wsRes.tableSessions ?? []).filter((s) => s.status === 'active'));
@@ -152,12 +176,54 @@ export function CashierView({
       setLiveSummary(shiftRes.liveSummary);
       setZReport(zRes.report);
       setZSnapshots(archiveRes.snapshots ?? []);
+      void saveOfflineSnapshot(`cashier_${wsRes.restaurant.id}`, {
+        restaurant: wsRes.restaurant,
+        categories: wsRes.categories ?? [],
+        menuItems: wsRes.menuItems ?? [],
+        orders: wsRes.orders,
+        tables: wsRes.tables,
+        tableSessions: (wsRes.tableSessions ?? []).filter((s) => s.status === 'active'),
+        openShift: shiftRes.openShift,
+        liveSummary: shiftRes.liveSummary,
+        zReport: zRes.report,
+      });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to load cashier workspace.');
+      const cached = session.restaurant?.id
+        ? await loadOfflineSnapshot<{
+            restaurant: Restaurant;
+            categories: Category[];
+            menuItems: MenuItem[];
+            orders: Order[];
+            tables: CafeTable[];
+            tableSessions: TableSession[];
+            openShift: CashShiftRecord | null;
+            liveSummary: typeof liveSummary;
+            zReport: DailyZReport | null;
+          }>(`cashier_${session.restaurant.id}`)
+        : null;
+      if (cached) {
+        setRestaurant(cached.restaurant);
+        setCategories(cached.categories ?? []);
+        setMenuItems(cached.menuItems ?? []);
+        setOrders(cached.orders ?? []);
+        setTables(cached.tables ?? []);
+        setTableSessions(cached.tableSessions ?? []);
+        setOpenShift(cached.openShift);
+        setLiveSummary(cached.liveSummary);
+        setZReport(cached.zReport);
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load cashier workspace.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [session.token]);
+  }, [session.token, session.restaurant?.id]);
+
+  useEffect(() => {
+    const onSynced = () => void loadAll();
+    window.addEventListener('thezeroes:offline-synced', onSynced);
+    return () => window.removeEventListener('thezeroes:offline-synced', onSynced);
+  }, [loadAll]);
 
   useEffect(() => {
     void loadAll();
@@ -218,20 +284,26 @@ export function CashierView({
     setSettleBusy(true);
     setErrorMsg(null);
     try {
-      await apiRequest(`/api/tenant/table-sessions/${encodeURIComponent(closingSession.id)}/close`, {
-        method: 'POST',
-        token: session.token,
-        body: {
-          paymentMethod: chosenMethod,
-          cashAmountLkr: cashPart,
-          cardAmountLkr: cardPart,
-          totalAmountLkr: total,
+      const result = await offlineAwareRequest(
+        `/api/tenant/table-sessions/${encodeURIComponent(closingSession.id)}/close`,
+        {
+          method: 'POST',
+          token: session.token,
+          label: `Settle ${formatLocationTitle(closingSession.locationType, closingSession.tableNumber)}`,
+          body: {
+            paymentMethod: chosenMethod,
+            cashAmountLkr: cashPart,
+            cardAmountLkr: cardPart,
+            totalAmountLkr: total,
+          },
         },
-      });
+      );
       // Immediately update UI and close modal so it never hangs on background reloads
       setTableSessions((prev) => prev.filter((s) => s.id !== closingSession.id));
       setBanner(
-        `Settled ${formatLocationTitle(closingSession.locationType, closingSession.tableNumber)} (${formatLkr(total)} · ${chosenMethod.toUpperCase()}).`,
+        result.queued
+          ? `Offline: Queued settlement for ${formatLocationTitle(closingSession.locationType, closingSession.tableNumber)} (${formatLkr(total)} · ${chosenMethod.toUpperCase()}). Will sync automatically.`
+          : `Settled ${formatLocationTitle(closingSession.locationType, closingSession.tableNumber)} (${formatLkr(total)} · ${chosenMethod.toUpperCase()}).`,
       );
       setSelectedSession(null);
       setSettleMethod(null);
@@ -423,6 +495,7 @@ export function CashierView({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <OfflineSyncPill />
           {onToggleTheme && <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />}
           <UniversalProfileMenu
             mode="staff"
@@ -441,6 +514,120 @@ export function CashierView({
           <StatusBanner message={errorMsg} tone="error" onDismiss={() => setErrorMsg(null)} />
         )}
 
+        {/* Cashier Mode Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-full bg-white border border-black/8 p-1 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => {
+                setCashierTab('bills');
+                try {
+                  sessionStorage.setItem('tz_tab_cashier', 'bills');
+                } catch {}
+              }}
+              className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                cashierTab === 'bills' ? 'bg-black text-white' : 'text-[#3C3C43]'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              Open Bills &amp; Drawer ({tableSessions.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCashierTab('walkin');
+                try {
+                  sessionStorage.setItem('tz_tab_cashier', 'walkin');
+                } catch {}
+              }}
+              className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                cashierTab === 'walkin' ? 'bg-[#34C759] text-white' : 'text-[#3C3C43]'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              Walk-In / Takeaway Order
+            </button>
+          </div>
+        </div>
+
+        {/* Ready for Counter Pickup Strip */}
+        {(() => {
+          const readyPickups = orders.filter(
+            (o) =>
+              (o.orderChannel === 'counter_takeaway' || o.orderChannel === 'counter_dine_in') &&
+              o.status === 'ready',
+          );
+          if (readyPickups.length === 0) return null;
+          return (
+            <div className="bg-[#34C759]/10 border border-[#34C759]/35 rounded-[22px] p-4 space-y-2.5">
+              <div className="text-xs font-extrabold text-[#15803D] flex items-center gap-1.5">
+                <ShoppingBag className="w-4 h-4" />
+                Ready for Counter Pickup ({readyPickups.length})
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {readyPickups.map((ord) => (
+                  <div
+                    key={ord.id}
+                    className="rounded-2xl bg-white border border-black/8 p-3 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-black truncate">
+                        {ord.orderNumber}
+                        {ord.customerName ? ` · ${ord.customerName}` : ''}
+                      </div>
+                      <div className="text-[11px] text-[#3C3C43]/75 truncate">
+                        {ord.items.map((it) => `${it.quantity}× ${it.name}`).join(', ')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={pickupBusyId === ord.id}
+                      onClick={() => {
+                        setPickupBusyId(ord.id);
+                        void apiRequest(`/api/tenant/orders/${encodeURIComponent(ord.id)}/status`, {
+                          method: 'PATCH',
+                          token: session.token,
+                          body: { status: 'served' },
+                        })
+                          .then(() => {
+                            setOrders((prev) =>
+                              prev.map((x) => (x.id === ord.id ? { ...x, status: 'served' } : x)),
+                            );
+                            setBanner(`${ord.orderNumber} handed over & marked Collected.`);
+                          })
+                          .catch((err) =>
+                            setErrorMsg(
+                              err instanceof Error ? err.message : 'Could not update pickup status.',
+                            ),
+                          )
+                          .finally(() => setPickupBusyId(null));
+                      }}
+                      className="h-8 px-3 rounded-full bg-[#34C759] hover:bg-[#2DB34E] text-white text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 ios-press"
+                    >
+                      {pickupBusyId === ord.id ? 'Updating...' : 'Mark Collected'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
+        {cashierTab === 'walkin' ? (
+          <CounterQuickOrder
+            restaurant={restaurant}
+            categories={categories}
+            menuItems={menuItems}
+            token={session.token}
+            canSettle={canCashierSettle}
+            openShift={openShift}
+            onOrderPlaced={(_order, msg) => {
+              setBanner(msg);
+              void loadAll();
+            }}
+            onError={(msg) => setErrorMsg(msg)}
+          />
+        ) : (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Left: Open Table & Room Bills */}
           <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-4">
@@ -885,6 +1072,7 @@ export function CashierView({
             )}
           </div>
         </div>
+        )}
       </main>
 
       {/* Settle Bill Modal */}

@@ -37,6 +37,8 @@ import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { useOwnerActionGuard } from './OwnerActionGuard';
 import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { OfflineSyncPill } from './ui/OfflineSyncPill';
+import { offlineAwareRequest } from '../utils/offlineQueue';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import { playKitchenChime } from '../utils/sound';
 import { printThermalDocument } from '../utils/thermalPrinter';
@@ -276,17 +278,27 @@ export function KitchenDashboard({
     setBusyOrderId(orderId);
     setErrorMsg(null);
     try {
-      const res = await apiRequest<{ order: Order }>(
+      const result = await offlineAwareRequest<{ order: Order }>(
         `/api/tenant/orders/${encodeURIComponent(orderId)}/status`,
         {
           method: 'PATCH',
           token: session.token,
           body: { status, cancelReason },
+          label: `KDS ${status}`,
         },
       );
-      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
-      if (res.order.isSandbox && status === 'ready') {
-        onSandboxOrderReady?.();
+      if (result.queued) {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId ? { ...o, status, updatedAt: new Date().toISOString() } : o,
+          ),
+        );
+      } else if (result.data?.order) {
+        const updated = result.data.order;
+        setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+        if (updated.isSandbox && status === 'ready') {
+          onSandboxOrderReady?.();
+        }
       }
       setRejectTarget(null);
       setRejectReason('');
@@ -442,6 +454,7 @@ export function KitchenDashboard({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <OfflineSyncPill />
           {onToggleTheme && (
             <ThemeSwitch
               compact
@@ -896,8 +909,22 @@ export function KitchenDashboard({
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xl sm:text-2xl font-black tracking-[-0.02em] tabular-nums leading-none">
-                              {formatLocationTitle(order.locationType, order.tableNumber)}
+                              {order.orderChannel === 'counter_takeaway'
+                                ? order.customerName
+                                  ? `Takeaway · ${order.customerName}`
+                                  : 'Takeaway'
+                                : order.orderChannel === 'counter_dine_in'
+                                  ? order.customerName
+                                    ? `Counter · ${order.customerName}`
+                                    : 'Counter'
+                                  : formatLocationTitle(order.locationType, order.tableNumber)}
                             </span>
+                            {(order.orderChannel === 'counter_takeaway' ||
+                              order.orderChannel === 'counter_dine_in') && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#AF52DE] text-white">
+                                {order.orderChannel === 'counter_takeaway' ? 'TAKEAWAY' : 'COUNTER'}
+                              </span>
+                            )}
                             <span
                               className={`px-2 py-0.5 rounded-md text-[12px] font-bold tabular-nums bg-black/20 ${
                                 col.key === 'preparing' && !isUrgent
@@ -916,11 +943,15 @@ export function KitchenDashboard({
                             )}
                           </div>
                           <div className={`text-[12px] font-bold mt-1 ${stageTheme.subText}`}>
-                            {isRoom
-                              ? col.key === 'ready'
-                                ? 'Room Service Delivery'
-                                : 'Room Service Tray'
-                              : 'Dining Table'}
+                            {order.orderChannel === 'counter_takeaway'
+                              ? 'Pack for Counter Pickup · Paid'
+                              : order.orderChannel === 'counter_dine_in'
+                                ? 'Counter Walk-In · Paid'
+                                : isRoom
+                                  ? col.key === 'ready'
+                                    ? 'Room Service Delivery'
+                                    : 'Room Service Tray'
+                                  : 'Dining Table'}
                           </div>
                         </div>
 

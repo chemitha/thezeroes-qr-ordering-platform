@@ -10,6 +10,8 @@ import type {
   ErrorLogEntry,
   GameScoreEntry,
   GuestFeedback,
+  InventoryIngredient,
+  InventoryLogEntry,
   MenuItem,
   Order,
   PlatformConfig,
@@ -45,9 +47,12 @@ export interface WebAuthnCredentialRecord {
   lastUsedAt?: string;
 }
 
+export const DB_CANARY_EMAIL = 'canary.audit@thezeroes.internal';
+
 export interface StoredStaffUser extends StaffUser {
   passwordHash: string;
   passkeys?: WebAuthnCredentialRecord[];
+  isCanary?: boolean;
 }
 
 export interface AuthEmailToken {
@@ -102,6 +107,8 @@ export interface DatabaseState {
   backupSnapshots?: Array<BackupMeta & { contentJson: string }>;
   cashShifts?: CashShiftRecord[];
   zReportSnapshots?: ZReportSnapshot[];
+  ingredients?: InventoryIngredient[];
+  inventoryLogs?: InventoryLogEntry[];
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
@@ -1299,6 +1306,31 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   }
   if (!Array.isArray(state.zReportSnapshots)) {
     state.zReportSnapshots = [];
+    changed = true;
+  }
+  if (!Array.isArray(state.ingredients)) {
+    state.ingredients = [];
+    changed = true;
+  }
+  if (!Array.isArray(state.inventoryLogs)) {
+    state.inventoryLogs = [];
+    changed = true;
+  }
+  // Seed silent DB Canary Account (excluded from UI listings; any login attempt triggers Critical SA alert)
+  if (!state.users.some((u) => u.email.toLowerCase() === DB_CANARY_EMAIL)) {
+    state.users.push({
+      id: 'usr-canary-audit',
+      restaurantId: null,
+      name: 'System Audit Canary',
+      email: DB_CANARY_EMAIL,
+      role: 'super_admin',
+      serviceScope: 'both',
+      active: false,
+      emailVerified: true,
+      isCanary: true,
+      passwordHash: hashPassword(crypto.randomBytes(24).toString('hex')),
+      createdAt: new Date().toISOString(),
+    });
     changed = true;
   }
   // Ensure demo Cashier account exists for Ceylon Roast on existing Postgres DBs

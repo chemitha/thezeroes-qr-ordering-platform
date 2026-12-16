@@ -93,6 +93,45 @@ export interface MenuOptionGroup {
   choices: MenuOptionChoice[];
 }
 
+export interface MenuItemRecipeEntry {
+  ingredientId: string;
+  quantity: number;
+}
+
+export type InventoryUnit = 'g' | 'kg' | 'ml' | 'L' | 'pcs';
+
+export interface InventoryIngredient {
+  id: string;
+  restaurantId: string;
+  name: string;
+  unit: InventoryUnit;
+  currentStock: number;
+  lowStockThreshold: number;
+  updatedAt: string;
+}
+
+export type InventoryLogReason =
+  | 'order_deduct'
+  | 'order_cancel_restore'
+  | 'restock'
+  | 'waste'
+  | 'manual_adjust';
+
+export interface InventoryLogEntry {
+  id: string;
+  restaurantId: string;
+  targetType: 'dish' | 'ingredient';
+  targetId: string;
+  targetName: string;
+  delta: number;
+  newBalance: number | null;
+  unit?: string;
+  reason: InventoryLogReason;
+  note?: string;
+  actorName: string;
+  createdAt: string;
+}
+
 export interface MenuItem {
   id: string;
   restaurantId: string;
@@ -110,6 +149,11 @@ export interface MenuItem {
   ingredients?: string[];
   dietaryTags?: string[];
   optionGroups: MenuOptionGroup[];
+  /** Optional dish-level daily stock counter; null/undefined = unlimited */
+  stockCount?: number | null;
+  lowStockThreshold?: number;
+  /** Optional raw-ingredient recipe (BOM) mapping */
+  recipe?: MenuItemRecipeEntry[];
 }
 
 export interface CafeTable {
@@ -145,6 +189,8 @@ export interface OrderItem {
   lineTotal: number;
 }
 
+export type OrderChannel = 'table_qr' | 'room_qr' | 'counter_takeaway' | 'counter_dine_in';
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -153,12 +199,16 @@ export interface Order {
   tableId: string;
   tableNumber: string;
   locationType?: ServiceLocationType;
+  orderChannel?: OrderChannel;
+  customerName?: string;
+  customerPhone?: string;
+  counterSettlement?: BillSettlement;
   status: OrderStatus;
   items: OrderItem[];
   customerNotes: string;
   subtotal: number;
   cancelReason?: string;
-  cancelledByRole?: 'guest' | 'kitchen' | 'restaurant_owner' | 'waiter';
+  cancelledByRole?: 'guest' | 'kitchen' | 'restaurant_owner' | 'waiter' | 'cashier';
   idempotencyKey: string;
   isSandbox?: boolean;
   createdAt: string;
@@ -439,7 +489,7 @@ export type WsEvent =
   | { type: 'staff:verified'; payload: { user: StaffUser } }
   | { type: 'admin_notification:created'; payload: { notification: AdminNotification } };
 
-export type AdminNotificationKind = 'cancel_request' | 'order_event' | 'security_alert';
+export type AdminNotificationKind = 'cancel_request' | 'order_event' | 'security_alert' | 'low_stock';
 
 export interface AdminNotification {
   id: string;

@@ -42,6 +42,8 @@ import { playWaiterChime } from '../utils/sound';
 import { IosSheet } from './IosSheet';
 import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { OfflineSyncPill } from './ui/OfflineSyncPill';
+import { offlineAwareRequest } from '../utils/offlineQueue';
 import { WaiterBoardSkeleton } from './ui/RoleSkeletons';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import { printThermalDocument } from '../utils/thermalPrinter';
@@ -288,15 +290,25 @@ export function WaiterScreen({
   const markServed = async (orderId: string) => {
     setBusyId(orderId);
     try {
-      const res = await apiRequest<{ order: Order }>(
+      const result = await offlineAwareRequest<{ order: Order }>(
         `/api/tenant/orders/${encodeURIComponent(orderId)}/status`,
         {
           method: 'PATCH',
           token: session.token,
           body: { status: 'served' },
+          label: 'Mark order served',
         },
       );
-      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      if (result.queued) {
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === orderId ? { ...o, status: 'served', updatedAt: new Date().toISOString() } : o,
+          ),
+        );
+      } else if (result.data?.order) {
+        const updated = result.data.order;
+        setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to mark served.');
     } finally {
@@ -307,13 +319,18 @@ export function WaiterScreen({
   const acknowledgeRequest = async (id: string) => {
     setBusyId(id);
     try {
-      const res = await apiRequest<{ request: TableRequest }>(
+      const result = await offlineAwareRequest<{ request: TableRequest }>(
         `/api/tenant/table-requests/${encodeURIComponent(id)}/acknowledge`,
-        { method: 'PATCH', token: session.token },
+        { method: 'PATCH', token: session.token, label: 'Acknowledge guest call' },
       );
-      setRequests((prev) =>
-        prev.map((r) => (r.id === res.request.id ? res.request : r)),
-      );
+      if (result.queued) {
+        setRequests((prev) =>
+          prev.map((r) => (r.id === id ? { ...r, status: 'acknowledged' } : r)),
+        );
+      } else if (result.data?.request) {
+        const updated = result.data.request;
+        setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to acknowledge request.');
     } finally {
@@ -414,9 +431,14 @@ export function WaiterScreen({
   ) => {
     setBusyId(sessionId);
     try {
-      await apiRequest<{ session: TableSession }>(
+      await offlineAwareRequest<{ session: TableSession }>(
         `/api/tenant/table-sessions/${encodeURIComponent(sessionId)}/close`,
-        { method: 'POST', token: session.token, ...(settlement ? { body: settlement } : {}) },
+        {
+          method: 'POST',
+          token: session.token,
+          ...(settlement ? { body: settlement } : {}),
+          label: 'Settle & close bill',
+        },
       );
       setTableSessions((prev) => prev.filter((s) => s.id !== sessionId));
       setSettleMethod(null);
@@ -586,6 +608,7 @@ export function WaiterScreen({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <OfflineSyncPill />
           {onToggleTheme && (
             <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
           )}

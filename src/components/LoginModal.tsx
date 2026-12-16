@@ -82,6 +82,7 @@ export function LoginModal({
     unlockTokenParam || requirePasskey ? '' : demoMode ? 'demo-owner' : '',
   );
   const [passkey, setPasskey] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [passkeyPromptActive, setPasskeyPromptActive] = useState(requirePasskey);
   const [hasWebauthnPasskey, setHasWebauthnPasskey] = useState(false);
   const [showRecoveryPasskey, setShowRecoveryPasskey] = useState(false);
@@ -267,6 +268,14 @@ export function LoginModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (isLockedOut || isBlocked) return;
+    if (honeypotWebsite.trim().length > 0) {
+      void apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: { email, password, companyWebsite: honeypotWebsite },
+      }).catch(() => {});
+      setError('Invalid email or password.');
+      return;
+    }
     setError(null);
     setSubmitting(true);
     try {
@@ -467,6 +476,19 @@ export function LoginModal({
               }}
               className="space-y-4"
             >
+              {/* Invisible Bot Honeypot Field (humans never see or fill this) */}
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="login-company-website">Company Website</label>
+                <input
+                  id="login-company-website"
+                  name="companyWebsite"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypotWebsite}
+                  onChange={(e) => setHoneypotWebsite(e.target.value)}
+                />
+              </div>
               <div>
                 <label
                   htmlFor="login-email"

@@ -85,6 +85,7 @@ import { AdminGlobalSearch } from './admin/AdminGlobalSearch';
 import { AdminOverview, type AdminSectionId } from './admin/AdminOverview';
 import { AdminSuggestionsInbox } from './admin/AdminSuggestionsInbox';
 import { IosSheet } from './IosSheet';
+import { InventoryManager } from './InventoryManager';
 import { ZReportPreviewModal } from './ReportPreview';
 import { PushToggleButton } from './PushToggleButton';
 import { InPlaceAuthModal } from './InPlaceAuthModal';
@@ -697,6 +698,7 @@ export function RestaurantAdmin({
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
   const [staffRole, setStaffRole] = useState<UserRole>('kitchen');
+  const [menuSubTab, setMenuSubTab] = useState<'catalog' | 'inventory'>('catalog');
   const [staffScope, setStaffScope] = useState<StaffServiceScope>('both');
   const [confirmRemoveStaff, setConfirmRemoveStaff] = useState<StaffUser | null>(null);
   const [removingStaff, setRemovingStaff] = useState(false);
@@ -1826,7 +1828,8 @@ export function RestaurantAdmin({
           email: staffEmail,
           password: staffPassword,
           role: staffRole,
-          serviceScope: staffRole === 'restaurant_owner' ? 'both' : staffScope,
+          serviceScope:
+            staffRole === 'restaurant_owner' || staffRole === 'cashier' ? 'both' : staffScope,
         },
       });
       setData((prev) =>
@@ -2922,9 +2925,40 @@ export function RestaurantAdmin({
             />
           )}
 
-          {/* MENU & CATEGORIES */}
+          {/* MENU & CATEGORIES + INVENTORY */}
           {section === 'menu' && (
             <div className="space-y-6">
+              <div className="inline-flex rounded-full bg-white border border-black/8 p-1 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setMenuSubTab('catalog')}
+                  className={`h-8 px-4 rounded-full text-xs font-semibold cursor-pointer transition ${
+                    menuSubTab === 'catalog' ? 'bg-black text-white' : 'text-[#3C3C43]'
+                  }`}
+                >
+                  Menu &amp; Categories
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMenuSubTab('inventory')}
+                  className={`h-8 px-4 rounded-full text-xs font-semibold cursor-pointer transition ${
+                    menuSubTab === 'inventory' ? 'bg-black text-white' : 'text-[#3C3C43]'
+                  }`}
+                >
+                  Stock &amp; Recipes (Inventory)
+                </button>
+              </div>
+
+              {menuSubTab === 'inventory' ? (
+                <InventoryManager
+                  token={session.token}
+                  menuItems={data.menuItems}
+                  onRefreshWorkspace={() => loadWorkspace()}
+                  onNotice={(msg) => setStatusNotice({ message: msg })}
+                  onError={(msg) => setStatusNotice({ message: msg })}
+                />
+              ) : (
+              <>
               <div className="bg-white border border-black/8 rounded-2xl p-5">
                 <h2 className="text-sm font-bold text-black mb-3">
                   Menu Categories
@@ -3111,6 +3145,8 @@ export function RestaurantAdmin({
                   })()}
                 </Reorder.Group>
               </div>
+              </>
+              )}
             </div>
           )}
 
@@ -4055,7 +4091,7 @@ export function RestaurantAdmin({
                                 Resend Link
                               </button>
                             )}
-                            {member.role === 'restaurant_owner' ? (
+                            {member.role === 'restaurant_owner' || member.role === 'cashier' ? (
                               <span className="px-2.5 py-1 rounded-full bg-[#F2F2F7] text-[11px] font-semibold text-[#3C3C43]">
                                 All Active Channels
                               </span>
@@ -4101,7 +4137,9 @@ export function RestaurantAdmin({
                   </div>
 
                   <form onSubmit={handleAddStaff} className="pt-4 border-t border-black/6 space-y-3">
-                    <h3 className="text-xs font-bold text-black">Add Kitchen / Waiter User</h3>
+                    <h3 className="text-xs font-bold text-black">
+                      Add Staff Member (Kitchen / Waiter / Cashier / Co-Owner)
+                    </h3>
                     <input
                       type="text"
                       required

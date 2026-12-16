@@ -50,8 +50,14 @@ import type {
   CashShiftRecord,
   Category,
   DailyZReport,
+  InventoryIngredient,
+  InventoryLogEntry,
+  InventoryLogReason,
+  InventoryUnit,
   MenuItem,
+  MenuItemRecipeEntry,
   Order,
+  OrderChannel,
   OrderItem,
   OrderStatus,
   PaymentMethod,
@@ -91,6 +97,7 @@ import {
 } from './server/push.js';
 import {
   createBackupSnapshot,
+  DB_CANARY_EMAIL,
   ensureDailyBackup,
   flushDb,
   generateTablePinCode,
@@ -1170,11 +1177,16 @@ export function createApiApp(): express.Express {
 
   // Public Guest: Anonymous Suggestion Box / Feedback (Candour-style)
   app.post('/api/public/feedback', async (req, res) => {
-    const { slug, tableCode, message } = req.body as {
+    const { slug, tableCode, message, companyWebsite } = req.body as {
       slug?: string;
       tableCode?: string;
       message?: string;
+      companyWebsite?: string;
     };
+    if (typeof companyWebsite === 'string' && companyWebsite.trim().length > 0) {
+      res.status(201).json({ ok: true });
+      return;
+    }
     const cleanMsg = String(message ?? '').trim().slice(0, 500);
     if (cleanMsg.length < 3) {
       res.status(400).json({ error: 'Please write at least 3 characters of feedback.' });
@@ -1777,6 +1789,7 @@ ${compactItems}`;
     order.cancelReason = 'Cancelled by guest before preparation';
     order.cancelledByRole = 'guest';
     order.updatedAt = new Date().toISOString();
+    applyOrderInventoryDelta(db, restaurant, order, 'restore', 'Guest');
     saveDb(db);
 
     broadcastToRestaurant(restaurant.id, {
@@ -1996,6 +2009,9 @@ ${compactItems}`;
     };
 
     db.orders.unshift(newOrder);
+    if (!isSandboxPreview) {
+      applyOrderInventoryDelta(db, restaurant, newOrder, 'deduct', 'Guest QR Order');
+    }
     saveDb(db);
     if (isSandboxPreview) {
       broadcastToSandboxOwners(restaurant.id, {
@@ -2459,6 +2475,169 @@ ${compactItems}`;
     return item;
   };
 
+  const recordInventoryLog = (
+    db: ReturnType<typeof loadDb>,
+    entry: Omit<InventoryLogEntry, 'id' | 'createdAt'>,
+  ) => {
+    if (!Array.isArray(db.inventoryLogs)) db.inventoryLogs = [];
+    db.inventoryLogs.unshift({
+      ...entry,
+      id: `invlog-${crypto.randomBytes(4).toString('hex')}`,
+      createdAt: new Date().toISOString(),
+    });
+    const forRest = db.inventoryLogs.filter((l) => l.restaurantId === entry.restaurantId);
+    if (forRest.length > 200) {
+      const keep = new Set(forRest.slice(0, 200).map((l) => l.id));
+      db.inventoryLogs = db.inventoryLogs.filter(
+        (l) => l.restaurantId !== entry.restaurantId || keep.has(l.id),
+      );
+    }
+  };
+
+  const applyOrderInventoryDelta = (
+    db: ReturnType<typeof loadDb>,
+    restaurant: Restaurant,
+    order: Order,
+    mode: 'deduct' | 'restore',
+    actorName: string,
+  ) => {
+    const sign = mode === 'deduct' ? -1 : 1;
+    const reason: InventoryLogReason = mode === 'deduct' ? 'order_deduct' : 'order_cancel_restore';
+    let menuChanged = false;
+    const todayPrefix = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+
+    const notifyLowStockOnce = (targetName: string, detail: string) => {
+      const already = (db.adminNotifications ?? []).some(
+        (n) =>
+          n.restaurantId === restaurant.id &&
+          n.kind === 'low_stock' &&
+          n.title.includes(targetName) &&
+          n.createdAt.startsWith(todayPrefix),
+      );
+      if (already) return;
+      const notif = recordAdminNotification(db, {
+        restaurantId: restaurant.id,
+        kind: 'low_stock',
+        severity: 'warning',
+        title: `Low Stock: ${targetName}`,
+        message: detail,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        actorName,
+        actorRole: 'restaurant_owner',
+      });
+      broadcastToRestaurant(restaurant.id, {
+        type: 'admin_notification:created',
+        payload: { notification: notif },
+      });
+    };
+
+    for (const line of order.items) {
+      const dish = db.menuItems.find(
+        (m) => m.id === line.menuItemId && m.restaurantId === restaurant.id,
+      );
+      if (!dish) continue;
+
+      // 1. Dish-level stock counter
+      if (typeof dish.stockCount === 'number' && Number.isFinite(dish.stockCount)) {
+        const prev = dish.stockCount;
+        const next = Math.max(0, prev + sign * line.quantity);
+        dish.stockCount = next;
+        menuChanged = true;
+        if (mode === 'deduct' && next === 0 && !dish.soldOut) {
+          dish.soldOut = true;
+          notifyLowStockOnce(
+            dish.name,
+            `${dish.name} reached 0 stock on ${order.orderNumber} and was automatically marked Sold Out.`,
+          );
+        } else if (mode === 'restore' && prev === 0 && next > 0 && dish.soldOut) {
+          dish.soldOut = false;
+        } else if (
+          mode === 'deduct' &&
+          typeof dish.lowStockThreshold === 'number' &&
+          dish.lowStockThreshold > 0 &&
+          next <= dish.lowStockThreshold
+        ) {
+          notifyLowStockOnce(
+            dish.name,
+            `${dish.name} is running low (${next} remaining after ${order.orderNumber}).`,
+          );
+        }
+        recordInventoryLog(db, {
+          restaurantId: restaurant.id,
+          targetType: 'dish',
+          targetId: dish.id,
+          targetName: dish.name,
+          delta: sign * line.quantity,
+          newBalance: next,
+          unit: 'portions',
+          reason,
+          note: order.orderNumber,
+          actorName,
+        });
+      }
+
+      // 2. Ingredient / Recipe (BOM) deduction
+      if (Array.isArray(dish.recipe) && dish.recipe.length > 0) {
+        for (const rec of dish.recipe) {
+          const ing = (db.ingredients ?? []).find(
+            (i) => i.id === rec.ingredientId && i.restaurantId === restaurant.id,
+          );
+          if (!ing || !Number.isFinite(rec.quantity) || rec.quantity <= 0) continue;
+          const delta = Math.round(sign * rec.quantity * line.quantity * 100) / 100;
+          const next = Math.max(0, Math.round((ing.currentStock + delta) * 100) / 100);
+          ing.currentStock = next;
+          ing.updatedAt = new Date().toISOString();
+          if (mode === 'deduct' && next === 0) {
+            // Auto-86 dishes that depend on this depleted ingredient
+            for (const linked of db.menuItems) {
+              if (
+                linked.restaurantId === restaurant.id &&
+                !linked.soldOut &&
+                linked.recipe?.some((r) => r.ingredientId === ing.id)
+              ) {
+                linked.soldOut = true;
+                menuChanged = true;
+              }
+            }
+            notifyLowStockOnce(
+              ing.name,
+              `Ingredient "${ing.name}" reached 0 ${ing.unit} on ${order.orderNumber}. Linked dishes were marked Sold Out.`,
+            );
+          } else if (
+            mode === 'deduct' &&
+            ing.lowStockThreshold > 0 &&
+            next <= ing.lowStockThreshold
+          ) {
+            notifyLowStockOnce(
+              ing.name,
+              `Ingredient "${ing.name}" is low (${next} ${ing.unit} left after ${order.orderNumber}).`,
+            );
+          }
+          recordInventoryLog(db, {
+            restaurantId: restaurant.id,
+            targetType: 'ingredient',
+            targetId: ing.id,
+            targetName: ing.name,
+            delta,
+            newBalance: next,
+            unit: ing.unit,
+            reason,
+            note: `${order.orderNumber} (${dish.name})`,
+            actorName,
+          });
+        }
+      }
+    }
+
+    if (menuChanged) {
+      broadcastToRestaurant(restaurant.id, {
+        type: 'menu:updated',
+        payload: { restaurantId: restaurant.id },
+      });
+    }
+  };
+
   const verifyStepUpPasskey = async (
     db: ReturnType<typeof loadDb>,
     req: AuthedRequest,
@@ -2585,16 +2764,55 @@ ${compactItems}`;
   const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
   const loginAttemptTracker = new Map<string, { count: number; lockedUntil: number }>();
 
+  // App-specific Decoy / Honeytoken API Routes (never called by legitimate UI)
+  const handleDecoyProbe = (req: Request, res: Response) => {
+    const db = loadDb();
+    const ip =
+      String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown').slice(0, 80);
+    const ua = String(req.headers['user-agent'] ?? 'unknown').slice(0, 140);
+    recordSaNotification(db, {
+      kind: 'security_alert',
+      severity: 'critical',
+      title: `Honeytoken Probe: ${req.path}`,
+      message: `Unauthorized probe hit decoy route ${req.method} ${req.path} from IP ${ip} (${ua}).`,
+      actorEmail: `probe@${ip}`,
+      actorRole: 'super_admin',
+    });
+    saveDb(db);
+    res.status(403).json({ error: 'Forbidden.' });
+  };
+  app.all('/api/superadmin/db-dump', handleDecoyProbe);
+  app.all('/api/internal/export-passwords', handleDecoyProbe);
+  app.all('/api/debug/env', handleDecoyProbe);
+
   app.post('/api/auth/login', async (req, res) => {
-    const { email, password, unlockToken, passkey } = req.body as {
+    const { email, password, unlockToken, passkey, companyWebsite } = req.body as {
       email?: string;
       password?: string;
       unlockToken?: string;
       passkey?: string;
+      companyWebsite?: string;
     };
     const cleanEmail = String(email ?? '').trim().toLowerCase();
     const rawPassword = String(password ?? '');
     const rawPasskey = typeof passkey === 'string' ? passkey.trim() : undefined;
+
+    // Hidden Bot Honeypot Field check
+    if (typeof companyWebsite === 'string' && companyWebsite.trim().length > 0) {
+      const db = loadDb();
+      const ip = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown').slice(0, 80);
+      recordSaNotification(db, {
+        kind: 'security_alert',
+        severity: 'warning',
+        title: 'Login Bot Honeypot Triggered',
+        message: `Automated client filled hidden honeypot field on /api/auth/login for "${cleanEmail || 'unknown'}" from IP ${ip}.`,
+        actorEmail: cleanEmail || `bot@${ip}`,
+        actorRole: 'super_admin',
+      });
+      saveDb(db);
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
 
     if (!cleanEmail || !rawPassword) {
       res.status(400).json({ error: 'Email and password are required.' });
@@ -2602,6 +2820,33 @@ ${compactItems}`;
     }
 
     const db = loadDb();
+
+    // DB Canary Account check (possible DB/backup leak!)
+    if (cleanEmail === DB_CANARY_EMAIL) {
+      const ip = String(req.headers['x-forwarded-for'] ?? req.socket?.remoteAddress ?? 'unknown').slice(0, 80);
+      const ua = String(req.headers['user-agent'] ?? 'unknown').slice(0, 140);
+      recordSaNotification(db, {
+        kind: 'security_alert',
+        severity: 'critical',
+        title: 'CRITICAL: DB Canary Account Login Attempted',
+        message: `Someone attempted to sign in with the silent DB canary email (${DB_CANARY_EMAIL}) from IP ${ip} (${ua}). Investigate for possible database or backup exposure immediately.`,
+        actorEmail: DB_CANARY_EMAIL,
+        actorRole: 'super_admin',
+        actionRequired: true,
+      });
+      saveDb(db);
+      const alertTo = process.env.SUPER_ADMIN_ALERT_EMAIL || process.env.SUPER_ADMIN_EMAIL;
+      if (alertTo) {
+        void sendPlatformEmail({
+          to: alertTo,
+          subject: '[CRITICAL] TheZeroes DB Canary Honeytoken Triggered',
+          html: `<p><strong>Critical Security Alert:</strong> A login attempt was made against the hidden DB canary account (<code>${DB_CANARY_EMAIL}</code>).</p><p><strong>IP:</strong> ${ip}<br/><strong>User-Agent:</strong> ${ua}<br/><strong>Time:</strong> ${new Date().toISOString()}</p>`,
+        });
+      }
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
     const candidateUser = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
 
     // Super Admin uses strict 5-try / 5-min lock / 3-lockout block + Passkey verification
@@ -3997,7 +4242,7 @@ ${compactItems}`;
 
   app.patch(
     '/api/tenant/orders/:orderId/status',
-    requireAuth(['restaurant_owner', 'kitchen', 'waiter']),
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter', 'cashier']),
     async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
@@ -4714,6 +4959,17 @@ ${compactItems}`;
         cardSalesLkr += s.settlement.cardAmountLkr;
       }
     }
+    // Include paid Walk-In / Counter orders settled directly at Counter POS
+    for (const o of db.orders) {
+      if (o.restaurantId !== restaurantId || o.isSandbox || o.status === 'cancelled' || !o.counterSettlement) {
+        continue;
+      }
+      const settledMs = Date.parse(o.counterSettlement.settledAt);
+      if (settledMs >= startMs && settledMs <= endMs) {
+        cashSalesLkr += o.counterSettlement.cashAmountLkr;
+        cardSalesLkr += o.counterSettlement.cardAmountLkr;
+      }
+    }
     return { cashSalesLkr, cardSalesLkr };
   };
 
@@ -5046,6 +5302,26 @@ ${compactItems}`;
       }
     }
 
+    // Include paid Walk-In / Counter orders settled directly at Counter POS
+    for (const o of validOrders) {
+      if (!o.counterSettlement) continue;
+      settledBillsCount += 1;
+      cashCollectedLkr += o.counterSettlement.cashAmountLkr;
+      cardCollectedLkr += o.counterSettlement.cardAmountLkr;
+      const scPct =
+        o.orderChannel === 'counter_takeaway'
+          ? 0
+          : (restaurant.billingConfig?.serviceChargePercent ?? 0);
+      const cBill = calculateFinalBill({
+        foodSubtotal: o.subtotal,
+        isRoom: false,
+        serviceChargePercent: scPct,
+        vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+      });
+      serviceChargeLkr += cBill.serviceCharge;
+      vatLkr += cBill.vat;
+    }
+
     if (settledBillsCount === 0 && grossFoodLkr > 0) {
       const est = calculateFinalBill({
         foodSubtotal: grossFoodLkr,
@@ -5184,6 +5460,432 @@ ${compactItems}`;
       const snapshot = saveZReportSnapshot(db, restaurant, dateStr, 'manual');
       saveDb(db);
       res.status(201).json({ snapshot });
+    },
+  );
+
+  // Walk-In / Counter Quick-Order Entry (Takeaway & Counter Dine-In)
+  app.post(
+    '/api/tenant/counter-orders',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      if (
+        req.authUser?.role === 'cashier' &&
+        restaurant.billingConfig?.allowCashierBillSettle === false
+      ) {
+        res.status(403).json({
+          error: 'Cashier bill settlement is disabled by Admin. Contact Owner to enable.',
+        });
+        return;
+      }
+
+      const {
+        items,
+        orderChannel,
+        customerName,
+        customerPhone,
+        customerNotes,
+        applyServiceCharge,
+        paymentMethod,
+        cashAmountLkr,
+        cardAmountLkr,
+        idempotencyKey,
+      } = (req.body ?? {}) as {
+        items?: Array<{
+          menuItemId: string;
+          quantity: number;
+          selectedOptionIds?: string[];
+          notes?: string;
+        }>;
+        orderChannel?: OrderChannel;
+        customerName?: string;
+        customerPhone?: string;
+        customerNotes?: string;
+        applyServiceCharge?: boolean;
+        paymentMethod?: PaymentMethod;
+        cashAmountLkr?: number;
+        cardAmountLkr?: number;
+        idempotencyKey?: string;
+      };
+
+      if (paymentMethod !== 'cash' && paymentMethod !== 'card' && paymentMethod !== 'split') {
+        res.status(400).json({ error: 'Please select a payment method (Cash, Card, or Split).' });
+        return;
+      }
+      if (!Array.isArray(items) || items.length === 0) {
+        res.status(400).json({ error: 'Add at least one dish to place a counter order.' });
+        return;
+      }
+
+      const cleanedKey = String(idempotencyKey ?? '').trim().slice(0, 80) || `ctr-${crypto.randomBytes(6).toString('hex')}`;
+      const existing = db.orders.find(
+        (o) => o.restaurantId === restaurantId && o.idempotencyKey === cleanedKey,
+      );
+      if (existing) {
+        res.status(200).json({ order: existing, deduplicated: true });
+        return;
+      }
+
+      const restItems = db.menuItems.filter((m) => m.restaurantId === restaurantId);
+      const orderItems: OrderItem[] = [];
+      for (const line of items) {
+        const menuItem = restItems.find((m) => m.id === line.menuItemId);
+        if (!menuItem) {
+          res.status(400).json({ error: 'One or more menu items were not found.' });
+          return;
+        }
+        if (menuItem.soldOut) {
+          res.status(400).json({ error: `${menuItem.name} is currently Sold Out.` });
+          return;
+        }
+        const selectedOptions: SelectedOption[] = [];
+        for (const group of menuItem.optionGroups ?? []) {
+          const chosenIds = (line.selectedOptionIds ?? []).filter((id: string) =>
+            group.choices.some((c) => c.id === id),
+          );
+          for (const cid of chosenIds) {
+            const choice = group.choices.find((c) => c.id === cid);
+            if (choice) {
+              selectedOptions.push({
+                groupId: group.id,
+                groupName: group.name,
+                choiceId: choice.id,
+                choiceLabel: choice.label,
+                priceDelta: choice.priceDelta,
+              });
+            }
+          }
+        }
+        const unitPrice = calculateItemUnitPrice(menuItem.price, selectedOptions);
+        const qty = Math.max(1, Math.min(50, Math.round(Number(line.quantity) || 1)));
+        orderItems.push({
+          id: `oi-${crypto.randomBytes(4).toString('hex')}`,
+          menuItemId: menuItem.id,
+          name: menuItem.name,
+          nameSi: menuItem.nameSi,
+          unitPrice,
+          quantity: qty,
+          selectedOptions,
+          notes: String(line.notes ?? '').trim().slice(0, 120),
+          lineTotal: calculateLineTotal(unitPrice, qty),
+        });
+      }
+
+      const channel: OrderChannel =
+        orderChannel === 'counter_dine_in' ? 'counter_dine_in' : 'counter_takeaway';
+      const subtotal = calculateOrderSubtotal(orderItems);
+      const useSc =
+        typeof applyServiceCharge === 'boolean'
+          ? applyServiceCharge
+          : channel === 'counter_dine_in';
+      const bill = calculateFinalBill({
+        foodSubtotal: subtotal,
+        isRoom: false,
+        serviceChargePercent: useSc ? (restaurant.billingConfig?.serviceChargePercent ?? 0) : 0,
+        vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+      });
+
+      const total = bill.grandTotal;
+      let cashPart = total;
+      let cardPart = 0;
+      if (paymentMethod === 'card') {
+        cashPart = 0;
+        cardPart = total;
+      } else if (paymentMethod === 'split') {
+        cashPart = Math.max(0, Math.min(total, Math.round(Number(cashAmountLkr) || 0)));
+        cardPart =
+          typeof cardAmountLkr === 'number' && Number.isFinite(cardAmountLkr) && cardAmountLkr >= 0
+            ? Math.round(cardAmountLkr)
+            : Math.max(0, total - cashPart);
+      }
+
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      const seq = (db.orderSeqByRestaurant[restaurantId] ?? 100) + 1;
+      db.orderSeqByRestaurant[restaurantId] = seq;
+      const nowIso = new Date().toISOString();
+      const cleanCustName = String(customerName ?? '').trim().slice(0, 60);
+      const cleanCustPhone = String(customerPhone ?? '').trim().slice(0, 24);
+      const newOrder: Order = {
+        id: `ord-${crypto.randomBytes(5).toString('hex')}`,
+        orderNumber: `ORD-${seq}`,
+        restaurantId,
+        restaurantSlug: restaurant.slug,
+        tableId: 'counter',
+        tableNumber: channel === 'counter_takeaway' ? 'Takeaway' : 'Counter',
+        locationType: 'table',
+        orderChannel: channel,
+        ...(cleanCustName ? { customerName: cleanCustName } : {}),
+        ...(cleanCustPhone ? { customerPhone: cleanCustPhone } : {}),
+        counterSettlement: {
+          method: paymentMethod,
+          cashAmountLkr: cashPart,
+          cardAmountLkr: cardPart,
+          totalAmountLkr: total,
+          settledByName: actor?.name ?? 'Cashier',
+          settledAt: nowIso,
+        },
+        status: 'received',
+        items: orderItems,
+        customerNotes: String(customerNotes ?? '').trim().slice(0, 300),
+        subtotal,
+        idempotencyKey: cleanedKey,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      db.orders.unshift(newOrder);
+      applyOrderInventoryDelta(db, restaurant, newOrder, 'deduct', actor?.name ?? 'Cashier');
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'order:created',
+        payload: { order: newOrder },
+      });
+
+      res.status(201).json({ order: newOrder, bill });
+    },
+  );
+
+  // Hybrid Inventory & Recipe Stock Management (Admin Only)
+  app.get(
+    '/api/tenant/inventory',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const ingredients = (db.ingredients ?? [])
+        .filter((i) => i.restaurantId === restaurantId)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const logs = (db.inventoryLogs ?? [])
+        .filter((l) => l.restaurantId === restaurantId)
+        .slice(0, 60);
+      res.json({ ingredients, logs });
+    },
+  );
+
+  app.post(
+    '/api/tenant/inventory/ingredients',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { id, name, unit, currentStock, lowStockThreshold } = (req.body ?? {}) as {
+        id?: string;
+        name?: string;
+        unit?: InventoryUnit;
+        currentStock?: number;
+        lowStockThreshold?: number;
+      };
+      const cleanName = String(name ?? '').trim().slice(0, 60);
+      const validUnits: InventoryUnit[] = ['g', 'kg', 'ml', 'L', 'pcs'];
+      const cleanUnit: InventoryUnit = validUnits.includes(unit as InventoryUnit)
+        ? (unit as InventoryUnit)
+        : 'pcs';
+      if (cleanName.length < 2) {
+        res.status(400).json({ error: 'Ingredient name must be at least 2 characters.' });
+        return;
+      }
+      const stock = Math.max(0, Math.round((Number(currentStock) || 0) * 100) / 100);
+      const threshold = Math.max(0, Math.round((Number(lowStockThreshold) || 0) * 100) / 100);
+      const db = loadDb();
+      if (!Array.isArray(db.ingredients)) db.ingredients = [];
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      const nowIso = new Date().toISOString();
+
+      if (id) {
+        const existing = db.ingredients.find(
+          (i) => i.id === id && i.restaurantId === restaurantId,
+        );
+        if (!existing) {
+          res.status(404).json({ error: 'Ingredient not found.' });
+          return;
+        }
+        const delta = Math.round((stock - existing.currentStock) * 100) / 100;
+        existing.name = cleanName;
+        existing.unit = cleanUnit;
+        existing.currentStock = stock;
+        existing.lowStockThreshold = threshold;
+        existing.updatedAt = nowIso;
+        if (delta !== 0) {
+          recordInventoryLog(db, {
+            restaurantId,
+            targetType: 'ingredient',
+            targetId: existing.id,
+            targetName: existing.name,
+            delta,
+            newBalance: stock,
+            unit: existing.unit,
+            reason: 'manual_adjust',
+            note: 'Updated in Inventory',
+            actorName: actor?.name ?? 'Owner',
+          });
+        }
+        saveDb(db);
+        res.json({ ingredient: existing });
+        return;
+      }
+
+      const created: InventoryIngredient = {
+        id: `ing-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId,
+        name: cleanName,
+        unit: cleanUnit,
+        currentStock: stock,
+        lowStockThreshold: threshold,
+        updatedAt: nowIso,
+      };
+      db.ingredients.push(created);
+      recordInventoryLog(db, {
+        restaurantId,
+        targetType: 'ingredient',
+        targetId: created.id,
+        targetName: created.name,
+        delta: stock,
+        newBalance: stock,
+        unit: created.unit,
+        reason: 'restock',
+        note: 'Initial stock',
+        actorName: actor?.name ?? 'Owner',
+      });
+      saveDb(db);
+      res.status(201).json({ ingredient: created });
+    },
+  );
+
+  app.delete(
+    '/api/tenant/inventory/ingredients/:id',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const before = (db.ingredients ?? []).length;
+      db.ingredients = (db.ingredients ?? []).filter(
+        (i) => !(i.id === req.params.id && i.restaurantId === restaurantId),
+      );
+      if (db.ingredients.length === before) {
+        res.status(404).json({ error: 'Ingredient not found.' });
+        return;
+      }
+      for (const m of db.menuItems) {
+        if (m.restaurantId === restaurantId && Array.isArray(m.recipe)) {
+          m.recipe = m.recipe.filter((r) => r.ingredientId !== req.params.id);
+        }
+      }
+      saveDb(db);
+      res.json({ ok: true });
+    },
+  );
+
+  app.post(
+    '/api/tenant/inventory/adjust',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const { targetType, targetId, mode, amount, lowStockThreshold, note } = (req.body ?? {}) as {
+        targetType?: 'dish' | 'ingredient';
+        targetId?: string;
+        mode?: 'add' | 'waste' | 'set' | 'unlimited';
+        amount?: number;
+        lowStockThreshold?: number;
+        note?: string;
+      };
+      const db = loadDb();
+      const actor = db.users.find((u) => u.id === req.authUser?.userId);
+      const cleanNote = String(note ?? '').trim().slice(0, 140);
+
+      if (targetType === 'dish') {
+        const dish = db.menuItems.find(
+          (m) => m.id === targetId && m.restaurantId === restaurantId,
+        );
+        if (!dish) {
+          res.status(404).json({ error: 'Menu item not found.' });
+          return;
+        }
+        if (typeof lowStockThreshold === 'number' && Number.isFinite(lowStockThreshold)) {
+          dish.lowStockThreshold = Math.max(0, Math.round(lowStockThreshold));
+        }
+        if (mode === 'unlimited') {
+          dish.stockCount = null;
+          recordInventoryLog(db, {
+            restaurantId,
+            targetType: 'dish',
+            targetId: dish.id,
+            targetName: dish.name,
+            delta: 0,
+            newBalance: null,
+            unit: 'portions',
+            reason: 'manual_adjust',
+            note: cleanNote || 'Set to Unlimited',
+            actorName: actor?.name ?? 'Owner',
+          });
+        } else {
+          const prev = typeof dish.stockCount === 'number' ? dish.stockCount : 0;
+          const val = Math.max(0, Math.round(Number(amount) || 0));
+          const next =
+            mode === 'add' ? prev + val : mode === 'waste' ? Math.max(0, prev - val) : val;
+          dish.stockCount = next;
+          if (next === 0) dish.soldOut = true;
+          else if (prev === 0 && next > 0) dish.soldOut = false;
+          recordInventoryLog(db, {
+            restaurantId,
+            targetType: 'dish',
+            targetId: dish.id,
+            targetName: dish.name,
+            delta: next - prev,
+            newBalance: next,
+            unit: 'portions',
+            reason: mode === 'add' ? 'restock' : mode === 'waste' ? 'waste' : 'manual_adjust',
+            note: cleanNote || undefined,
+            actorName: actor?.name ?? 'Owner',
+          });
+        }
+        saveDb(db);
+        broadcastToRestaurant(restaurantId, { type: 'menu:updated', payload: { restaurantId } });
+        res.json({ item: dish });
+        return;
+      }
+
+      if (targetType === 'ingredient') {
+        const ing = (db.ingredients ?? []).find(
+          (i) => i.id === targetId && i.restaurantId === restaurantId,
+        );
+        if (!ing) {
+          res.status(404).json({ error: 'Ingredient not found.' });
+          return;
+        }
+        const prev = ing.currentStock;
+        const val = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100);
+        const next =
+          mode === 'add'
+            ? Math.round((prev + val) * 100) / 100
+            : mode === 'waste'
+              ? Math.max(0, Math.round((prev - val) * 100) / 100)
+              : val;
+        ing.currentStock = next;
+        ing.updatedAt = new Date().toISOString();
+        recordInventoryLog(db, {
+          restaurantId,
+          targetType: 'ingredient',
+          targetId: ing.id,
+          targetName: ing.name,
+          delta: Math.round((next - prev) * 100) / 100,
+          newBalance: next,
+          unit: ing.unit,
+          reason: mode === 'add' ? 'restock' : mode === 'waste' ? 'waste' : 'manual_adjust',
+          note: cleanNote || undefined,
+          actorName: actor?.name ?? 'Owner',
+        });
+        saveDb(db);
+        res.json({ ingredient: ing });
+        return;
+      }
+
+      res.status(400).json({ error: 'Invalid targetType.' });
     },
   );
 
@@ -5338,6 +6040,10 @@ ${compactItems}`;
         order.cancelReason = cleanNote || matchingReq?.requestedReason || 'Approved by Admin';
         order.cancelledByRole = 'restaurant_owner';
         order.updatedAt = new Date().toISOString();
+        const restForInv = db.restaurants.find((r) => r.id === restaurantId);
+        if (restForInv) {
+          applyOrderInventoryDelta(db, restForInv, order, 'restore', actor?.name ?? 'Admin');
+        }
         broadcastToRestaurant(restaurantId, {
           type: 'order:updated',
           payload: { order },
@@ -5641,6 +6347,30 @@ ${compactItems}`;
       }
       if (Array.isArray(patch.optionGroups)) {
         item.optionGroups = sanitizeOptionGroups(patch.optionGroups);
+      }
+      if (patch.stockCount === null) {
+        item.stockCount = null;
+      } else if (typeof patch.stockCount === 'number' && Number.isFinite(patch.stockCount)) {
+        item.stockCount = Math.max(0, Math.round(patch.stockCount));
+      }
+      if (typeof patch.lowStockThreshold === 'number' && Number.isFinite(patch.lowStockThreshold)) {
+        item.lowStockThreshold = Math.max(0, Math.round(patch.lowStockThreshold));
+      }
+      if (Array.isArray(patch.recipe)) {
+        item.recipe = patch.recipe
+          .filter(
+            (r): r is MenuItemRecipeEntry =>
+              Boolean(r) &&
+              typeof r.ingredientId === 'string' &&
+              typeof r.quantity === 'number' &&
+              Number.isFinite(r.quantity) &&
+              r.quantity > 0,
+          )
+          .map((r) => ({
+            ingredientId: r.ingredientId,
+            quantity: Math.round(r.quantity * 100) / 100,
+          }))
+          .slice(0, 20);
       }
       saveDb(db);
       broadcastToRestaurant(restaurantId, {
@@ -6260,7 +6990,7 @@ ${compactItems}`;
       const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
       const provisioned = normalizeServiceMode(restaurant.provisionedServiceMode);
       const assignedScope: StaffServiceScope =
-        role === 'restaurant_owner'
+        role === 'restaurant_owner' || role === 'cashier'
           ? 'both'
           : provisioned === 'tables'
             ? 'tables'
@@ -6285,7 +7015,13 @@ ${compactItems}`;
       saveDb(db);
 
       const roleLabel =
-        role === 'restaurant_owner' ? 'Co-Owner' : role === 'kitchen' ? 'Kitchen / KDS' : 'Waiter / Runner';
+        role === 'restaurant_owner'
+          ? 'Co-Owner'
+          : role === 'kitchen'
+            ? 'Kitchen / KDS'
+            : role === 'cashier'
+              ? 'Cashier / Counter POS'
+              : 'Waiter / Runner';
       const verifyUrl = `${getBaseOrigin(req)}/?verifyEmail=${encodeURIComponent(verifyToken)}`;
       const emailResult = await sendPlatformEmail({
         to: staffUser.email,
@@ -6458,7 +7194,7 @@ ${compactItems}`;
       });
 
       const coSuperAdmins = db.users
-        .filter((u) => u.role === 'super_admin')
+        .filter((u) => u.role === 'super_admin' && !u.isCanary)
         .map(toPublicUser);
 
       res.json({
