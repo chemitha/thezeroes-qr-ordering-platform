@@ -459,8 +459,8 @@ export function SecuredZReportPage({ session, onNavigate, onLogout }: SecuredZRe
       setAuthError({
         status: session ? 403 : 401,
         message: session
-          ? '403 Forbidden — Only Property Owners and Cashiers can access Z-Reports.'
-          : '401 Unauthorized — Please sign in as a Property Owner or Cashier to view this report.',
+          ? '403 Forbidden — You do not have permission to view this resource.'
+          : '401 Unauthorized — Authentication required.',
       });
       setLoading(false);
       return;
