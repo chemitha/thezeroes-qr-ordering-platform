@@ -338,6 +338,15 @@ export interface DailyZReport {
   shifts: CashShiftRecord[];
 }
 
+export interface ZReportSnapshot {
+  id: string;
+  restaurantId: string;
+  date: string;
+  savedAt: string;
+  trigger: 'auto_daily' | 'shift_close' | 'manual';
+  report: DailyZReport;
+}
+
 export interface TableAccessRequest {
   id: string;
   restaurantId: string;

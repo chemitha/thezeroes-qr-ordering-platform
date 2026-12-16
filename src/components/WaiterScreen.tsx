@@ -84,8 +84,13 @@ export function WaiterScreen({
   const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [selectedSession, setSelectedSession] = useState<TableSession | null>(null);
-  const [settleMethod, setSettleMethod] = useState<'cash' | 'card' | 'split'>('cash');
+  const [settleMethod, setSettleMethod] = useState<'cash' | 'card' | 'split' | null>(null);
   const [settleCashInput, setSettleCashInput] = useState('');
+
+  useEffect(() => {
+    setSettleMethod(null);
+    setSettleCashInput('');
+  }, [selectedSession?.id]);
   const [cancelReqOrder, setCancelReqOrder] = useState<Order | null>(null);
   const [cancelReqReason, setCancelReqReason] = useState('Guest changed mind');
   const [cancelReqCustom, setCancelReqCustom] = useState('');
@@ -414,7 +419,7 @@ export function WaiterScreen({
         { method: 'POST', token: session.token, ...(settlement ? { body: settlement } : {}) },
       );
       setTableSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      setSettleMethod('cash');
+      setSettleMethod(null);
       setSettleCashInput('');
       setErrorMsg(null);
     } catch (err) {
@@ -1415,7 +1420,7 @@ export function WaiterScreen({
                     {/* 1-Tap Payment Method Selector */}
                     <div className="space-y-2 pb-1">
                       <div className="text-[11px] font-semibold text-[#3C3C43]/75">
-                        Payment Method
+                        Select Payment Method <span className="text-[#FF3B30]">*</span>
                       </div>
                       <div className="grid grid-cols-3 gap-1.5">
                         {(
@@ -1505,8 +1510,9 @@ export function WaiterScreen({
                       )}
                       <button
                         type="button"
-                        disabled={busyId === selectedSession.id || hasUnserved}
+                        disabled={busyId === selectedSession.id || hasUnserved || !settleMethod}
                         onClick={() => {
+                          if (!settleMethod) return;
                           const id = selectedSession.id;
                           const total = bill.grandTotal;
                           const cashPart =
@@ -1528,7 +1534,9 @@ export function WaiterScreen({
                       >
                         {hasUnserved
                           ? 'Serve Pending Orders First'
-                          : `Bill Paid · Close ${locationTitle}`}
+                          : !settleMethod
+                            ? 'Select Payment Method'
+                            : `Bill Paid (${settleMethod.toUpperCase()}) · Close ${locationTitle}`}
                       </button>
                     </div>
                   </div>

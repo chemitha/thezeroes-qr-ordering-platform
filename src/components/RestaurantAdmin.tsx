@@ -75,6 +75,7 @@ import type {
   ThemePreference,
   UserRole,
   WsEvent,
+  ZReportSnapshot,
 } from '../shared/types';
 import { ApiError, apiRequest, useRestaurantSocket } from '../utils/api';
 import { processImageToDataUrl } from '../utils/imageUpload';
@@ -257,9 +258,13 @@ export function RestaurantAdmin({
   const [deactivateConfirmText, setDeactivateConfirmText] = useState('');
   const [deactivateBusy, setDeactivateBusy] = useState(false);
   const [zReportOpen, setZReportOpen] = useState(false);
-  const [zReportDate, setZReportDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [zReportDate, setZReportDate] = useState(() =>
+    new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10),
+  );
   const [zReportData, setZReportData] = useState<DailyZReport | null>(null);
+  const [zReportSnapshots, setZReportSnapshots] = useState<ZReportSnapshot[]>([]);
   const [zReportBusy, setZReportBusy] = useState(false);
+  const [zSnapshotBusy, setZSnapshotBusy] = useState(false);
   const [reconcileShift, setReconcileShift] = useState<CashShiftRecord | null>(null);
   const [reconcileDir, setReconcileDir] = useState<'out' | 'in'>('out');
   const [reconcileAmount, setReconcileAmount] = useState('');
@@ -275,11 +280,17 @@ export function RestaurantAdmin({
     async (dateStr: string) => {
       setZReportBusy(true);
       try {
-        const res = await apiRequest<{ report: DailyZReport }>(
-          `/api/tenant/z-report?date=${encodeURIComponent(dateStr)}`,
-          { token: session.token },
-        );
+        const [res, archiveRes] = await Promise.all([
+          apiRequest<{ report: DailyZReport }>(
+            `/api/tenant/z-report?date=${encodeURIComponent(dateStr)}`,
+            { token: session.token },
+          ),
+          apiRequest<{ snapshots: ZReportSnapshot[] }>('/api/tenant/z-reports', {
+            token: session.token,
+          }).catch(() => ({ snapshots: [] as ZReportSnapshot[] })),
+        ]);
         setZReportData(res.report);
+        setZReportSnapshots(archiveRes.snapshots ?? []);
       } catch (err) {
         handleApiError(err, 'Could not load End-of-Day Z-Report.');
       } finally {
@@ -288,6 +299,51 @@ export function RestaurantAdmin({
     },
     [session.token],
   );
+
+  const handleSaveZSnapshot = async () => {
+    setZSnapshotBusy(true);
+    try {
+      await apiRequest('/api/tenant/z-reports/snapshot', {
+        method: 'POST',
+        token: session.token,
+        body: { date: zReportDate },
+      });
+      setStatusNotice({ message: `Saved Z-Report snapshot for ${zReportDate} to archive.` });
+      await loadZReport(zReportDate);
+    } catch (err) {
+      handleApiError(err, 'Could not save Z-Report snapshot.');
+    } finally {
+      setZSnapshotBusy(false);
+    }
+  };
+
+  const downloadAdminZReportCsv = (report: DailyZReport) => {
+    const rows = [
+      ['Metric', 'Value'],
+      ['Date', report.date],
+      ['Property', report.restaurantName],
+      ['Total Orders', String(report.totalOrders)],
+      ['Cancelled Orders', String(report.cancelledOrders)],
+      ['Cancelled Value (LKR)', String(report.cancelledValueLkr)],
+      ['Settled Bills', String(report.settledBillsCount)],
+      ['Food & Beverage (LKR)', String(report.grossFoodLkr)],
+      ['Room Charges (LKR)', String(report.roomChargesLkr)],
+      ['Service Charge (LKR)', String(report.serviceChargeLkr)],
+      ['VAT (LKR)', String(report.vatLkr)],
+      ['Grand Total (LKR)', String(report.grandTotalLkr)],
+      ['Cash Collected (LKR)', String(report.cashCollectedLkr)],
+      ['Card Collected (LKR)', String(report.cardCollectedLkr)],
+      ['Open / Unsettled Bills (LKR)', String(report.unsettledOpenLkr)],
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `z-report-${data?.restaurant.slug ?? 'property'}-${report.date}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleReconcileShiftSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -6222,7 +6278,15 @@ export function RestaurantAdmin({
               className="h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs font-semibold text-black"
             />
             {zReportData && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={zSnapshotBusy}
+                  onClick={() => void handleSaveZSnapshot()}
+                  className="h-9 px-3 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  {zSnapshotBusy ? 'Saving...' : 'Save Snapshot'}
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -6238,6 +6302,14 @@ export function RestaurantAdmin({
                 </button>
                 <button
                   type="button"
+                  onClick={() => downloadAdminZReportCsv(zReportData)}
+                  className="h-9 px-3 rounded-full bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  CSV
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     const blob = new Blob([JSON.stringify(zReportData, null, 2)], {
                       type: 'application/json',
@@ -6249,7 +6321,7 @@ export function RestaurantAdmin({
                     a.click();
                     URL.revokeObjectURL(url);
                   }}
-                  className="h-9 px-3.5 rounded-full bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-9 px-3 rounded-full bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   JSON
@@ -6461,6 +6533,87 @@ export function RestaurantAdmin({
                   </button>
                 </form>
               )}
+
+              {/* Saved Daily Z-Report Archive */}
+              <div className="pt-3 border-t border-black/8 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="text-xs font-bold text-black">
+                    Saved Daily Z-Report Archive ({zReportSnapshots.length})
+                  </div>
+                  <span className="text-[10px] text-[#3C3C43]/60">
+                    Auto-saved on shift close &amp; daily rollover (60-day history)
+                  </span>
+                </div>
+                {zReportSnapshots.length === 0 ? (
+                  <div className="rounded-xl bg-[#F2F2F7] p-3 text-xs text-[#3C3C43]/65">
+                    No saved Z-Report snapshots yet. Click &ldquo;Save Snapshot&rdquo; above or close a cash drawer shift to archive a day.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                    {zReportSnapshots.map((snap) => (
+                      <div
+                        key={snap.id}
+                        className="rounded-xl bg-[#F2F2F7] px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-black tabular-nums">{snap.date}</span>
+                            <span className="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded-full bg-white border border-black/8 text-[#3C3C43]/75">
+                              {snap.trigger === 'shift_close'
+                                ? 'Shift Close'
+                                : snap.trigger === 'auto_daily'
+                                  ? 'Auto Daily'
+                                  : 'Manual'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#3C3C43]/70 tabular-nums mt-0.5">
+                            Total {formatLkr(snap.report.grandTotalLkr)} · Cash {formatLkr(snap.report.cashCollectedLkr)} · Card {formatLkr(snap.report.cardCollectedLkr)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void printThermalDocument(data.restaurant.printerConfig, {
+                                kind: 'z_report',
+                                report: snap.report,
+                              }).catch((err) => handleApiError(err, 'Z-Report print failed.'))
+                            }
+                            title="Print Z-Report"
+                            className="w-7 h-7 rounded-full bg-white border border-black/10 hover:bg-[#E5E5EA] flex items-center justify-center cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadAdminZReportCsv(snap.report)}
+                            className="h-7 px-2.5 rounded-full bg-white border border-black/10 hover:bg-[#E5E5EA] text-[10px] font-semibold cursor-pointer"
+                          >
+                            CSV
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const blob = new Blob([JSON.stringify(snap.report, null, 2)], {
+                                type: 'application/json',
+                              });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `z-report-${data.restaurant.slug}-${snap.date}.json`;
+                              a.click();
+                              URL.revokeObjectURL(url);
+                            }}
+                            className="h-7 px-2.5 rounded-full bg-white border border-black/10 hover:bg-[#E5E5EA] text-[10px] font-semibold cursor-pointer"
+                          >
+                            JSON
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

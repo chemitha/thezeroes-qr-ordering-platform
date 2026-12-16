@@ -21,6 +21,7 @@ import type {
   TableAccessRequest,
   TableRequest,
   TableSession,
+  ZReportSnapshot,
 } from '../src/shared/types.js';
 import {
   isOpaqueQrUid,
@@ -100,6 +101,7 @@ export interface DatabaseState {
   adminNotifications?: AdminNotification[];
   backupSnapshots?: Array<BackupMeta & { contentJson: string }>;
   cashShifts?: CashShiftRecord[];
+  zReportSnapshots?: ZReportSnapshot[];
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
@@ -1192,6 +1194,18 @@ function createInitialSeedState(): DatabaseState {
       createdAt: nowIso,
     },
     {
+      id: 'usr-cr-cashier',
+      restaurantId: 'rest-ceylon-roast',
+      name: 'Nethmi Silva',
+      email: 'cashier@ceylonroast.lk',
+      role: 'cashier',
+      serviceScope: 'both',
+      active: true,
+      emailVerified: true,
+      passwordHash: hashPassword('demo-cashier'),
+      createdAt: nowIso,
+    },
+    {
       id: 'usr-ks-owner',
       restaurantId: 'rest-kandy-spice',
       name: 'Tharindu Bandara',
@@ -1281,6 +1295,29 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   }
   if (!Array.isArray(state.cashShifts)) {
     state.cashShifts = [];
+    changed = true;
+  }
+  if (!Array.isArray(state.zReportSnapshots)) {
+    state.zReportSnapshots = [];
+    changed = true;
+  }
+  // Ensure demo Cashier account exists for Ceylon Roast on existing Postgres DBs
+  if (
+    state.restaurants.some((r) => r.id === 'rest-ceylon-roast') &&
+    !state.users.some((u) => u.email.toLowerCase() === 'cashier@ceylonroast.lk')
+  ) {
+    state.users.push({
+      id: 'usr-cr-cashier',
+      restaurantId: 'rest-ceylon-roast',
+      name: 'Nethmi Silva',
+      email: 'cashier@ceylonroast.lk',
+      role: 'cashier',
+      serviceScope: 'both',
+      active: true,
+      emailVerified: true,
+      passwordHash: hashPassword('demo-cashier'),
+      createdAt: new Date().toISOString(),
+    });
     changed = true;
   }
   if (!state.superAdminSecurity || typeof state.superAdminSecurity !== 'object') {

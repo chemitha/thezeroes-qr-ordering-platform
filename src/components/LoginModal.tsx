@@ -48,6 +48,12 @@ const DEMO_ACCOUNTS = [
     pass: 'demo-waiter',
   },
   {
+    label: 'Ceylon Roast Cashier',
+    role: 'Counter POS & Drawer',
+    email: 'cashier@ceylonroast.lk',
+    pass: 'demo-cashier',
+  },
+  {
     label: 'Kandy Spice Owner',
     role: 'Tenant 2 Admin',
     email: 'owner@kandyspice.lk',

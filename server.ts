@@ -69,6 +69,7 @@ import type {
   TableSession,
   UserRole,
   WsEvent,
+  ZReportSnapshot,
 } from './src/shared/types.js';
 import {
   hashPassword,
@@ -4587,6 +4588,10 @@ ${compactItems}`;
         cardAmountLkr?: number;
         totalAmountLkr?: number;
       };
+      if (paymentMethod !== 'cash' && paymentMethod !== 'card' && paymentMethod !== 'split') {
+        res.status(400).json({ error: 'Please select Cash, Card, or Split payment before closing.' });
+        return;
+      }
       const tableRecord = db.tables.find((t) => t.id === session.tableId);
       const sessionOrders = db.orders.filter(
         (o) =>
@@ -4613,8 +4618,7 @@ ${compactItems}`;
         typeof totalAmountLkr === 'number' && Number.isFinite(totalAmountLkr) && totalAmountLkr >= 0
           ? Math.round(totalAmountLkr)
           : computedBill.grandTotal;
-      const method: PaymentMethod =
-        paymentMethod === 'card' || paymentMethod === 'split' ? paymentMethod : 'cash';
+      const method: PaymentMethod = paymentMethod;
       let cashPart = finalTotal;
       let cardPart = 0;
       if (method === 'card') {
@@ -4819,6 +4823,31 @@ ${compactItems}`;
     },
   );
 
+  app.delete(
+    '/api/tenant/cash-shifts/:id/movements/:movId',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const shift = (db.cashShifts ?? []).find(
+        (s) => s.id === req.params.id && s.restaurantId === restaurantId && s.status === 'open',
+      );
+      if (!shift) {
+        res.status(404).json({ error: 'Open cash shift not found.' });
+        return;
+      }
+      const before = shift.movements.length;
+      shift.movements = shift.movements.filter((m) => m.id !== req.params.movId);
+      if (shift.movements.length === before) {
+        res.status(404).json({ error: 'Cash movement not found.' });
+        return;
+      }
+      saveDb(db);
+      res.json({ shift });
+    },
+  );
+
   app.post(
     '/api/tenant/cash-shifts/:id/close',
     requireAuth(['restaurant_owner', 'cashier']),
@@ -4864,6 +4893,10 @@ ${compactItems}`;
       shift.varianceLkr = counted - expectedCashLkr;
       if (typeof closingNote === 'string' && closingNote.trim()) {
         shift.closingNote = closingNote.trim().slice(0, 300);
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      if (restaurant) {
+        saveZReportSnapshot(db, restaurant, toColomboDateStr(nowIso), 'shift_close');
       }
       saveDb(db);
       res.json({ shift });
@@ -4919,10 +4952,157 @@ ${compactItems}`;
       shift.reconciledAt = new Date().toISOString();
       shift.reconciliationNote =
         String(note ?? '').trim().slice(0, 300) || 'Reviewed & reconciled by Owner';
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      if (restaurant) {
+        saveZReportSnapshot(db, restaurant, toColomboDateStr(shift.openedAt), 'shift_close');
+      }
       saveDb(db);
       res.json({ shift });
     },
   );
+
+  const COLOMBO_OFFSET_MS = 330 * 60 * 1000;
+  const toColomboDateStr = (isoOrMs: string | number = Date.now()): string => {
+    const ms = typeof isoOrMs === 'number' ? isoOrMs : Date.parse(isoOrMs);
+    const safeMs = Number.isFinite(ms) ? ms : Date.now();
+    return new Date(safeMs + COLOMBO_OFFSET_MS).toISOString().slice(0, 10);
+  };
+
+  const buildDailyZReport = (
+    db: ReturnType<typeof loadDb>,
+    restaurant: Restaurant,
+    dateStr: string,
+  ): DailyZReport => {
+    const restaurantId = restaurant.id;
+    const dayOrders = db.orders.filter(
+      (o) =>
+        o.restaurantId === restaurantId &&
+        !o.isSandbox &&
+        toColomboDateStr(o.createdAt) === dateStr,
+    );
+    const validOrders = dayOrders.filter((o) => o.status !== 'cancelled');
+    const cancelledOrders = dayOrders.filter((o) => o.status === 'cancelled');
+
+    const grossFoodLkr = validOrders.reduce((s, o) => s + o.subtotal, 0);
+    const cancelledValueLkr = cancelledOrders.reduce((s, o) => s + o.subtotal, 0);
+
+    const daySessions = db.tableSessions.filter(
+      (s) =>
+        s.restaurantId === restaurantId &&
+        !s.isSandbox &&
+        toColomboDateStr(s.settlement?.settledAt ?? s.closedAt ?? s.createdAt) === dateStr,
+    );
+    let roomChargesLkr = 0;
+    let serviceChargeLkr = 0;
+    let vatLkr = 0;
+    let cashCollectedLkr = 0;
+    let cardCollectedLkr = 0;
+    let settledBillsCount = 0;
+
+    for (const s of daySessions) {
+      const tbl = db.tables.find((t) => t.id === s.tableId);
+      const isRoom = normalizeLocationType(s.locationType, s.tableNumber) === 'room';
+      const sOrders = validOrders.filter((o) => o.tableId === s.tableId);
+      const sFood = sOrders.reduce((sum, o) => sum + o.subtotal, 0);
+      const bill = calculateFinalBill({
+        foodSubtotal: sFood,
+        isRoom,
+        roomRateLkr: tbl?.roomRateLkr ?? 0,
+        roomRateUnit: tbl?.roomRateUnit ?? 'per_night',
+        nights: s.nights ?? 1,
+        serviceChargePercent: s.waiveServiceCharge
+          ? 0
+          : (restaurant.billingConfig?.serviceChargePercent ?? 0),
+        vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+        applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
+      });
+      if (s.status === 'closed' && s.settlement) {
+        settledBillsCount += 1;
+        cashCollectedLkr += s.settlement.cashAmountLkr;
+        cardCollectedLkr += s.settlement.cardAmountLkr;
+        roomChargesLkr += bill.roomCharge;
+        serviceChargeLkr += bill.serviceCharge;
+        vatLkr += bill.vat;
+      }
+    }
+
+    if (settledBillsCount === 0 && grossFoodLkr > 0) {
+      const est = calculateFinalBill({
+        foodSubtotal: grossFoodLkr,
+        isRoom: false,
+        serviceChargePercent: restaurant.billingConfig?.serviceChargePercent ?? 0,
+        vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+      });
+      serviceChargeLkr = est.serviceCharge;
+      vatLkr = est.vat;
+    }
+
+    const grandTotalLkr = grossFoodLkr + roomChargesLkr + serviceChargeLkr + vatLkr;
+    const unsettledOpenLkr = Math.max(0, grandTotalLkr - (cashCollectedLkr + cardCollectedLkr));
+
+    const itemTotals = new Map<string, { name: string; quantity: number; revenueLkr: number }>();
+    for (const o of validOrders) {
+      for (const it of o.items) {
+        const prev = itemTotals.get(it.name) ?? { name: it.name, quantity: 0, revenueLkr: 0 };
+        prev.quantity += it.quantity;
+        prev.revenueLkr += it.lineTotal;
+        itemTotals.set(it.name, prev);
+      }
+    }
+    const topItems = Array.from(itemTotals.values())
+      .sort((a, b) => b.revenueLkr - a.revenueLkr)
+      .slice(0, 10);
+
+    const dayShifts = (db.cashShifts ?? []).filter(
+      (sh) => sh.restaurantId === restaurantId && toColomboDateStr(sh.openedAt) === dateStr,
+    );
+
+    return {
+      date: dateStr,
+      restaurantName: restaurant.name,
+      totalOrders: dayOrders.length,
+      cancelledOrders: cancelledOrders.length,
+      cancelledValueLkr,
+      grossFoodLkr,
+      roomChargesLkr,
+      serviceChargeLkr,
+      vatLkr,
+      grandTotalLkr,
+      cashCollectedLkr,
+      cardCollectedLkr,
+      unsettledOpenLkr,
+      settledBillsCount,
+      topItems,
+      shifts: dayShifts,
+    };
+  };
+
+  const saveZReportSnapshot = (
+    db: ReturnType<typeof loadDb>,
+    restaurant: Restaurant,
+    dateStr: string,
+    trigger: ZReportSnapshot['trigger'],
+  ): ZReportSnapshot => {
+    if (!Array.isArray(db.zReportSnapshots)) db.zReportSnapshots = [];
+    const report = buildDailyZReport(db, restaurant, dateStr);
+    const snap: ZReportSnapshot = {
+      id: `zrep-${restaurant.id}-${dateStr}`,
+      restaurantId: restaurant.id,
+      date: dateStr,
+      savedAt: new Date().toISOString(),
+      trigger,
+      report,
+    };
+    const others = db.zReportSnapshots.filter(
+      (z) => !(z.restaurantId === restaurant.id && z.date === dateStr),
+    );
+    const restSnaps = [snap, ...others.filter((z) => z.restaurantId === restaurant.id)]
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 60);
+    const otherRests = others.filter((z) => z.restaurantId !== restaurant.id);
+    db.zReportSnapshots = [...restSnaps, ...otherRests];
+    return snap;
+  };
 
   app.get(
     '/api/tenant/z-report',
@@ -4935,107 +5115,55 @@ ${compactItems}`;
       const dateStr =
         typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
           ? req.query.date
-          : new Date().toISOString().slice(0, 10);
-
-      const dayOrders = db.orders.filter(
-        (o) => o.restaurantId === restaurantId && !o.isSandbox && o.createdAt.slice(0, 10) === dateStr,
-      );
-      const validOrders = dayOrders.filter((o) => o.status !== 'cancelled');
-      const cancelledOrders = dayOrders.filter((o) => o.status === 'cancelled');
-
-      const grossFoodLkr = validOrders.reduce((s, o) => s + o.subtotal, 0);
-      const cancelledValueLkr = cancelledOrders.reduce((s, o) => s + o.subtotal, 0);
-
-      const daySessions = db.tableSessions.filter(
-        (s) =>
-          s.restaurantId === restaurantId &&
-          !s.isSandbox &&
-          (s.closedAt ?? s.createdAt).slice(0, 10) === dateStr,
-      );
-      let roomChargesLkr = 0;
-      let serviceChargeLkr = 0;
-      let vatLkr = 0;
-      let cashCollectedLkr = 0;
-      let cardCollectedLkr = 0;
-      let settledBillsCount = 0;
-
-      for (const s of daySessions) {
-        const tbl = db.tables.find((t) => t.id === s.tableId);
-        const isRoom = normalizeLocationType(s.locationType, s.tableNumber) === 'room';
-        const sOrders = validOrders.filter((o) => o.tableId === s.tableId);
-        const sFood = sOrders.reduce((sum, o) => sum + o.subtotal, 0);
-        const bill = calculateFinalBill({
-          foodSubtotal: sFood,
-          isRoom,
-          roomRateLkr: tbl?.roomRateLkr ?? 0,
-          roomRateUnit: tbl?.roomRateUnit ?? 'per_night',
-          nights: s.nights ?? 1,
-          serviceChargePercent: s.waiveServiceCharge
-            ? 0
-            : (restaurant.billingConfig?.serviceChargePercent ?? 0),
-          vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
-          applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
-        });
-        if (s.status === 'closed' && s.settlement) {
-          settledBillsCount += 1;
-          cashCollectedLkr += s.settlement.cashAmountLkr;
-          cardCollectedLkr += s.settlement.cardAmountLkr;
-          roomChargesLkr += bill.roomCharge;
-          serviceChargeLkr += bill.serviceCharge;
-          vatLkr += bill.vat;
-        }
-      }
-
-      if (settledBillsCount === 0 && grossFoodLkr > 0) {
-        const est = calculateFinalBill({
-          foodSubtotal: grossFoodLkr,
-          isRoom: false,
-          serviceChargePercent: restaurant.billingConfig?.serviceChargePercent ?? 0,
-          vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
-        });
-        serviceChargeLkr = est.serviceCharge;
-        vatLkr = est.vat;
-      }
-
-      const grandTotalLkr = grossFoodLkr + roomChargesLkr + serviceChargeLkr + vatLkr;
-      const unsettledOpenLkr = Math.max(0, grandTotalLkr - (cashCollectedLkr + cardCollectedLkr));
-
-      const itemTotals = new Map<string, { name: string; quantity: number; revenueLkr: number }>();
-      for (const o of validOrders) {
-        for (const it of o.items) {
-          const prev = itemTotals.get(it.name) ?? { name: it.name, quantity: 0, revenueLkr: 0 };
-          prev.quantity += it.quantity;
-          prev.revenueLkr += it.lineTotal;
-          itemTotals.set(it.name, prev);
-        }
-      }
-      const topItems = Array.from(itemTotals.values())
-        .sort((a, b) => b.revenueLkr - a.revenueLkr)
-        .slice(0, 10);
-
-      const dayShifts = (db.cashShifts ?? []).filter(
-        (sh) => sh.restaurantId === restaurantId && sh.openedAt.slice(0, 10) === dateStr,
-      );
-
-      const report: DailyZReport = {
-        date: dateStr,
-        restaurantName: restaurant.name,
-        totalOrders: dayOrders.length,
-        cancelledOrders: cancelledOrders.length,
-        cancelledValueLkr,
-        grossFoodLkr,
-        roomChargesLkr,
-        serviceChargeLkr,
-        vatLkr,
-        grandTotalLkr,
-        cashCollectedLkr,
-        cardCollectedLkr,
-        unsettledOpenLkr,
-        settledBillsCount,
-        topItems,
-        shifts: dayShifts,
-      };
+          : toColomboDateStr(Date.now());
+      const report = buildDailyZReport(db, restaurant, dateStr);
       res.json({ report });
+    },
+  );
+
+  app.get(
+    '/api/tenant/z-reports',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      // Auto-archive yesterday's Z-Report if any orders or shifts happened and no snapshot exists yet
+      const yesterday = toColomboDateStr(Date.now() - 86400000);
+      const hasYesterdaySnap = (db.zReportSnapshots ?? []).some(
+        (z) => z.restaurantId === restaurantId && z.date === yesterday,
+      );
+      if (!hasYesterdaySnap) {
+        const yRep = buildDailyZReport(db, restaurant, yesterday);
+        if (yRep.totalOrders > 0 || yRep.shifts.length > 0 || yRep.settledBillsCount > 0) {
+          saveZReportSnapshot(db, restaurant, yesterday, 'auto_daily');
+          saveDb(db);
+        }
+      }
+      const snapshots = (db.zReportSnapshots ?? [])
+        .filter((z) => z.restaurantId === restaurantId)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      res.json({ snapshots });
+    },
+  );
+
+  app.post(
+    '/api/tenant/z-reports/snapshot',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const rawDate = (req.body ?? {}).date;
+      const dateStr =
+        typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+          ? rawDate
+          : toColomboDateStr(Date.now());
+      const snapshot = saveZReportSnapshot(db, restaurant, dateStr, 'manual');
+      saveDb(db);
+      res.status(201).json({ snapshot });
     },
   );
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  Archive,
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
@@ -9,6 +10,8 @@ import {
   FileText,
   Printer,
   Receipt,
+  Save,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -29,6 +32,7 @@ import type {
   Restaurant,
   TableSession,
   ThemePreference,
+  ZReportSnapshot,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { printThermalDocument } from '../utils/thermalPrinter';
@@ -81,13 +85,15 @@ export function CashierView({
     expectedCashLkr: number;
   } | null>(null);
   const [zReport, setZReport] = useState<DailyZReport | null>(null);
+  const [zSnapshots, setZSnapshots] = useState<ZReportSnapshot[]>([]);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Settle Bill modal
   const [selectedSession, setSelectedSession] = useState<TableSession | null>(null);
-  const [settleMethod, setSettleMethod] = useState<PaymentMethod>('cash');
+  const [settleMethod, setSettleMethod] = useState<PaymentMethod | null>(null);
   const [settleCashInput, setSettleCashInput] = useState('');
   const [settleBusy, setSettleBusy] = useState(false);
 
@@ -104,7 +110,7 @@ export function CashierView({
 
   const loadAll = useCallback(async () => {
     try {
-      const [wsRes, shiftRes, zRes] = await Promise.all([
+      const [wsRes, shiftRes, zRes, archiveRes] = await Promise.all([
         apiRequest<{
           restaurant: Restaurant;
           orders: Order[];
@@ -124,6 +130,9 @@ export function CashierView({
         apiRequest<{ report: DailyZReport }>('/api/tenant/z-report', {
           token: session.token,
         }),
+        apiRequest<{ snapshots: ZReportSnapshot[] }>('/api/tenant/z-reports', {
+          token: session.token,
+        }).catch(() => ({ snapshots: [] as ZReportSnapshot[] })),
       ]);
       setRestaurant(wsRes.restaurant);
       setOrders(wsRes.orders);
@@ -132,6 +141,7 @@ export function CashierView({
       setOpenShift(shiftRes.openShift);
       setLiveSummary(shiftRes.liveSummary);
       setZReport(zRes.report);
+      setZSnapshots(archiveRes.snapshots ?? []);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load cashier workspace.');
     } finally {
@@ -183,41 +193,122 @@ export function CashierView({
   };
 
   const handleSettleSelected = async () => {
-    if (!selectedSession) return;
-    const { bill } = computeSessionBill(selectedSession);
+    if (!selectedSession || !settleMethod) return;
+    const closingSession = selectedSession;
+    const chosenMethod = settleMethod;
+    const { bill } = computeSessionBill(closingSession);
     const total = bill.grandTotal;
     const cashPart =
-      settleMethod === 'card'
+      chosenMethod === 'card'
         ? 0
-        : settleMethod === 'split'
+        : chosenMethod === 'split'
           ? Math.max(0, Math.min(total, Math.round(Number(settleCashInput) || 0)))
           : total;
     const cardPart = Math.max(0, total - cashPart);
     setSettleBusy(true);
     setErrorMsg(null);
     try {
-      await apiRequest(`/api/tenant/table-sessions/${encodeURIComponent(selectedSession.id)}/close`, {
+      await apiRequest(`/api/tenant/table-sessions/${encodeURIComponent(closingSession.id)}/close`, {
         method: 'POST',
         token: session.token,
         body: {
-          paymentMethod: settleMethod,
+          paymentMethod: chosenMethod,
           cashAmountLkr: cashPart,
           cardAmountLkr: cardPart,
           totalAmountLkr: total,
         },
       });
+      // Immediately update UI and close modal so it never hangs on background reloads
+      setTableSessions((prev) => prev.filter((s) => s.id !== closingSession.id));
       setBanner(
-        `Settled ${formatLocationTitle(selectedSession.locationType, selectedSession.tableNumber)} (${formatLkr(total)} · ${settleMethod.toUpperCase()}).`,
+        `Settled ${formatLocationTitle(closingSession.locationType, closingSession.tableNumber)} (${formatLkr(total)} · ${chosenMethod.toUpperCase()}).`,
       );
       setSelectedSession(null);
-      setSettleMethod('cash');
+      setSettleMethod(null);
       setSettleCashInput('');
-      await loadAll();
+      setSettleBusy(false);
+      void loadAll();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to settle bill.');
-    } finally {
       setSettleBusy(false);
     }
+  };
+
+  const handleDeleteMovement = async (movementId: string) => {
+    if (!openShift) return;
+    setShiftBusy(true);
+    setErrorMsg(null);
+    try {
+      await apiRequest(
+        `/api/tenant/cash-shifts/${encodeURIComponent(openShift.id)}/movements/${encodeURIComponent(movementId)}`,
+        {
+          method: 'DELETE',
+          token: session.token,
+        },
+      );
+      setBanner('Cash movement removed from current shift.');
+      void loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not remove cash movement.');
+    } finally {
+      setShiftBusy(false);
+    }
+  };
+
+  const handleSaveSnapshotNow = async () => {
+    setSnapshotBusy(true);
+    setErrorMsg(null);
+    try {
+      await apiRequest('/api/tenant/z-reports/snapshot', {
+        method: 'POST',
+        token: session.token,
+        body: { date: zReport?.date },
+      });
+      setBanner(`Saved Z-Report snapshot for ${zReport?.date ?? 'today'} to archive.`);
+      void loadAll();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not save Z-Report snapshot.');
+    } finally {
+      setSnapshotBusy(false);
+    }
+  };
+
+  const downloadZReportJson = (report: DailyZReport) => {
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `z-report-${report.date}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadZReportCsv = (report: DailyZReport) => {
+    const rows = [
+      ['Metric', 'Value (LKR / Count)'],
+      ['Date', report.date],
+      ['Property', report.restaurantName],
+      ['Total Orders', String(report.totalOrders)],
+      ['Cancelled Orders', String(report.cancelledOrders)],
+      ['Cancelled Value (LKR)', String(report.cancelledValueLkr)],
+      ['Settled Bills', String(report.settledBillsCount)],
+      ['Food & Beverage Sales (LKR)', String(report.grossFoodLkr)],
+      ['Room Charges (LKR)', String(report.roomChargesLkr)],
+      ['Service Charge (LKR)', String(report.serviceChargeLkr)],
+      ['VAT (LKR)', String(report.vatLkr)],
+      ['Grand Total Sales (LKR)', String(report.grandTotalLkr)],
+      ['Cash Collected (LKR)', String(report.cashCollectedLkr)],
+      ['Card Collected (LKR)', String(report.cardCollectedLkr)],
+      ['Open / Unsettled Bills (LKR)', String(report.unsettledOpenLkr)],
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `z-report-${report.date}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleOpenShift = async (e: FormEvent) => {
@@ -382,7 +473,16 @@ export function CashierView({
                           {sessionOrders.length} {sessionOrders.length === 1 ? 'order' : 'orders'}
                           {hasUnserved ? ' · Pending items in kitchen' : ' · Ready to settle'}
                         </div>
-                        <div className="text-xl font-extrabold text-black tabular-nums pt-1">
+                        {sessionOrders.length > 0 && (
+                          <div className="text-[11px] text-[#3C3C43]/80 line-clamp-2 leading-snug">
+                            {sessionOrders
+                              .flatMap((o) => o.items.map((it) => `${it.quantity}× ${it.name}`))
+                              .slice(0, 4)
+                              .join(', ')}
+                            {sessionOrders.flatMap((o) => o.items).length > 4 ? ' …' : ''}
+                          </div>
+                        )}
+                        <div className="text-xl font-extrabold text-black tabular-nums pt-0.5">
                           {formatLkr(bill.grandTotal)}
                         </div>
                         {(bill.roomCharge > 0 || bill.serviceCharge > 0 || bill.vat > 0) && (
@@ -423,12 +523,12 @@ export function CashierView({
                           type="button"
                           onClick={() => {
                             setSelectedSession(ts);
-                            setSettleMethod('cash');
+                            setSettleMethod(null);
                             setSettleCashInput('');
                           }}
                           className="flex-1 h-9 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
                         >
-                          Settle Bill
+                          View &amp; Settle
                         </button>
                       </div>
                     </div>
@@ -569,14 +669,26 @@ export function CashierView({
                               {m.recordedByName}
                             </div>
                           </div>
-                          <span
-                            className={`font-bold tabular-nums shrink-0 ${
-                              m.direction === 'out' ? 'text-[#FF3B30]' : 'text-[#15803D]'
-                            }`}
-                          >
-                            {m.direction === 'out' ? '-' : '+'}
-                            {formatLkr(m.amountLkr)}
-                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`font-bold tabular-nums ${
+                                m.direction === 'out' ? 'text-[#FF3B30]' : 'text-[#15803D]'
+                              }`}
+                            >
+                              {m.direction === 'out' ? '-' : '+'}
+                              {formatLkr(m.amountLkr)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={shiftBusy}
+                              onClick={() => void handleDeleteMovement(m.id)}
+                              title="Undo movement"
+                              aria-label="Undo movement"
+                              className="w-6 h-6 rounded-full hover:bg-black/8 text-[#3C3C43]/60 hover:text-[#FF3B30] flex items-center justify-center cursor-pointer disabled:opacity-40"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -602,11 +714,20 @@ export function CashierView({
             {/* Today's Z-Report Quick Card */}
             {zReport && (
               <div className="bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h2 className="text-base font-bold text-black flex items-center gap-2">
                     <FileText className="w-4 h-4 text-[#007AFF]" />
                     Today&apos;s Z-Report ({zReport.date})
                   </h2>
+                  <button
+                    type="button"
+                    disabled={snapshotBusy}
+                    onClick={() => void handleSaveSnapshotNow()}
+                    className="h-7 px-2.5 rounded-full bg-[#007AFF]/10 hover:bg-[#007AFF]/18 text-[#007AFF] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3 h-3" />
+                    {snapshotBusy ? 'Saving...' : 'Save Snapshot'}
+                  </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl bg-[#F2F2F7] p-3">
@@ -640,22 +761,94 @@ export function CashierView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const blob = new Blob([JSON.stringify(zReport, null, 2)], {
-                        type: 'application/json',
-                      });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `z-report-${zReport.date}.json`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                    }}
-                    className="h-9 px-3.5 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    onClick={() => downloadZReportCsv(zReport)}
+                    className="h-9 px-3 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadZReportJson(zReport)}
+                    className="h-9 px-3 rounded-full bg-white border border-black/10 hover:bg-[#F2F2F7] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     JSON
                   </button>
+                </div>
+
+                {/* Saved Daily Z-Reports Archive */}
+                <div className="pt-3 border-t border-black/8 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-black inline-flex items-center gap-1.5">
+                      <Archive className="w-3.5 h-3.5 text-[#3C3C43]/70" />
+                      Saved Daily Z-Reports ({zSnapshots.length})
+                    </span>
+                    <span className="text-[10px] text-[#3C3C43]/60">Auto-saved daily &amp; on shift close</span>
+                  </div>
+                  {zSnapshots.length === 0 ? (
+                    <div className="rounded-xl bg-[#F2F2F7]/70 px-3 py-2.5 text-[11px] text-[#3C3C43]/65">
+                      No archived snapshots yet. Snapshots save automatically when you close a shift or at day end.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                      {zSnapshots.map((snap) => (
+                        <div
+                          key={snap.id}
+                          className="rounded-xl bg-[#F2F2F7]/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-black tabular-nums">{snap.date}</span>
+                              <span className="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded-full bg-white border border-black/8 text-[#3C3C43]/75">
+                                {snap.trigger === 'shift_close'
+                                  ? 'Shift Close'
+                                  : snap.trigger === 'auto_daily'
+                                    ? 'Auto Daily'
+                                    : 'Manual'}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-[#3C3C43]/70 tabular-nums mt-0.5">
+                              Total {formatLkr(snap.report.grandTotalLkr)} · Cash {formatLkr(snap.report.cashCollectedLkr)} · Card {formatLkr(snap.report.cardCollectedLkr)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void printThermalDocument(restaurant?.printerConfig, {
+                                  kind: 'z_report',
+                                  report: snap.report,
+                                }).catch((err) =>
+                                  setErrorMsg(err instanceof Error ? err.message : 'Print failed.'),
+                                )
+                              }
+                              title="Print Z-Report"
+                              className="w-7 h-7 rounded-full bg-white border border-black/10 hover:bg-[#E5E5EA] flex items-center justify-center cursor-pointer"
+                            >
+                              <Printer className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadZReportCsv(snap.report)}
+                              title="Download CSV"
+                              className="h-7 px-2 rounded-full bg-white border border-black/10 hover:bg-[#E5E5EA] text-[10px] font-semibold cursor-pointer"
+                            >
+                              CSV
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadZReportJson(snap.report)}
+                              title="Download JSON"
+                              className="h-7 px-2 rounded-full bg-white border border-black/10 hover:bg-[#E5E5EA] text-[10px] font-semibold cursor-pointer"
+                            >
+                              JSON
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -666,12 +859,16 @@ export function CashierView({
       {/* Settle Bill Modal */}
       <IosSheet
         open={Boolean(selectedSession)}
-        onClose={() => setSelectedSession(null)}
+        onClose={() => {
+          setSelectedSession(null);
+          setSettleMethod(null);
+          setSettleCashInput('');
+        }}
         ariaLabel="Settle Bill"
-        maxWidthClass="sm:max-w-md"
+        maxWidthClass="sm:max-w-lg"
       >
         {selectedSession && (() => {
-          const { hasUnserved, bill } = computeSessionBill(selectedSession);
+          const { tbl, isRoom, sessionOrders, hasUnserved, bill } = computeSessionBill(selectedSession);
           const title = formatLocationTitle(selectedSession.locationType, selectedSession.tableNumber);
           const cashPart = Math.max(
             0,
@@ -679,54 +876,167 @@ export function CashierView({
           );
           const cardPart = Math.max(0, bill.grandTotal - cashPart);
           return (
-            <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold text-black">Settle {title}</h2>
                   <p className="text-xs text-[#3C3C43]/70">
-                    Total due: <strong className="text-black">{formatLkr(bill.grandTotal)}</strong>
+                    PIN <span className="font-mono font-semibold">{selectedSession.code}</span> · {sessionOrders.length}{' '}
+                    {sessionOrders.length === 1 ? 'order' : 'orders'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSession(null)}
-                  className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {restaurant && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void printThermalDocument(restaurant.printerConfig, {
+                          kind: 'bill',
+                          restaurant,
+                          locationTitle: title,
+                          sessionCode: selectedSession.code,
+                          orders: sessionOrders,
+                          bill,
+                          roomRateUnit: tbl?.roomRateUnit,
+                        }).catch((err) =>
+                          setErrorMsg(err instanceof Error ? err.message : 'Receipt print failed.'),
+                        )
+                      }
+                      className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Print Bill
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSession(null);
+                      setSettleMethod(null);
+                      setSettleCashInput('');
+                    }}
+                    className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
+
               {hasUnserved && (
                 <div className="rounded-xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2 text-xs font-medium text-[#C96A00]">
                   Note: Some orders on this table are not marked Served yet.
                 </div>
               )}
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: 'cash', label: 'Cash' },
-                    { id: 'card', label: 'Card' },
-                    { id: 'split', label: 'Split' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setSettleMethod(opt.id);
-                      if (opt.id === 'split' && !settleCashInput) {
-                        setSettleCashInput(String(Math.round(bill.grandTotal / 2)));
-                      }
-                    }}
-                    className={`h-10 rounded-xl text-xs font-semibold cursor-pointer ${
-                      settleMethod === opt.id
-                        ? 'bg-black text-white'
-                        : 'bg-[#F2F2F7] text-[#3C3C43]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+
+              {/* Full Itemized Orders Breakdown */}
+              <div className="rounded-2xl border border-black/8 bg-[#F2F2F7]/50 p-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#3C3C43]/65">
+                  Itemized Bill Breakdown
+                </div>
+                {sessionOrders.length === 0 ? (
+                  <div className="text-xs text-[#3C3C43]/70">No food/beverage orders on this bill.</div>
+                ) : (
+                  <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                    {sessionOrders.map((ord) => (
+                      <div key={ord.id} className="rounded-xl bg-white border border-black/6 p-2.5 space-y-1">
+                        <div className="flex items-center justify-between text-[10px] text-[#3C3C43]/65">
+                          <span className="font-mono font-bold text-black">{ord.orderNumber}</span>
+                          <span className="uppercase font-semibold">{ord.status}</span>
+                        </div>
+                        {ord.items.map((item, idx) => (
+                          <div key={`${ord.id}-${idx}`} className="flex items-start justify-between gap-2 text-xs">
+                            <div className="min-w-0">
+                              <span className="font-semibold text-black">
+                                {item.quantity}× {item.name}
+                              </span>
+                              {item.selectedOptions && item.selectedOptions.length > 0 && (
+                                <div className="text-[10px] text-[#3C3C43]/65">
+                                  + {item.selectedOptions.map((m) => m.choiceLabel).join(', ')}
+                                </div>
+                              )}
+                            </div>
+                            <span className="font-semibold tabular-nums shrink-0 text-black">
+                              {formatLkr(item.lineTotal)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Subtotal / Room / Service Charge / VAT / Grand Total */}
+                <div className="pt-2 border-t border-black/8 space-y-1 text-xs">
+                  <div className="flex justify-between text-[#3C3C43]/80">
+                    <span>Food &amp; Beverage Subtotal</span>
+                    <span className="font-semibold tabular-nums">{formatLkr(bill.foodSubtotal)}</span>
+                  </div>
+                  {isRoom && bill.roomCharge > 0 && (
+                    <div className="flex justify-between text-[#3C3C43]/80">
+                      <span>
+                        Room Stay ({tbl?.roomRateUnit === 'fixed_stay' ? 'Fixed stay' : `${selectedSession.nights ?? 1} night${(selectedSession.nights ?? 1) === 1 ? '' : 's'} × ${formatLkr(tbl?.roomRateLkr ?? 0)}`})
+                      </span>
+                      <span className="font-semibold tabular-nums">{formatLkr(bill.roomCharge)}</span>
+                    </div>
+                  )}
+                  {bill.serviceCharge > 0 && (
+                    <div className="flex justify-between text-[#3C3C43]/80">
+                      <span>Service Charge ({bill.serviceChargePercent}%)</span>
+                      <span className="font-semibold tabular-nums">{formatLkr(bill.serviceCharge)}</span>
+                    </div>
+                  )}
+                  {bill.vat > 0 && (
+                    <div className="flex justify-between text-[#3C3C43]/80">
+                      <span>VAT ({bill.vatPercent}%)</span>
+                      <span className="font-semibold tabular-nums">{formatLkr(bill.vat)}</span>
+                    </div>
+                  )}
+                  <div className="pt-1.5 border-t border-black/8 flex justify-between text-sm font-extrabold text-black">
+                    <span>Grand Total Due</span>
+                    <span className="tabular-nums">{formatLkr(bill.grandTotal)}</span>
+                  </div>
+                </div>
               </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-[#3C3C43]">
+                  Select Payment Method <span className="text-[#FF3B30]">*</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'cash', label: 'Cash' },
+                      { id: 'card', label: 'Card' },
+                      { id: 'split', label: 'Split' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSettleMethod(opt.id);
+                        if (opt.id === 'split' && !settleCashInput) {
+                          setSettleCashInput(String(Math.round(bill.grandTotal / 2)));
+                        }
+                      }}
+                      className={`h-10 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                        settleMethod === opt.id
+                          ? 'bg-black text-white'
+                          : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(settleMethod === 'cash' || settleMethod === 'split') && !openShift && (
+                <div className="rounded-xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2 text-[11px] font-medium text-[#C96A00]">
+                  Tip: No Cash Drawer Shift is open. Start a shift on the right to track this cash in your drawer count.
+                </div>
+              )}
+
               {settleMethod === 'split' && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -752,13 +1062,18 @@ export function CashierView({
                   </div>
                 </div>
               )}
+
               <button
                 type="button"
-                disabled={settleBusy}
+                disabled={settleBusy || !settleMethod}
                 onClick={() => void handleSettleSelected()}
-                className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-50 ios-press"
+                className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
               >
-                {settleBusy ? 'Settling...' : `Mark Paid (${formatLkr(bill.grandTotal)}) · Close`}
+                {settleBusy
+                  ? 'Settling...'
+                  : !settleMethod
+                    ? 'Select Payment Method to Settle'
+                    : `Mark Paid (${formatLkr(bill.grandTotal)} · ${settleMethod.toUpperCase()}) · Close`}
               </button>
             </div>
           );

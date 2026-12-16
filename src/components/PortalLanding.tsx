@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Smartphone,
   UtensilsCrossed,
+  Wallet,
 } from 'lucide-react';
 import {
   formatServiceModeLabel,
@@ -226,6 +227,19 @@ export function PortalLanding({
               className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               Waiter
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                session?.user.role === 'cashier' || session?.user.role === 'restaurant_owner'
+                  ? onNavigate('/cashier')
+                  : demoMode
+                    ? handleLaunchRole('nav-cashier', 'cashier@ceylonroast.lk', 'demo-cashier', '/cashier')
+                    : onNavigate('/cashier')
+              }
+              className="px-3.5 h-8 rounded-full hover:bg-white hover:text-black keep-white-hover transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Cashier
             </button>
             <button
               type="button"
@@ -496,7 +510,7 @@ export function PortalLanding({
             </p>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
             {/* Kitchen Display */}
             <div className="bg-white rounded-[22px] ios-shadow-card p-6 flex flex-col justify-between">
               <div>
@@ -544,6 +558,31 @@ export function PortalLanding({
                 className="mt-6 w-full h-11 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
               >
                 {busyRole === 'card-waiter' ? 'Opening...' : demoMode ? 'Launch Runner Screen' : 'Sign In to Waiter'}
+              </button>
+            </div>
+
+            {/* Cashier / Counter POS */}
+            <div className="bg-white rounded-[22px] ios-shadow-card p-6 flex flex-col justify-between">
+              <div>
+                <div className="w-11 h-11 rounded-[14px] bg-[#34C759]/15 text-[#248A3D] flex items-center justify-center mb-4">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <h3 className="text-[17px] font-bold tracking-[-0.01em] text-black">Cashier &amp; Counter POS</h3>
+                <p className="text-[14px] text-[#3C3C43]/75 mt-1.5 leading-[1.45]">
+                  Itemized open bills, Cash/Card/Split settlement, cash drawer shift counts, and daily Z-Reports.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={busyRole !== null}
+                onClick={() =>
+                  demoMode
+                    ? handleLaunchRole('card-cashier', 'cashier@ceylonroast.lk', 'demo-cashier', '/cashier')
+                    : onNavigate('/cashier')
+                }
+                className="mt-6 w-full h-11 px-4 rounded-full bg-[#34C759] hover:bg-[#2DB34E] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
+              >
+                {busyRole === 'card-cashier' ? 'Opening...' : demoMode ? 'Launch Counter POS' : 'Sign In to Cashier'}
               </button>
             </div>
 

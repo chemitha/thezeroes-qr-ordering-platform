@@ -18,6 +18,7 @@ import {
   Share2,
   ShieldCheck,
   UtensilsCrossed,
+  Wallet,
   X,
 } from 'lucide-react';
 import { formatStaffScopeLabel } from '../../shared/orderLogic';
@@ -539,6 +540,23 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
                   >
                     <Bell className="w-3.5 h-3.5" />
                     Waiter
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onNavigate('/cashier');
+                    }}
+                    className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer ${
+                      currentPath === '/cashier'
+                        ? 'bg-[#34C759]/15 text-[#248A3D]'
+                        : isDark
+                          ? 'bg-white/6 hover:bg-white/12'
+                          : 'bg-[#F2F2F7] hover:bg-[#E5E5EA]'
+                    }`}
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    Cashier
                   </button>
                   <button
                     type="button"
