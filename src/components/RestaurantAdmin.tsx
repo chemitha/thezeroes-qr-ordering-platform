@@ -4193,6 +4193,88 @@ export function RestaurantAdmin({
                 </div>
               </form>
 
+              {/* Bill Settlement Permissions (Auto-saving Toggles) */}
+              <div className="bg-white rounded-[22px] border border-black/8 p-6 space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-black">
+                    Bill Settlement Permissions
+                  </h2>
+                  <p className="text-xs text-[#3C3C43]/70">
+                    Choose which staff roles can mark bills as paid and close table/room sessions. Property Owners can always settle bills.
+                  </p>
+                </div>
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-4 rounded-2xl bg-[#F2F2F7] px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-black">
+                        Waiters &amp; Room Runners can settle bills
+                      </div>
+                      <div className="text-[11px] text-[#3C3C43]/70">
+                        Allow waiters to select Cash / Card / Split and click &ldquo;Bill Paid · Close&rdquo;. Turn off if only your Cashier counter handles payments.
+                      </div>
+                    </div>
+                    <IosSwitch
+                      checked={data.restaurant.billingConfig?.allowWaiterBillSettle !== false}
+                      disabled={billingBusy}
+                      ariaLabel="Allow Waiters to settle bills"
+                      onToggle={() => {
+                        const nextVal = data.restaurant.billingConfig?.allowWaiterBillSettle === false;
+                        setBillingBusy(true);
+                        void apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                          method: 'PATCH',
+                          token: session.token,
+                          body: { billingConfig: { allowWaiterBillSettle: nextVal } },
+                        })
+                          .then((res) => {
+                            setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+                            setStatusNotice({
+                              message: nextVal
+                                ? 'Waiters can now settle bills from the Waiter screen.'
+                                : 'Waiter bill settlement disabled — bills must be settled at Cashier or by Owner.',
+                            });
+                          })
+                          .catch((err) => handleApiError(err, 'Could not update Waiter bill permission.'))
+                          .finally(() => setBillingBusy(false));
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-4 rounded-2xl bg-[#F2F2F7] px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-black">
+                        Cashiers (Counter POS) can settle bills
+                      </div>
+                      <div className="text-[11px] text-[#3C3C43]/70">
+                        Allow Cashier accounts to settle open table &amp; room bills in Counter POS.
+                      </div>
+                    </div>
+                    <IosSwitch
+                      checked={data.restaurant.billingConfig?.allowCashierBillSettle !== false}
+                      disabled={billingBusy}
+                      ariaLabel="Allow Cashiers to settle bills"
+                      onToggle={() => {
+                        const nextVal = data.restaurant.billingConfig?.allowCashierBillSettle === false;
+                        setBillingBusy(true);
+                        void apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                          method: 'PATCH',
+                          token: session.token,
+                          body: { billingConfig: { allowCashierBillSettle: nextVal } },
+                        })
+                          .then((res) => {
+                            setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+                            setStatusNotice({
+                              message: nextVal
+                                ? 'Cashiers can now settle bills from Counter POS.'
+                                : 'Cashier bill settlement disabled — only permitted roles can settle bills.',
+                            });
+                          })
+                          .catch((err) => handleApiError(err, 'Could not update Cashier bill permission.'))
+                          .finally(() => setBillingBusy(false));
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Optional Thermal Printer Integration */}
               <form
                 onSubmit={handleSavePrinterConfig}

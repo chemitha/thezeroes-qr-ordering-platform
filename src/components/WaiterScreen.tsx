@@ -1417,128 +1417,163 @@ export function WaiterScreen({
                       </span>
                     </div>
 
-                    {/* 1-Tap Payment Method Selector */}
-                    <div className="space-y-2 pb-1">
-                      <div className="text-[11px] font-semibold text-[#3C3C43]/75">
-                        Select Payment Method <span className="text-[#FF3B30]">*</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(
-                          [
-                            { id: 'cash', label: 'Cash' },
-                            { id: 'card', label: 'Card' },
-                            { id: 'split', label: 'Split' },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => {
-                              setSettleMethod(opt.id);
-                              if (opt.id === 'split' && !settleCashInput) {
-                                setSettleCashInput(String(Math.round(bill.grandTotal / 2)));
-                              }
-                            }}
-                            className={`h-9 rounded-xl text-xs font-semibold cursor-pointer transition ${
-                              settleMethod === opt.id
-                                ? 'bg-black text-white'
-                                : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                      {settleMethod === 'split' && (() => {
-                        const cashPart = Math.max(
-                          0,
-                          Math.min(bill.grandTotal, Math.round(Number(settleCashInput) || 0)),
-                        );
-                        const cardPart = Math.max(0, bill.grandTotal - cashPart);
-                        return (
-                          <div className="grid grid-cols-2 gap-2 text-xs pt-0.5">
-                            <div>
-                              <label className="block text-[10px] font-semibold text-[#3C3C43]/70 mb-0.5">
-                                Cash Paid (LKR)
-                              </label>
-                              <input
-                                type="number"
-                                min={0}
-                                max={bill.grandTotal}
-                                value={settleCashInput}
-                                onChange={(e) => setSettleCashInput(e.target.value)}
-                                className="w-full h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs font-semibold tabular-nums"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-semibold text-[#3C3C43]/70 mb-0.5">
-                                Card Remainder
-                              </label>
-                              <div className="h-9 px-3 rounded-xl bg-[#F2F2F7]/70 border border-black/6 flex items-center text-xs font-bold tabular-nums text-black">
-                                {formatLkr(cardPart)}
-                              </div>
-                            </div>
+                    {/* 1-Tap Payment Method Selector & Bill Settle Action */}
+                    {effectiveActor.role === 'restaurant_owner' ||
+                    restaurant?.billingConfig?.allowWaiterBillSettle !== false ? (
+                      <>
+                        <div className="space-y-2 pb-1">
+                          <div className="text-[11px] font-semibold text-[#3C3C43]/75">
+                            Select Payment Method <span className="text-[#FF3B30]">*</span>
                           </div>
-                        );
-                      })()}
-                    </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                { id: 'cash', label: 'Cash' },
+                                { id: 'card', label: 'Card' },
+                                { id: 'split', label: 'Split' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setSettleMethod(opt.id);
+                                  if (opt.id === 'split' && !settleCashInput) {
+                                    setSettleCashInput(String(Math.round(bill.grandTotal / 2)));
+                                  }
+                                }}
+                                className={`h-9 rounded-xl text-xs font-semibold cursor-pointer transition ${
+                                  settleMethod === opt.id
+                                    ? 'bg-black text-white'
+                                    : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                          {settleMethod === 'split' && (() => {
+                            const cashPart = Math.max(
+                              0,
+                              Math.min(bill.grandTotal, Math.round(Number(settleCashInput) || 0)),
+                            );
+                            const cardPart = Math.max(0, bill.grandTotal - cashPart);
+                            return (
+                              <div className="grid grid-cols-2 gap-2 text-xs pt-0.5">
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-[#3C3C43]/70 mb-0.5">
+                                    Cash Paid (LKR)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={bill.grandTotal}
+                                    value={settleCashInput}
+                                    onChange={(e) => setSettleCashInput(e.target.value)}
+                                    className="w-full h-9 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs font-semibold tabular-nums"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-semibold text-[#3C3C43]/70 mb-0.5">
+                                    Card Remainder
+                                  </label>
+                                  <div className="h-9 px-3 rounded-xl bg-[#F2F2F7]/70 border border-black/6 flex items-center text-xs font-bold tabular-nums text-black">
+                                    {formatLkr(cardPart)}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </div>
 
-                    <div className="flex items-center gap-2">
-                      {restaurant?.printerConfig?.enabled && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void printThermalDocument(restaurant.printerConfig, {
-                              kind: 'bill',
-                              restaurant,
-                              locationTitle,
-                              sessionCode: selectedSession.code,
-                              orders: sessionOrders,
-                              bill,
-                              roomRateUnit: roomTable?.roomRateUnit,
-                            }).catch((err) =>
-                              setErrorMsg(
-                                err instanceof Error ? err.message : 'Thermal print failed.',
-                              ),
-                            )
-                          }
-                          className="h-12 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ios-press"
-                        >
-                          <Printer className="w-4 h-4" />
-                          <span>Print</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={busyId === selectedSession.id || hasUnserved || !settleMethod}
-                        onClick={() => {
-                          if (!settleMethod) return;
-                          const id = selectedSession.id;
-                          const total = bill.grandTotal;
-                          const cashPart =
-                            settleMethod === 'card'
-                              ? 0
-                              : settleMethod === 'split'
-                                ? Math.max(0, Math.min(total, Math.round(Number(settleCashInput) || 0)))
-                                : total;
-                          const cardPart = Math.max(0, total - cashPart);
-                          setSelectedSession(null);
-                          void closeTableSession(id, {
-                            paymentMethod: settleMethod,
-                            cashAmountLkr: cashPart,
-                            cardAmountLkr: cardPart,
-                            totalAmountLkr: total,
-                          });
-                        }}
-                        className="flex-1 h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
-                      >
-                        {hasUnserved
-                          ? 'Serve Pending Orders First'
-                          : !settleMethod
-                            ? 'Select Payment Method'
-                            : `Bill Paid (${settleMethod.toUpperCase()}) · Close ${locationTitle}`}
-                      </button>
-                    </div>
+                        <div className="flex items-center gap-2">
+                          {restaurant?.printerConfig?.enabled && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void printThermalDocument(restaurant.printerConfig, {
+                                  kind: 'bill',
+                                  restaurant,
+                                  locationTitle,
+                                  sessionCode: selectedSession.code,
+                                  orders: sessionOrders,
+                                  bill,
+                                  roomRateUnit: roomTable?.roomRateUnit,
+                                }).catch((err) =>
+                                  setErrorMsg(
+                                    err instanceof Error ? err.message : 'Thermal print failed.',
+                                  ),
+                                )
+                              }
+                              className="h-12 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ios-press"
+                            >
+                              <Printer className="w-4 h-4" />
+                              <span>Print</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busyId === selectedSession.id || hasUnserved || !settleMethod}
+                            onClick={() => {
+                              if (!settleMethod) return;
+                              const id = selectedSession.id;
+                              const total = bill.grandTotal;
+                              const cashPart =
+                                settleMethod === 'card'
+                                  ? 0
+                                  : settleMethod === 'split'
+                                    ? Math.max(0, Math.min(total, Math.round(Number(settleCashInput) || 0)))
+                                    : total;
+                              const cardPart = Math.max(0, total - cashPart);
+                              setSelectedSession(null);
+                              void closeTableSession(id, {
+                                paymentMethod: settleMethod,
+                                cashAmountLkr: cashPart,
+                                cardAmountLkr: cardPart,
+                                totalAmountLkr: total,
+                              });
+                            }}
+                            className="flex-1 h-12 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
+                          >
+                            {hasUnserved
+                              ? 'Serve Pending Orders First'
+                              : !settleMethod
+                                ? 'Select Payment Method'
+                                : `Bill Paid (${settleMethod.toUpperCase()}) · Close ${locationTitle}`}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="rounded-xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2.5 text-xs font-medium text-[#C96A00]">
+                          Bill settlement is restricted to the Cashier Counter POS / Owner in Admin Settings.
+                        </div>
+                        {restaurant?.printerConfig?.enabled && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void printThermalDocument(restaurant.printerConfig, {
+                                kind: 'bill',
+                                restaurant,
+                                locationTitle,
+                                sessionCode: selectedSession.code,
+                                orders: sessionOrders,
+                                bill,
+                                roomRateUnit: roomTable?.roomRateUnit,
+                              }).catch((err) =>
+                                setErrorMsg(
+                                  err instanceof Error ? err.message : 'Thermal print failed.',
+                                ),
+                              )
+                            }
+                            className="w-full h-11 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press"
+                          >
+                            <Printer className="w-4 h-4" />
+                            <span>Print Bill Receipt</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })()}

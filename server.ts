@@ -4565,6 +4565,26 @@ ${compactItems}`;
       const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       if (
+        req.authUser?.role === 'waiter' &&
+        restaurant.billingConfig?.allowWaiterBillSettle === false
+      ) {
+        res.status(403).json({
+          error:
+            'Waiter bill settlement is disabled by Admin. Please settle this bill at the Cashier Counter POS.',
+        });
+        return;
+      }
+      if (
+        req.authUser?.role === 'cashier' &&
+        restaurant.billingConfig?.allowCashierBillSettle === false
+      ) {
+        res.status(403).json({
+          error:
+            'Cashier bill settlement is disabled by Admin. Please ask a Waiter or Owner to settle this bill.',
+        });
+        return;
+      }
+      if (
         req.authUser?.role !== 'restaurant_owner' &&
         req.authUser?.role !== 'cashier' &&
         !canStaffAccessLocation(
@@ -6120,12 +6140,30 @@ ${compactItems}`;
       }
       if (patch.billingConfig && typeof patch.billingConfig === 'object') {
         const bc = patch.billingConfig;
-        const sc = Math.max(0, Math.min(30, Number(bc.serviceChargePercent) || 0));
-        const vat = Math.max(0, Math.min(35, Number(bc.vatPercent) || 0));
+        const prevBc = restaurant.billingConfig;
+        const sc =
+          bc.serviceChargePercent !== undefined
+            ? Math.max(0, Math.min(30, Number(bc.serviceChargePercent) || 0))
+            : (prevBc?.serviceChargePercent ?? 0);
+        const vat =
+          bc.vatPercent !== undefined
+            ? Math.max(0, Math.min(35, Number(bc.vatPercent) || 0))
+            : (prevBc?.vatPercent ?? 0);
         restaurant.billingConfig = {
           serviceChargePercent: Math.round(sc * 10) / 10,
           vatPercent: Math.round(vat * 10) / 10,
-          applyServiceChargeToRooms: bc.applyServiceChargeToRooms !== false,
+          applyServiceChargeToRooms:
+            bc.applyServiceChargeToRooms !== undefined
+              ? bc.applyServiceChargeToRooms !== false
+              : prevBc?.applyServiceChargeToRooms !== false,
+          allowWaiterBillSettle:
+            bc.allowWaiterBillSettle !== undefined
+              ? bc.allowWaiterBillSettle !== false
+              : prevBc?.allowWaiterBillSettle !== false,
+          allowCashierBillSettle:
+            bc.allowCashierBillSettle !== undefined
+              ? bc.allowCashierBillSettle !== false
+              : prevBc?.allowCashierBillSettle !== false,
         };
       }
       if (patch.printerConfig && typeof patch.printerConfig === 'object') {

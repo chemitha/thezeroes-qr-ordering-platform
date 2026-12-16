@@ -97,6 +97,10 @@ export function CashierView({
   const [settleCashInput, setSettleCashInput] = useState('');
   const [settleBusy, setSettleBusy] = useState(false);
 
+  const canCashierSettle =
+    session.user.role === 'restaurant_owner' ||
+    restaurant?.billingConfig?.allowCashierBillSettle !== false;
+
   // Shift controls
   const [openingFloatInput, setOpeningFloatInput] = useState('10000');
   const [shiftBusy, setShiftBusy] = useState(false);
@@ -528,7 +532,7 @@ export function CashierView({
                           }}
                           className="flex-1 h-9 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer ios-press"
                         >
-                          View &amp; Settle
+                          {canCashierSettle ? 'View & Settle' : 'View Bill'}
                         </button>
                       </div>
                     </div>
@@ -998,83 +1002,91 @@ export function CashierView({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-[#3C3C43]">
-                  Select Payment Method <span className="text-[#FF3B30]">*</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'cash', label: 'Cash' },
-                      { id: 'card', label: 'Card' },
-                      { id: 'split', label: 'Split' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setSettleMethod(opt.id);
-                        if (opt.id === 'split' && !settleCashInput) {
-                          setSettleCashInput(String(Math.round(bill.grandTotal / 2)));
-                        }
-                      }}
-                      className={`h-10 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
-                        settleMethod === opt.id
-                          ? 'bg-black text-white'
-                          : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {(settleMethod === 'cash' || settleMethod === 'split') && !openShift && (
-                <div className="rounded-xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2 text-[11px] font-medium text-[#C96A00]">
-                  Tip: No Cash Drawer Shift is open. Start a shift on the right to track this cash in your drawer count.
-                </div>
-              )}
-
-              {settleMethod === 'split' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
-                      Cash Paid (LKR)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={bill.grandTotal}
-                      value={settleCashInput}
-                      onChange={(e) => setSettleCashInput(e.target.value)}
-                      className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm font-semibold tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
-                      Card Remainder
-                    </label>
-                    <div className="h-10 px-3 rounded-xl bg-[#F2F2F7]/70 flex items-center text-sm font-bold tabular-nums">
-                      {formatLkr(cardPart)}
+              {canCashierSettle ? (
+                <>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[#3C3C43]">
+                      Select Payment Method <span className="text-[#FF3B30]">*</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'cash', label: 'Cash' },
+                          { id: 'card', label: 'Card' },
+                          { id: 'split', label: 'Split' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setSettleMethod(opt.id);
+                            if (opt.id === 'split' && !settleCashInput) {
+                              setSettleCashInput(String(Math.round(bill.grandTotal / 2)));
+                            }
+                          }}
+                          className={`h-10 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                            settleMethod === opt.id
+                              ? 'bg-black text-white'
+                              : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
+
+                  {(settleMethod === 'cash' || settleMethod === 'split') && !openShift && (
+                    <div className="rounded-xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2 text-[11px] font-medium text-[#C96A00]">
+                      Tip: No Cash Drawer Shift is open. Start a shift on the right to track this cash in your drawer count.
+                    </div>
+                  )}
+
+                  {settleMethod === 'split' && (
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                          Cash Paid (LKR)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={bill.grandTotal}
+                          value={settleCashInput}
+                          onChange={(e) => setSettleCashInput(e.target.value)}
+                          className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-sm font-semibold tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                          Card Remainder
+                        </label>
+                        <div className="h-10 px-3 rounded-xl bg-[#F2F2F7]/70 flex items-center text-sm font-bold tabular-nums">
+                          {formatLkr(cardPart)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={settleBusy || !settleMethod}
+                    onClick={() => void handleSettleSelected()}
+                    className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
+                  >
+                    {settleBusy
+                      ? 'Settling...'
+                      : !settleMethod
+                        ? 'Select Payment Method to Settle'
+                        : `Mark Paid (${formatLkr(bill.grandTotal)} · ${settleMethod.toUpperCase()}) · Close`}
+                  </button>
+                </>
+              ) : (
+                <div className="rounded-xl bg-[#FF9500]/12 border border-[#FF9500]/25 px-3.5 py-2.5 text-xs font-medium text-[#C96A00]">
+                  Cashier bill settlement is disabled in Admin Settings. You can still inspect bills and print receipts.
                 </div>
               )}
-
-              <button
-                type="button"
-                disabled={settleBusy || !settleMethod}
-                onClick={() => void handleSettleSelected()}
-                className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
-              >
-                {settleBusy
-                  ? 'Settling...'
-                  : !settleMethod
-                    ? 'Select Payment Method to Settle'
-                    : `Mark Paid (${formatLkr(bill.grandTotal)} · ${settleMethod.toUpperCase()}) · Close`}
-              </button>
             </div>
           );
         })()}

@@ -18,6 +18,8 @@ export interface RestaurantBillingConfig {
   serviceChargePercent: number;
   vatPercent: number;
   applyServiceChargeToRooms?: boolean;
+  allowWaiterBillSettle?: boolean;
+  allowCashierBillSettle?: boolean;
 }
 
 export type ThermalPrinterMode = 'browser' | 'escpos_usb' | 'rawbt' | 'bridge';
