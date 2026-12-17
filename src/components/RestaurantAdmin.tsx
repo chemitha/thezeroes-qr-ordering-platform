@@ -104,6 +104,7 @@ import { ThemeSwitch } from './ui/ThemeSwitch';
 import { AdminWorkspaceSkeleton } from './ui/RoleSkeletons';
 import { YoutubeStudioCropModal, type CropRect } from './ui/YoutubeStudioCropModal';
 import { CustomDropdown } from './ui/CustomDropdown';
+import { Tooltip } from './ui/Tooltip';
 import { WebAuthnPasskeyPrompt } from './ui/WebAuthnPasskeyPrompt';
 import { StatusBanner } from './ui/StatusBanner';
 import { PasswordInput } from './ui/PasswordInput';
@@ -4441,8 +4442,41 @@ export function RestaurantAdmin({
                   <div className="space-y-4 pt-2 border-t border-black/6">
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                          Connection Method
+                        <label className="flex items-center gap-1.5 text-xs font-semibold text-[#3C3C43] mb-1">
+                          <span>Connection Method</span>
+                          <Tooltip
+                            ariaLabel="Thermal printer connection method info"
+                            content={
+                              printerForm.mode === 'rawbt' ? (
+                                <div className="space-y-1">
+                                  <div className="font-bold text-white">
+                                    Android Bluetooth ESC/POS (RawBT)
+                                  </div>
+                                  <p>
+                                    Requires the free <strong>RawBT Print Service</strong> app
+                                    installed on an Android phone/tablet paired with your Bluetooth
+                                    thermal printer. On Desktop or iOS, Test Print does nothing
+                                    because <code>rawbt:</code> links only open on Android.
+                                  </p>
+                                </div>
+                              ) : printerForm.mode === 'escpos_usb' ? (
+                                <span>
+                                  Connects directly via Chrome/Edge Web Serial to a USB ESC/POS
+                                  thermal printer without a browser print dialog.
+                                </span>
+                              ) : printerForm.mode === 'bridge' ? (
+                                <span>
+                                  Posts ESC/POS tickets to a local print-bridge service running on
+                                  your counter PC.
+                                </span>
+                              ) : (
+                                <span>
+                                  Uses your computer or tablet&apos;s installed 80mm/58mm OS
+                                  printer driver via the system print dialog.
+                                </span>
+                              )
+                            }
+                          />
                         </label>
                         <CustomDropdown
                           value={printerForm.mode}
