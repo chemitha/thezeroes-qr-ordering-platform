@@ -62,10 +62,14 @@ function buildPlainTextLines(payload: ThermalPrintPayload, cols: number): string
 
   if (payload.kind === 'z_report') {
     const r = payload.report;
+    const printedTime = (payload.printedAt ? new Date(payload.printedAt) : new Date()).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
     const lines: string[] = [
       '*** END-OF-DAY Z-REPORT ***',
       r.restaurantName.toUpperCase(),
-      padLine(`DATE: ${r.date}`, nowStr.slice(0, 16), cols),
+      padLine(`DATE: ${r.date}`, printedTime, cols),
       dbl,
       padLine('Total Orders', String(r.totalOrders), cols),
       padLine('Cancelled Orders', `${r.cancelledOrders} (${formatLkr(r.cancelledValueLkr)})`, cols),

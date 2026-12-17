@@ -2649,8 +2649,8 @@ export function RestaurantAdmin({
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Desktop Fixed Header (YouTube Studio Style) */}
-        <header className="hidden lg:flex h-16 bg-white/85 backdrop-blur-md border-b border-black/8 px-6 items-center justify-between gap-4 sticky top-0 z-20 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="hidden lg:flex h-16 bg-white/85 backdrop-blur-md border-b border-black/8 px-4 xl:px-6 items-center justify-between gap-2.5 xl:gap-4 sticky top-0 z-20 no-print min-w-0">
+          <div className="flex items-center gap-2 xl:gap-3 min-w-0 shrink overflow-hidden">
             <button
               type="button"
               onClick={() => onNavigate('/')}
@@ -2659,7 +2659,7 @@ export function RestaurantAdmin({
             >
               <Home className="w-4 h-4" />
             </button>
-            <div className="text-sm text-[#3C3C43]/70 truncate flex items-center gap-1.5">
+            <div className="text-sm text-[#3C3C43]/70 min-w-0 flex items-center gap-1.5 overflow-hidden">
               {data.managedRestaurants && data.managedRestaurants.length > 1 && onSwitchSession ? (
                 <CustomDropdown
                   variant="pill"
@@ -2684,23 +2684,23 @@ export function RestaurantAdmin({
                   }))}
                 />
               ) : (
-                <span>{data.restaurant.name}</span>
+                <span className="truncate max-w-[130px] xl:max-w-[220px]">{data.restaurant.name}</span>
               )}
-              <span className="mx-0.5">/</span>
-              <span className="font-semibold text-black">{sectionTitleMap[section]}</span>
+              <span className="mx-0.5 shrink-0">/</span>
+              <span className="font-semibold text-black truncate">{sectionTitleMap[section]}</span>
             </div>
           </div>
 
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex-1 max-w-md h-9 px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs text-[#3C3C43]/65 flex items-center gap-2 cursor-pointer transition-colors"
+            className="flex-1 min-w-[130px] max-w-[260px] xl:max-w-md h-9 px-3 xl:px-3.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs text-[#3C3C43]/65 flex items-center gap-2 cursor-pointer transition-colors"
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Search dishes, tables, orders, suggestions...</span>
           </button>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 xl:gap-2.5 shrink-0">
             <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />
             <PushToggleButton
               mode={{ kind: 'staff', token: session.token, staffRole: 'restaurant_owner' }}
@@ -2711,7 +2711,7 @@ export function RestaurantAdmin({
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
                 aria-label="Re-authenticate session"
-                className="h-9 px-3 rounded-full text-xs font-semibold bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="h-9 px-2.5 xl:px-3 rounded-full text-xs font-semibold bg-amber-50 border border-amber-300 text-amber-800 hover:bg-amber-100 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>Re-auth</span>
@@ -2720,7 +2720,7 @@ export function RestaurantAdmin({
             <button
               type="button"
               onClick={() => void toggleOpenSwitch()}
-              className={`h-9 px-3.5 rounded-full text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ios-press ${
+              className={`h-9 px-2.5 xl:px-3.5 rounded-full text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ios-press ${
                 data.restaurant.isOpen
                   ? 'bg-[#34C759]/12 border-[#34C759]/30 text-[#15803D] hover:bg-[#34C759]/20'
                   : 'bg-[#FF3B30]/10 border-[#FF3B30]/30 text-[#FF3B30] hover:bg-[#FF3B30]/18'
@@ -2731,10 +2731,11 @@ export function RestaurantAdmin({
             <button
               type="button"
               onClick={() => onNavigate('/preview')}
-              className="h-9 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ios-press"
+              className="h-9 px-2.5 xl:px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ios-press"
             >
-              <span>Preview Guest Menu</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Preview Guest Menu</span>
+              <span className="xl:hidden">Preview</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </button>
             <button
               type="button"

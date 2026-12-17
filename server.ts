@@ -4036,8 +4036,19 @@ ${compactItems}`;
               .slice(0, 150)
           : [];
 
+      const safeRestaurant =
+        role === 'restaurant_owner' || !restaurant.localLanConfig
+          ? restaurant
+          : {
+              ...restaurant,
+              localLanConfig: {
+                ...restaurant.localLanConfig,
+                hubSyncKey: undefined,
+              },
+            };
+
       res.json({
-        restaurant,
+        restaurant: safeRestaurant,
         managedRestaurants,
         currentUser: currentStaff ? toPublicUser(currentStaff) : null,
         orders,
@@ -4911,10 +4922,8 @@ ${compactItems}`;
         vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
         applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
       });
-      const finalTotal =
-        typeof totalAmountLkr === 'number' && Number.isFinite(totalAmountLkr) && totalAmountLkr >= 0
-          ? Math.round(totalAmountLkr)
-          : computedBill.grandTotal;
+      // Always enforce server-computed grand total (never trust client-supplied totalAmountLkr)
+      const finalTotal = computedBill.grandTotal;
       const method: PaymentMethod = paymentMethod;
       let cashPart = finalTotal;
       let cardPart = 0;
@@ -4923,10 +4932,7 @@ ${compactItems}`;
         cardPart = finalTotal;
       } else if (method === 'split') {
         cashPart = Math.max(0, Math.min(finalTotal, Math.round(Number(cashAmountLkr) || 0)));
-        cardPart =
-          typeof cardAmountLkr === 'number' && Number.isFinite(cardAmountLkr) && cardAmountLkr >= 0
-            ? Math.round(cardAmountLkr)
-            : Math.max(0, finalTotal - cashPart);
+        cardPart = Math.max(0, finalTotal - cashPart);
       }
 
       session.status = 'closed';
@@ -5638,10 +5644,7 @@ ${compactItems}`;
         cardPart = total;
       } else if (paymentMethod === 'split') {
         cashPart = Math.max(0, Math.min(total, Math.round(Number(cashAmountLkr) || 0)));
-        cardPart =
-          typeof cardAmountLkr === 'number' && Number.isFinite(cardAmountLkr) && cardAmountLkr >= 0
-            ? Math.round(cardAmountLkr)
-            : Math.max(0, total - cashPart);
+        cardPart = Math.max(0, total - cashPart);
       }
 
       const actor = db.users.find((u) => u.id === req.authUser?.userId);

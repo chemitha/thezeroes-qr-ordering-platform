@@ -460,6 +460,7 @@ export function CounterQuickOrder({
                     <button
                       type="button"
                       onClick={() => updateQty(line.key, -1)}
+                      aria-label={line.quantity === 1 ? `Remove ${line.menuItem.name}` : `Decrease ${line.menuItem.name} quantity`}
                       className="w-7 h-7 rounded-full bg-white border border-black/10 flex items-center justify-center cursor-pointer"
                     >
                       {line.quantity === 1 ? (
@@ -472,6 +473,7 @@ export function CounterQuickOrder({
                     <button
                       type="button"
                       onClick={() => updateQty(line.key, 1)}
+                      aria-label={`Increase ${line.menuItem.name} quantity`}
                       className="w-7 h-7 rounded-full bg-white border border-black/10 flex items-center justify-center cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
@@ -694,6 +696,7 @@ export function CounterQuickOrder({
               <button
                 type="button"
                 onClick={() => setModItem(null)}
+                aria-label="Close options modal"
                 className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />

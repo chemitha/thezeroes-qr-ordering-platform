@@ -79,6 +79,7 @@ export function InventoryManager({
   const [quickIngName, setQuickIngName] = useState('');
   const [quickIngUnit, setQuickIngUnit] = useState<InventoryUnit>('pcs');
   const [quickIngStock, setQuickIngStock] = useState('50');
+  const [quickIngError, setQuickIngError] = useState<string | null>(null);
 
   const loadInventory = useCallback(async () => {
     try {
@@ -274,6 +275,7 @@ export function InventoryManager({
   const handleQuickCreateAndLinkIngredient = async (e: FormEvent) => {
     e.preventDefault();
     if (!quickIngName.trim()) return;
+    setQuickIngError(null);
     setBusy(true);
     try {
       const res = await apiRequest<{ ingredient: InventoryIngredient }>(
@@ -296,10 +298,13 @@ export function InventoryManager({
       ]);
       setQuickIngName('');
       setQuickIngStock('50');
+      setQuickIngError(null);
       setQuickIngOpen(false);
       onNotice(`Created "${res.ingredient.name}" and added it to this recipe.`);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not create ingredient.');
+      const msg = err instanceof Error ? err.message : 'Could not create ingredient.';
+      setQuickIngError(msg);
+      onError(msg);
     } finally {
       setBusy(false);
     }
@@ -777,6 +782,7 @@ export function InventoryManager({
               <button
                 type="button"
                 onClick={() => setStockDish(null)}
+                aria-label="Close dish stock modal"
                 className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -971,6 +977,7 @@ export function InventoryManager({
               <button
                 type="button"
                 onClick={() => setAdjustIng(null)}
+                aria-label="Close ingredient stock modal"
                 className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1108,7 +1115,11 @@ export function InventoryManager({
               </div>
               <button
                 type="button"
-                onClick={() => setRecipeDish(null)}
+                onClick={() => {
+                  setRecipeDish(null);
+                  setQuickIngError(null);
+                }}
+                aria-label="Close recipe modal"
                 className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1254,6 +1265,7 @@ export function InventoryManager({
                     onClick={() => {
                       setQuickIngOpen(false);
                       setQuickIngName('');
+                      setQuickIngError(null);
                     }}
                     aria-label="Cancel quick-create ingredient"
                     className="w-6 h-6 rounded-full bg-black/8 hover:bg-black/15 flex items-center justify-center text-[#3C3C43] cursor-pointer"
@@ -1261,12 +1273,23 @@ export function InventoryManager({
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                {quickIngError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-[#FF3B30]/10 border border-[#FF3B30]/25 px-3 py-2 text-[11px] font-semibold text-[#D70015]"
+                  >
+                    {quickIngError}
+                  </div>
+                )}
                 <div className="grid grid-cols-3 gap-2">
                   <input
                     type="text"
                     required
                     value={quickIngName}
-                    onChange={(e) => setQuickIngName(e.target.value)}
+                    onChange={(e) => {
+                      setQuickIngName(e.target.value);
+                      if (quickIngError) setQuickIngError(null);
+                    }}
                     placeholder="Name (e.g. Milk)"
                     className="col-span-2 h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black"
                   />
