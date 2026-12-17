@@ -142,6 +142,7 @@ html.dark .bg-white\/60:not(.keep-white) {
 html.dark .hover\:bg-slate-50:hover,
 html.dark .hover\:bg-slate-100:hover,
 html.dark [class*="hover:bg-[#F2F2F7]"]:hover,
+html.dark [class*="hover:bg-[#E5E5EA]"]:hover,
 html.dark .hover\:bg-white\/70:hover {
   background-color: #24242C !important;
 }

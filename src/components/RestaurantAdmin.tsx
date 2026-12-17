@@ -3779,7 +3779,9 @@ export function RestaurantAdmin({
                         } ${
                           disabled
                             ? 'opacity-70 cursor-not-allowed'
-                            : 'hover:bg-[#E5E5EA]/70 cursor-pointer ios-press'
+                            : selected
+                              ? 'hover:bg-[#007AFF]/14 cursor-pointer ios-press'
+                              : 'hover:bg-[#E5E5EA]/70 cursor-pointer ios-press'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
