@@ -51,6 +51,7 @@ import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 import {
   loadOfflineSnapshot,
   offlineAwareRequest,
+  saveOfflineLanProfile,
   saveOfflineSnapshot,
 } from '../utils/offlineQueue';
 
@@ -168,6 +169,7 @@ export function CashierView({
         }).catch(() => ({ snapshots: [] as ZReportSnapshot[] })),
       ]);
       setRestaurant(wsRes.restaurant);
+      saveOfflineLanProfile(wsRes.restaurant);
       setCategories(wsRes.categories ?? []);
       setMenuItems(wsRes.menuItems ?? []);
       setOrders(wsRes.orders);

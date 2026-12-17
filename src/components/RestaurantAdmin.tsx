@@ -87,6 +87,7 @@ import { AdminSuggestionsInbox } from './admin/AdminSuggestionsInbox';
 import { IosSheet } from './IosSheet';
 import { CountBubble } from './ui/CountBubble';
 import { InventoryManager } from './InventoryManager';
+import { LocalLanSettingsCard } from './LocalLanSettingsCard';
 import { ZReportPreviewModal } from './ReportPreview';
 import { PushToggleButton } from './PushToggleButton';
 import { InPlaceAuthModal } from './InPlaceAuthModal';
@@ -4517,6 +4518,17 @@ export function RestaurantAdmin({
                   </div>
                 )}
               </form>
+
+              {/* Offline Mode & Local LAN Hub */}
+              <LocalLanSettingsCard
+                restaurant={data.restaurant}
+                token={session.token}
+                onUpdated={(nextRest, msg) => {
+                  setData((prev) => (prev ? { ...prev, restaurant: nextRest } : prev));
+                  setStatusNotice({ message: msg });
+                }}
+                onError={(msg) => setStatusNotice({ message: msg })}
+              />
 
               {/* Table Games & Live Scoreboard Controls */}
               <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">

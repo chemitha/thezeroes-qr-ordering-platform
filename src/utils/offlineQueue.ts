@@ -1,4 +1,50 @@
 import { ApiError, apiRequest } from './api';
+import type { Restaurant } from '../shared/types';
+
+export interface OfflineLanProfile {
+  restaurantName: string;
+  enabled: boolean;
+  localHubUrl: string;
+  showWifiOnOfflinePage: boolean;
+  wifiSsid?: string;
+  wifiPassword?: string;
+}
+
+const OFFLINE_LAN_PROFILE_KEY = 'tz_offline_lan_profile';
+
+export function saveOfflineLanProfile(
+  restaurant: Pick<Restaurant, 'name' | 'wifiSsid' | 'wifiPassword' | 'localLanConfig'> | null | undefined,
+): void {
+  if (!restaurant || typeof localStorage === 'undefined') return;
+  const lc = restaurant.localLanConfig;
+  const profile: OfflineLanProfile = {
+    restaurantName: restaurant.name,
+    enabled: Boolean(lc?.enabled && lc?.localHubUrl),
+    localHubUrl: lc?.localHubUrl ?? '',
+    showWifiOnOfflinePage: Boolean(lc?.showWifiOnOfflinePage),
+    ...(lc?.showWifiOnOfflinePage
+      ? {
+          wifiSsid: lc.wifiSsid || restaurant.wifiSsid || '',
+          wifiPassword: lc.wifiPassword || restaurant.wifiPassword || '',
+        }
+      : {}),
+  };
+  try {
+    localStorage.setItem(OFFLINE_LAN_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadOfflineLanProfile(): OfflineLanProfile | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(OFFLINE_LAN_PROFILE_KEY);
+    return raw ? (JSON.parse(raw) as OfflineLanProfile) : null;
+  } catch {
+    return null;
+  }
+}
 
 const DB_NAME = 'thezeroes_offline_db';
 const DB_VERSION = 1;

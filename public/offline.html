@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offline · Connect to Store Wi-Fi — TheZeroes</title>
+    <style>
+      :root { color-scheme: light dark; }
+      * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      body {
+        margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+        padding: 20px; background: #F2F2F7; color: #111;
+      }
+      @media (prefers-color-scheme: dark) {
+        body { background: #0F0F12; color: #F5F5F7; }
+        .card { background: #1C1C1E !important; border-color: rgba(255,255,255,0.12) !important; }
+        .box { background: #2C2C2E !important; border-color: rgba(255,255,255,0.1) !important; }
+        .muted { color: rgba(235,235,245,0.72) !important; }
+        .btn-sec { background: #2C2C2E !important; color: #fff !important; }
+      }
+      .card {
+        max-width: 420px; width: 100%; background: #fff; border: 1px solid rgba(0,0,0,0.08);
+        border-radius: 26px; padding: 26px; box-shadow: 0 12px 32px rgba(0,0,0,0.08);
+      }
+      .badge {
+        display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 11px; font-weight: 700;
+        background: rgba(255,149,0,0.16); color: #C96A00; margin-bottom: 12px;
+      }
+      h1 { margin: 0 0 8px; font-size: 20px; line-height: 1.25; }
+      p { margin: 0 0 16px; font-size: 13px; line-height: 1.5; }
+      .muted { color: rgba(60,60,67,0.75); }
+      .box {
+        background: #F2F2F7; border: 1px solid rgba(0,0,0,0.08); border-radius: 16px;
+        padding: 14px; margin-bottom: 14px;
+      }
+      .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+      .row:last-child { margin-bottom: 0; }
+      .lbl { font-size: 11px; font-weight: 600; opacity: 0.7; }
+      .val { font-size: 14px; font-weight: 800; font-family: ui-monospace, monospace; word-break: break-all; }
+      .btn {
+        width: 100%; height: 44px; border: 0; border-radius: 999px; font-size: 13px; font-weight: 700;
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+        margin-bottom: 8px;
+      }
+      .btn-primary { background: #007AFF; color: #fff; }
+      .btn-green { background: #34C759; color: #fff; }
+      .btn-sec { background: #F2F2F7; color: #111; }
+      .copy-btn {
+        border: 0; border-radius: 999px; padding: 5px 12px; font-size: 11px; font-weight: 700;
+        background: rgba(0,122,255,0.14); color: #007AFF; cursor: pointer;
+      }
+      .hidden { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">Offline · 0 Mobile Data Needed</div>
+      <h1 id="title">You are currently offline</h1>
+      <p class="muted" id="subtitle">
+        No internet connection detected. Do you want to connect to the Store Wi-Fi and open the local offline version?
+      </p>
+
+      <div id="step1">
+        <button type="button" id="yesBtn" class="btn btn-primary">
+          Yes, Connect to Store Wi-Fi
+        </button>
+        <button type="button" onclick="window.location.reload()" class="btn btn-sec">
+          Retry Internet Connection
+        </button>
+      </div>
+
+      <div id="step2" class="hidden">
+        <div id="wifiBox" class="box hidden">
+          <div class="row">
+            <div>
+              <div class="lbl">Store Wi-Fi Name (SSID)</div>
+              <div class="val" id="ssidVal">—</div>
+            </div>
+            <button type="button" class="copy-btn" id="copySsid">Copy</button>
+          </div>
+          <div class="row" id="passRow">
+            <div>
+              <div class="lbl">Wi-Fi Password</div>
+              <div class="val" id="passVal">—</div>
+            </div>
+            <button type="button" class="copy-btn" id="copyPass">Copy</button>
+          </div>
+        </div>
+        <div id="wifiHiddenBox" class="box hidden">
+          <p class="muted" style="margin:0;">
+            Ask a staff member for the Store Wi-Fi password. Once connected, tap the button below to open the local store server with <strong>0 mobile data usage</strong>.
+          </p>
+        </div>
+        <p class="muted" style="font-size:12px;">
+          <strong>Tip:</strong> Connect your device to the Store Wi-Fi in Settings. If your phone says <em>&ldquo;No Internet&rdquo;</em>, tap <strong>Keep Using Wi-Fi</strong>, then tap below when ready:
+        </p>
+        <a id="openLanBtn" href="#" class="btn btn-green">I'm Ready · Open Local Store</a>
+        <button type="button" onclick="window.location.reload()" class="btn btn-sec">
+          Retry Cloud Version
+        </button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var profile = null;
+        try {
+          profile = JSON.parse(localStorage.getItem('tz_offline_lan_profile') || 'null');
+        } catch (e) {}
+
+        var titleEl = document.getElementById('title');
+        var subEl = document.getElementById('subtitle');
+        var yesBtn = document.getElementById('yesBtn');
+        var step1 = document.getElementById('step1');
+        var step2 = document.getElementById('step2');
+        var wifiBox = document.getElementById('wifiBox');
+        var wifiHiddenBox = document.getElementById('wifiHiddenBox');
+        var ssidVal = document.getElementById('ssidVal');
+        var passVal = document.getElementById('passVal');
+        var passRow = document.getElementById('passRow');
+        var openLanBtn = document.getElementById('openLanBtn');
+
+        if (!profile || !profile.enabled || !profile.localHubUrl) {
+          subEl.textContent = 'You appear to be offline and this store has not configured a Local LAN Hub yet. Reconnect to Wi-Fi or mobile data and tap Retry.';
+          yesBtn.classList.add('hidden');
+          return;
+        }
+
+        titleEl.textContent = (profile.restaurantName || 'Store') + ' · Offline Mode';
+        openLanBtn.setAttribute('href', profile.localHubUrl);
+
+        yesBtn.addEventListener('click', function () {
+          step1.classList.add('hidden');
+          step2.classList.remove('hidden');
+          if (profile.showWifiOnOfflinePage && profile.wifiSsid) {
+            wifiBox.classList.remove('hidden');
+            ssidVal.textContent = profile.wifiSsid;
+            if (profile.wifiPassword) {
+              passVal.textContent = profile.wifiPassword;
+            } else {
+              passRow.classList.add('hidden');
+            }
+          } else {
+            wifiHiddenBox.classList.remove('hidden');
+          }
+        });
+
+        document.getElementById('copySsid').addEventListener('click', function () {
+          if (navigator.clipboard && profile.wifiSsid) {
+            navigator.clipboard.writeText(profile.wifiSsid);
+            this.textContent = 'Copied!';
+          }
+        });
+        document.getElementById('copyPass').addEventListener('click', function () {
+          if (navigator.clipboard && profile.wifiPassword) {
+            navigator.clipboard.writeText(profile.wifiPassword);
+            this.textContent = 'Copied!';
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,377 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  KeyRound,
+  RefreshCw,
+  Wifi,
+  X,
+} from 'lucide-react';
+import type { Restaurant } from '../shared/types';
+import { apiRequest } from '../utils/api';
+import { saveOfflineLanProfile } from '../utils/offlineQueue';
+import { IosSheet } from './IosSheet';
+import { IosSwitch } from './ui/IosSwitch';
+
+interface LocalLanSettingsCardProps {
+  restaurant: Restaurant;
+  token: string;
+  onUpdated: (next: Restaurant, message: string) => void;
+  onError: (msg: string) => void;
+}
+
+export function LocalLanSettingsCard({
+  restaurant,
+  token,
+  onUpdated,
+  onError,
+}: LocalLanSettingsCardProps) {
+  const lc = restaurant.localLanConfig;
+  const [enabled, setEnabled] = useState(Boolean(lc?.enabled));
+  const [localHubUrl, setLocalHubUrl] = useState(lc?.localHubUrl ?? 'http://192.168.1.50:3000');
+  const [showWifi, setShowWifi] = useState(Boolean(lc?.showWifiOnOfflinePage));
+  const [wifiSsid, setWifiSsid] = useState(lc?.wifiSsid ?? restaurant.wifiSsid ?? '');
+  const [wifiPassword, setWifiPassword] = useState(
+    lc?.wifiPassword ?? restaurant.wifiPassword ?? '',
+  );
+  const [busy, setBusy] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  // Explicit Wi-Fi Permission Prompt when enabling Local Hub with Wi-Fi display OFF
+  const [wifiPermPromptOpen, setWifiPermPromptOpen] = useState(false);
+
+  useEffect(() => {
+    const cfg = restaurant.localLanConfig;
+    setEnabled(Boolean(cfg?.enabled));
+    if (cfg?.localHubUrl) setLocalHubUrl(cfg.localHubUrl);
+    setShowWifi(Boolean(cfg?.showWifiOnOfflinePage));
+    setWifiSsid(cfg?.wifiSsid ?? restaurant.wifiSsid ?? '');
+    setWifiPassword(cfg?.wifiPassword ?? restaurant.wifiPassword ?? '');
+    saveOfflineLanProfile(restaurant);
+  }, [restaurant]);
+
+  const persistLanConfig = async (overrides?: {
+    enabled?: boolean;
+    showWifiOnOfflinePage?: boolean;
+  }) => {
+    const nextEnabled = overrides?.enabled ?? enabled;
+    const nextShowWifi = overrides?.showWifiOnOfflinePage ?? showWifi;
+    if (nextEnabled && !/^https?:\/\/.+/i.test(localHubUrl.trim())) {
+      onError('Please enter a valid Local Hub URL (e.g. http://192.168.1.50:3000).');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+        method: 'PATCH',
+        token,
+        body: {
+          localLanConfig: {
+            enabled: nextEnabled,
+            localHubUrl: localHubUrl.trim(),
+            showWifiOnOfflinePage: nextShowWifi,
+            wifiSsid: wifiSsid.trim(),
+            wifiPassword: wifiPassword.trim(),
+          },
+        },
+      });
+      saveOfflineLanProfile(res.restaurant);
+      onUpdated(res.restaurant, 'Offline & Local LAN Hub settings saved.');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not save Local LAN settings.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFormSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (enabled && !showWifi) {
+      // Ask clear permission before saving with Wi-Fi hidden
+      setWifiPermPromptOpen(true);
+      return;
+    }
+    void persistLanConfig();
+  };
+
+  const handleRotateKey = async () => {
+    setBusy(true);
+    try {
+      const res = await apiRequest<{ hubSyncKey: string; restaurant: Restaurant }>(
+        '/api/tenant/local-hub/rotate-key',
+        { method: 'POST', token },
+      );
+      onUpdated(res.restaurant, 'Generated a new Hub Sync Key.');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not rotate sync key.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadLauncher = (platform: 'win' | 'unix') => {
+    const cloudOrigin = window.location.origin;
+    const key = restaurant.localLanConfig?.hubSyncKey ?? 'GENERATE_KEY_FIRST';
+    const content =
+      platform === 'win'
+        ? `@echo off\r\necho Starting TheZeroes Local LAN Hub for ${restaurant.name}...\r\nset LOCAL_HUB_MODE=true\r\nset CLOUD_ORIGIN=${cloudOrigin}\r\nset HUB_SYNC_KEY=${key}\r\nnpm run local-hub\r\npause\r\n`
+        : `#!/usr/bin/env bash\necho "Starting TheZeroes Local LAN Hub for ${restaurant.name}..."\nexport LOCAL_HUB_MODE=true\nexport CLOUD_ORIGIN="${cloudOrigin}"\nexport HUB_SYNC_KEY="${key}"\nnpm run local-hub\n`;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = platform === 'win' ? 'start-thezeroes-hub.bat' : 'start-thezeroes-hub.sh';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const hubSyncKey = restaurant.localLanConfig?.hubSyncKey;
+
+  return (
+    <>
+      <form
+        onSubmit={handleFormSubmit}
+        className="bg-white rounded-[22px] border border-black/8 p-6 space-y-4"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-black flex items-center gap-2">
+              <Wifi className="w-4 h-4 text-[#007AFF]" />
+              Offline Mode &amp; Local LAN Hub (0 Data)
+            </h2>
+            <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+              Run TheZeroes on your counter PC over Store Wi-Fi so guests &amp; staff can keep ordering and using POS even with 0 mobile data or when internet drops.
+            </p>
+          </div>
+          <IosSwitch
+            checked={enabled}
+            disabled={busy}
+            ariaLabel="Enable Local LAN Hub"
+            onToggle={() => {
+              const next = !enabled;
+              setEnabled(next);
+              if (next && !showWifi) {
+                setWifiPermPromptOpen(true);
+              } else {
+                void persistLanConfig({ enabled: next });
+              }
+            }}
+          />
+        </div>
+
+        {enabled && (
+          <div className="space-y-4 pt-2 border-t border-black/6">
+            <div>
+              <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
+                Counter PC Local Hub URL *
+              </label>
+              <input
+                type="url"
+                required
+                value={localHubUrl}
+                onChange={(e) => setLocalHubUrl(e.target.value)}
+                placeholder="http://192.168.1.50:3000"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm font-mono text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+              <p className="text-[11px] text-[#3C3C43]/65 mt-1">
+                When you run the Local Hub launcher on your counter computer, it prints this exact <code className="font-mono">http://192.168.x.x:3000</code> address.
+              </p>
+            </div>
+
+            {/* Store Wi-Fi Display Toggle */}
+            <div className="rounded-2xl bg-[#F2F2F7] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-black">
+                    Show Store Wi-Fi Name &amp; Password on Offline Page
+                  </div>
+                  <div className="text-[11px] text-[#3C3C43]/70">
+                    Helps guests &amp; staff with 0 mobile data join your Store Wi-Fi and open the Local Hub automatically.
+                  </div>
+                </div>
+                <IosSwitch
+                  checked={showWifi}
+                  disabled={busy}
+                  ariaLabel="Show Store Wi-Fi on Offline Page"
+                  onToggle={() => setShowWifi((v) => !v)}
+                />
+              </div>
+
+              {showWifi && (
+                <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                      Store Wi-Fi Name (SSID)
+                    </label>
+                    <input
+                      type="text"
+                      value={wifiSsid}
+                      onChange={(e) => setWifiSsid(e.target.value)}
+                      placeholder="e.g. CeylonRoast-WiFi"
+                      className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                      Store Wi-Fi Password
+                    </label>
+                    <input
+                      type="text"
+                      value={wifiPassword}
+                      onChange={(e) => setWifiPassword(e.target.value)}
+                      placeholder="Optional if open Wi-Fi"
+                      className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Hub Sync Key & 1-Click Launchers */}
+            <div className="rounded-2xl border border-black/8 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-black flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[#007AFF]" />
+                  Cloud Relay Sync Key
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleRotateKey()}
+                  className="h-7 px-2.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  {hubSyncKey ? 'Rotate Key' : 'Generate Key'}
+                </button>
+              </div>
+              {hubSyncKey && (
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-[11px] font-mono bg-[#F2F2F7] px-3 py-2 rounded-xl truncate text-black">
+                    {hubSyncKey}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(hubSyncKey);
+                      setCopiedKey(true);
+                      window.setTimeout(() => setCopiedKey(false), 2000);
+                    }}
+                    className="h-8 px-3 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {copiedKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedKey ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => downloadLauncher('win')}
+                  className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Windows Launcher (.bat)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadLauncher('unix')}
+                  className="h-8 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Mac / Linux Launcher (.sh)
+                </button>
+                <a
+                  href="/offline.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => saveOfflineLanProfile(restaurant)}
+                  className="h-8 px-3 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Preview Offline Page
+                </a>
+              </div>
+              {restaurant.localLanConfig?.lastSyncedAt && (
+                <div className="text-[11px] text-[#15803D] font-medium">
+                  Last synced with Cloud: {new Date(restaurant.localLanConfig.lastSyncedAt).toLocaleString()}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={busy}
+                className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+              >
+                {busy ? 'Saving...' : 'Save Local LAN Settings'}
+              </button>
+            </div>
+          </div>
+        )}
+      </form>
+
+      {/* Explicit Permission Prompt when Wi-Fi Display is OFF */}
+      <IosSheet
+        open={wifiPermPromptOpen}
+        onClose={() => setWifiPermPromptOpen(false)}
+        ariaLabel="Show Store Wi-Fi When Offline?"
+        maxWidthClass="sm:max-w-md"
+      >
+        <div className="p-6 space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="w-11 h-11 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+              <Wifi className="w-5 h-5" />
+            </div>
+            <button
+              type="button"
+              onClick={() => setWifiPermPromptOpen(false)}
+              className="w-8 h-8 rounded-full bg-[#F2F2F7] flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="text-base font-bold text-black">
+              Allow showing your Store Wi-Fi when offline?
+            </h3>
+            <p className="text-xs text-[#3C3C43]/80 leading-relaxed">
+              When a guest or staff member has <strong>0 mobile data</strong> or your internet goes down, they won&apos;t know which Wi-Fi to connect to in order to reach your Local Store Server.
+            </p>
+            <p className="text-xs text-[#3C3C43]/80 leading-relaxed">
+              If you allow this, the offline screen will gently ask if they want to connect and show your <strong>Store Wi-Fi Name &amp; Password</strong> so they can order and use POS with <strong>0 data usage</strong>.
+            </p>
+          </div>
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setShowWifi(true);
+                setWifiPermPromptOpen(false);
+                void persistLanConfig({ enabled: true, showWifiOnOfflinePage: true });
+              }}
+              className="w-full h-11 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold cursor-pointer ios-press"
+            >
+              Yes, Allow Showing Store Wi-Fi (Recommended)
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setShowWifi(false);
+                setWifiPermPromptOpen(false);
+                void persistLanConfig({ enabled: true, showWifiOnOfflinePage: false });
+              }}
+              className="w-full h-10 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold cursor-pointer"
+            >
+              No, Keep Wi-Fi Hidden (Staff Will Share Manually)
+            </button>
+          </div>
+        </div>
+      </IosSheet>
+    </>
+  );
+}

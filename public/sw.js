@@ -4,7 +4,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(STATIC_CACHE)
-      .then((cache) => cache.addAll(['/']).catch(() => undefined))
+      .then((cache) => cache.addAll(['/', '/offline.html']).catch(() => undefined))
       .then(() => self.skipWaiting()),
   );
 });
@@ -30,7 +30,7 @@ self.addEventListener('fetch', (event) => {
   // Never intercept API or WebSocket calls — offline API queueing is handled in IndexedDB
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return;
 
-  // Navigation requests: Network-first with cached app-shell fallback
+  // Navigation requests: Network-first with cached app-shell / offline Wi-Fi card fallback
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
@@ -41,7 +41,12 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/').then((cached) => cached || Response.error())),
+        .catch(() =>
+          caches
+            .match('/offline.html')
+            .then((offlineRes) => offlineRes || caches.match('/'))
+            .then((cached) => cached || Response.error()),
+        ),
     );
     return;
   }

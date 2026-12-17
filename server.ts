@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import {
@@ -832,6 +833,22 @@ export function createApiApp(): express.Express {
           vatPercent: 0,
           applyServiceChargeToRooms: true,
         },
+        ...(restaurant.localLanConfig?.enabled
+          ? {
+              localLanConfig: {
+                enabled: true,
+                localHubUrl: restaurant.localLanConfig.localHubUrl,
+                showWifiOnOfflinePage: Boolean(restaurant.localLanConfig.showWifiOnOfflinePage),
+                ...(restaurant.localLanConfig.showWifiOnOfflinePage
+                  ? {
+                      wifiSsid: restaurant.localLanConfig.wifiSsid ?? restaurant.wifiSsid ?? '',
+                      wifiPassword:
+                        restaurant.localLanConfig.wifiPassword ?? restaurant.wifiPassword ?? '',
+                    }
+                  : {}),
+              },
+            }
+          : {}),
       },
       table: {
         id: table.id,
@@ -7035,6 +7052,35 @@ ${compactItems}`;
           autoPrintKot: Boolean(pc.autoPrintKot),
         };
       }
+      if (patch.localLanConfig && typeof patch.localLanConfig === 'object') {
+        const lc = patch.localLanConfig;
+        const prevLc = restaurant.localLanConfig;
+        const rawUrl = typeof lc.localHubUrl === 'string' ? lc.localHubUrl.trim() : '';
+        const cleanUrl =
+          rawUrl && /^https?:\/\//i.test(rawUrl)
+            ? rawUrl.replace(/\/+$/, '').slice(0, 180)
+            : prevLc?.localHubUrl ?? '';
+        const enabled = lc.enabled !== undefined ? Boolean(lc.enabled) : Boolean(prevLc?.enabled);
+        restaurant.localLanConfig = {
+          enabled,
+          localHubUrl: cleanUrl,
+          showWifiOnOfflinePage:
+            lc.showWifiOnOfflinePage !== undefined
+              ? Boolean(lc.showWifiOnOfflinePage)
+              : Boolean(prevLc?.showWifiOnOfflinePage),
+          wifiSsid:
+            typeof lc.wifiSsid === 'string'
+              ? lc.wifiSsid.trim().slice(0, 64)
+              : (prevLc?.wifiSsid ?? restaurant.wifiSsid ?? ''),
+          wifiPassword:
+            typeof lc.wifiPassword === 'string'
+              ? lc.wifiPassword.trim().slice(0, 64)
+              : (prevLc?.wifiPassword ?? restaurant.wifiPassword ?? ''),
+          hubSyncKey:
+            prevLc?.hubSyncKey || (enabled ? `hub_${crypto.randomBytes(18).toString('hex')}` : undefined),
+          lastSyncedAt: prevLc?.lastSyncedAt,
+        };
+      }
       if (typeof patch.activeServiceMode === 'string') {
         if (!canOwnerSwitchServiceMode(restaurant.provisionedServiceMode)) {
           res.status(403).json({
@@ -7056,6 +7102,152 @@ ${compactItems}`;
       res.json({ restaurant });
     },
   );
+
+  // Rotate Local Hub Sync Key (Admin Only)
+  app.post(
+    '/api/tenant/local-hub/rotate-key',
+    requireAuth(['restaurant_owner']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
+      const prev = restaurant.localLanConfig;
+      const newKey = `hub_${crypto.randomBytes(18).toString('hex')}`;
+      restaurant.localLanConfig = {
+        enabled: prev?.enabled ?? true,
+        localHubUrl: prev?.localHubUrl ?? '',
+        showWifiOnOfflinePage: prev?.showWifiOnOfflinePage ?? false,
+        wifiSsid: prev?.wifiSsid ?? restaurant.wifiSsid ?? '',
+        wifiPassword: prev?.wifiPassword ?? restaurant.wifiPassword ?? '',
+        hubSyncKey: newKey,
+        lastSyncedAt: prev?.lastSyncedAt,
+      };
+      saveDb(db);
+      res.json({ hubSyncKey: newKey, restaurant });
+    },
+  );
+
+  // Helper: authenticate Local Hub Relay Sync via x-hub-sync-key or Owner/Cashier JWT
+  const resolveSyncRestaurant = (
+    req: Request,
+    db: ReturnType<typeof loadDb>,
+  ): Restaurant | null => {
+    const syncKey = String(req.headers['x-hub-sync-key'] ?? '').trim();
+    if (syncKey.length >= 16) {
+      const match = db.restaurants.find(
+        (r) => r.localLanConfig?.hubSyncKey && r.localLanConfig.hubSyncKey === syncKey,
+      );
+      if (match) return match;
+    }
+    const authHeader = String(req.headers.authorization ?? '');
+    if (authHeader.startsWith('Bearer ')) {
+      const payload = verifyToken(authHeader.slice(7).trim());
+      if (
+        payload &&
+        (payload.role === 'restaurant_owner' || payload.role === 'cashier') &&
+        payload.restaurantId
+      ) {
+        return db.restaurants.find((r) => r.id === payload.restaurantId) ?? null;
+      }
+    }
+    return null;
+  };
+
+  // Cloud <- Local Hub Idempotent Relay Push
+  app.post('/api/sync/push', (req, res) => {
+    const db = loadDb();
+    const restaurant = resolveSyncRestaurant(req, db);
+    if (!restaurant) {
+      res.status(401).json({ error: 'Invalid or missing Hub Sync Key.' });
+      return;
+    }
+    const { orders, tableSessions, cashShifts } = (req.body ?? {}) as {
+      orders?: Order[];
+      tableSessions?: TableSession[];
+      cashShifts?: CashShiftRecord[];
+    };
+
+    let mergedOrders = 0;
+    let mergedSessions = 0;
+    let mergedShifts = 0;
+
+    if (Array.isArray(orders)) {
+      for (const incoming of orders) {
+        if (!incoming || incoming.restaurantId !== restaurant.id || !incoming.id) continue;
+        const exists = db.orders.some(
+          (o) =>
+            o.id === incoming.id ||
+            (incoming.idempotencyKey &&
+              o.restaurantId === restaurant.id &&
+              o.idempotencyKey === incoming.idempotencyKey),
+        );
+        if (!exists) {
+          db.orders.unshift(incoming);
+          mergedOrders += 1;
+        }
+      }
+    }
+
+    if (Array.isArray(tableSessions)) {
+      for (const incoming of tableSessions) {
+        if (!incoming || incoming.restaurantId !== restaurant.id || !incoming.id) continue;
+        const existing = db.tableSessions.find((s) => s.id === incoming.id);
+        if (!existing) {
+          db.tableSessions.unshift(incoming);
+          mergedSessions += 1;
+        } else if (existing.status !== 'closed' && incoming.status === 'closed' && incoming.settlement) {
+          existing.status = 'closed';
+          existing.closedAt = incoming.closedAt ?? new Date().toISOString();
+          existing.settlement = incoming.settlement;
+          mergedSessions += 1;
+        }
+      }
+    }
+
+    if (Array.isArray(cashShifts)) {
+      if (!Array.isArray(db.cashShifts)) db.cashShifts = [];
+      for (const incoming of cashShifts) {
+        if (!incoming || incoming.restaurantId !== restaurant.id || !incoming.id) continue;
+        const existing = db.cashShifts.find((s) => s.id === incoming.id);
+        if (!existing) {
+          db.cashShifts.unshift(incoming);
+          mergedShifts += 1;
+        } else {
+          for (const mov of incoming.movements ?? []) {
+            if (!existing.movements.some((m) => m.id === mov.id)) {
+              existing.movements.push(mov);
+              mergedShifts += 1;
+            }
+          }
+        }
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    if (restaurant.localLanConfig) {
+      restaurant.localLanConfig.lastSyncedAt = nowIso;
+    }
+    saveDb(db);
+    res.json({ ok: true, mergedOrders, mergedSessions, mergedShifts, syncedAt: nowIso });
+  });
+
+  // Cloud -> Local Hub Pull (Menu, Tables, Billing Config)
+  app.get('/api/sync/pull', (req, res) => {
+    const db = loadDb();
+    const restaurant = resolveSyncRestaurant(req, db);
+    if (!restaurant) {
+      res.status(401).json({ error: 'Invalid or missing Hub Sync Key.' });
+      return;
+    }
+    res.json({
+      restaurant,
+      categories: db.categories.filter((c) => c.restaurantId === restaurant.id),
+      menuItems: db.menuItems.filter((m) => m.restaurantId === restaurant.id),
+      tables: db.tables.filter((t) => t.restaurantId === restaurant.id),
+      serverTime: new Date().toISOString(),
+    });
+  });
 
   app.delete(
     '/api/tenant/games/leaderboard',
@@ -9096,7 +9288,53 @@ async function startServer(): Promise<void> {
   });
 
   server.listen(PORT, '0.0.0.0', () => {
+    const isLocalHub =
+      process.argv.includes('--local-hub') || process.env.LOCAL_HUB_MODE === 'true';
     console.log(`TheZeroes server running on http://localhost:${PORT}`);
+    if (isLocalHub) {
+      const nets = os.networkInterfaces();
+      const lanUrls: string[] = [];
+      for (const iface of Object.values(nets)) {
+        for (const addr of iface ?? []) {
+          if (addr.family === 'IPv4' && !addr.internal) {
+            lanUrls.push(`http://${addr.address}:${PORT}`);
+          }
+        }
+      }
+      console.log('--- LOCAL LAN HUB MODE ACTIVE (0 Mobile Data Needed) ---');
+      if (lanUrls.length > 0) {
+        console.log('Connect phones & tablets on your Store Wi-Fi to:');
+        for (const u of lanUrls) console.log(`  -> ${u}`);
+      }
+      const cloudOrigin = process.env.CLOUD_ORIGIN?.trim().replace(/\/+$/, '');
+      const hubSyncKey = process.env.HUB_SYNC_KEY?.trim();
+      if (cloudOrigin && hubSyncKey) {
+        console.log(`Cloud Relay Auto-Sync enabled -> ${cloudOrigin}`);
+        setInterval(async () => {
+          try {
+            const db = loadDb();
+            const rest = db.restaurants.find(
+              (r) => r.localLanConfig?.hubSyncKey === hubSyncKey,
+            );
+            if (!rest) return;
+            await fetch(`${cloudOrigin}/api/sync/push`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-hub-sync-key': hubSyncKey,
+              },
+              body: JSON.stringify({
+                orders: db.orders.filter((o) => o.restaurantId === rest.id && !o.isSandbox).slice(0, 100),
+                tableSessions: db.tableSessions.filter((s) => s.restaurantId === rest.id && !s.isSandbox).slice(0, 100),
+                cashShifts: (db.cashShifts ?? []).filter((s) => s.restaurantId === rest.id).slice(0, 10),
+              }),
+            });
+          } catch {
+            // Still offline — retry next interval
+          }
+        }, 30000);
+      }
+    }
   });
 }
 

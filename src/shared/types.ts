@@ -32,6 +32,16 @@ export interface RestaurantPrinterConfig {
   autoPrintKot?: boolean;
 }
 
+export interface RestaurantLocalLanConfig {
+  enabled: boolean;
+  localHubUrl: string;
+  showWifiOnOfflinePage: boolean;
+  wifiSsid?: string;
+  wifiPassword?: string;
+  hubSyncKey?: string;
+  lastSyncedAt?: string;
+}
+
 export interface Restaurant {
   id: string;
   slug: string;
@@ -60,6 +70,7 @@ export interface Restaurant {
   gamesEnabled?: boolean;
   billingConfig?: RestaurantBillingConfig;
   printerConfig?: RestaurantPrinterConfig;
+  localLanConfig?: RestaurantLocalLanConfig;
   pendingDeactivation?: {
     requestedAt: string;
     requestedByEmail: string;

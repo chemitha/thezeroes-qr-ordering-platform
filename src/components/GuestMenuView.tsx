@@ -55,6 +55,7 @@ import type {
   WsEvent,
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
+import { saveOfflineLanProfile } from '../utils/offlineQueue';
 import { usePushNotifications } from '../utils/pushNotifications';
 import { useTabBackNavigation } from '../hooks/useTabBackNavigation';
 import { DishVisual } from './DishVisual';
@@ -360,6 +361,7 @@ export function GuestMenuView({
         isSandboxPreview && sandboxAuthToken ? { token: sandboxAuthToken } : undefined,
       );
       setData(res);
+      saveOfflineLanProfile(res.restaurant);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load table menu.');
