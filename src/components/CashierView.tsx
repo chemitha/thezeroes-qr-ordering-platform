@@ -237,7 +237,10 @@ export function CashierView({
   }, [loadAll]);
 
   useRestaurantSocket({ mode: 'staff', token: session.token }, (event) => {
-    if (
+    if (event.type === 'restaurant:updated') {
+      setRestaurant(event.payload.restaurant);
+      void loadAll();
+    } else if (
       event.type === 'order:created' ||
       event.type === 'order:updated' ||
       event.type === 'table_session:closed' ||
