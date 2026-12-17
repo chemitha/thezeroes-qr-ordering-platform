@@ -1,17 +1,52 @@
 {
   "name": "thezeroes-qr-saas",
   "private": true,
-  "version": "1.8.0",
+  "version": "1.9.0",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "node ./node_modules/tsx/dist/cli.mjs server.ts",
     "start": "node ./node_modules/tsx/dist/cli.mjs server.ts",
     "local-hub": "node ./node_modules/tsx/dist/cli.mjs server.ts --local-hub",
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
+    "desktop:dev": "npx electron .",
+    "desktop:build": "npm run build && npx electron-builder",
+    "mobile:sync": "npm run build && npx cap sync",
+    "mobile:android": "npx cap open android",
+    "mobile:ios": "npx cap open ios",
     "db:seed": "node ./node_modules/tsx/dist/cli.mjs server/seedPg.ts",
     "clean": "rm -rf dist server.js",
     "lint": "node ./node_modules/typescript/bin/tsc --noEmit"
+  },
+  "electronBuild": {
+    "appId": "lk.thezeroes.pos",
+    "productName": "TheZeroes Counter POS",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server.ts",
+      "server/**/*",
+      "src/shared/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": ["nsis"]
+    },
+    "mac": {
+      "target": ["dmg"]
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "chemitha",
+        "repo": "thezeroes-qr-ordering-platform"
+      }
+    ]
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

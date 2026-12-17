@@ -4,6 +4,8 @@ import {
   BedDouble,
   Bell,
   ChefHat,
+  Download,
+  Laptop,
   LayoutDashboard,
   QrCode,
   ShieldCheck,
@@ -66,6 +68,19 @@ export function PortalLanding({
   const [selectedTable, setSelectedTable] = useState('T04');
   const [loading, setLoading] = useState(true);
   const [busyRole, setBusyRole] = useState<string | null>(null);
+  const [pwaPrompt, setPwaPrompt] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
+  const [pwaInstalledMsg, setPwaInstalledMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setPwaPrompt(
+        e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> },
+      );
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -659,6 +674,64 @@ export function PortalLanding({
                   <p className="text-[13px] text-[#3C3C43]/75 mt-1 leading-[1.45]">{step.desc}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Download Desktop & Mobile Apps */}
+        <section className="border-t-[0.5px] border-[#C6C6C8] bg-[#F2F2F7]">
+          <div className="max-w-7xl mx-auto px-5 sm:px-6 py-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="max-w-xl">
+              <h2 className="text-[20px] font-bold tracking-[-0.02em] text-black">
+                Get TheZeroes on Desktop &amp; Mobile
+              </h2>
+              <p className="text-[13px] text-[#3C3C43]/75 mt-1 leading-relaxed">
+                Run the Desktop Counter POS with built-in Local LAN Hub &amp; silent thermal printing, or install the Mobile App for Waiter, Kitchen, and Counter staff.
+              </p>
+              {pwaInstalledMsg && (
+                <p className="text-xs font-semibold text-[#007AFF] mt-2">{pwaInstalledMsg}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href="https://github.com/chemitha/thezeroes-qr-ordering-platform/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-11 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-bold inline-flex items-center gap-2 ios-press"
+              >
+                <Laptop className="w-4 h-4" />
+                <span>Desktop POS (Windows / Mac)</span>
+                <Download className="w-3.5 h-3.5 opacity-80" />
+              </a>
+              <a
+                href="https://github.com/chemitha/thezeroes-qr-ordering-platform/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-11 px-5 rounded-full bg-white hover:bg-[#E5E5EA] border border-black/10 text-black text-xs font-bold inline-flex items-center gap-2 ios-press"
+              >
+                <Smartphone className="w-4 h-4 text-[#34C759]" />
+                <span>Android App (.apk)</span>
+                <Download className="w-3.5 h-3.5 opacity-70" />
+              </a>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (pwaPrompt) {
+                    await pwaPrompt.prompt();
+                    const res = await pwaPrompt.userChoice;
+                    if (res.outcome === 'accepted') {
+                      setPwaInstalledMsg('App installed! You can launch TheZeroes from your home screen or desktop.');
+                      setPwaPrompt(null);
+                    }
+                  } else {
+                    setPwaInstalledMsg('Tip: In Chrome/Edge click the Install icon in the address bar, or in Safari tap Share → Add to Home Screen.');
+                  }
+                }}
+                className="h-11 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer ios-press"
+              >
+                <Download className="w-4 h-4" />
+                <span>Install Web App (PWA)</span>
+              </button>
             </div>
           </div>
         </section>
