@@ -189,6 +189,25 @@ function sanitizeRestaurantForRole(restaurant: Restaurant, role?: UserRole): Res
   return next;
 }
 
+const resourceLockQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * Serializes concurrent mutations targeting the same resource key (e.g. table session,
+ * order, or cash shift) in a short-term FIFO queue so simultaneous multi-user clicks or
+ * impatient double-taps never interleave, double-charge, or double-restore inventory.
+ */
+function withResourceLock<T>(key: string, fn: () => Promise<T> | T): Promise<T> {
+  const prev = resourceLockQueues.get(key) ?? Promise.resolve();
+  const next = prev.then(() => fn(), () => fn());
+  const cleanup = next.finally(() => {
+    if (resourceLockQueues.get(key) === cleanup) {
+      resourceLockQueues.delete(key);
+    }
+  });
+  resourceLockQueues.set(key, cleanup);
+  return next;
+}
+
 function verifySuperAdminPasskey(candidate: string): boolean {
   const trimmed = candidate.trim();
   if (!trimmed) return false;
@@ -4898,17 +4917,22 @@ ${compactItems}`;
   app.post(
     '/api/tenant/table-sessions/:sessionId/close',
     requireAuth(['restaurant_owner', 'waiter', 'cashier']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
-      const db = loadDb();
-      const session = db.tableSessions.find(
-        (s) => s.id === req.params.sessionId && s.restaurantId === restaurantId,
-      );
-      if (!session) {
-        res.status(404).json({ error: 'Table session not found.' });
-        return;
-      }
+      await withResourceLock(`session:${req.params.sessionId}`, () => {
+        const db = loadDb();
+        const session = db.tableSessions.find(
+          (s) => s.id === req.params.sessionId && s.restaurantId === restaurantId,
+        );
+        if (!session) {
+          res.status(404).json({ error: 'Table session not found.' });
+          return;
+        }
+        if (session.status === 'closed') {
+          res.json({ ok: true, alreadyClosed: true, session });
+          return;
+        }
       const restaurant = db.restaurants.find((r) => r.id === restaurantId)!;
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       if (
@@ -5034,6 +5058,7 @@ ${compactItems}`;
       });
 
       res.json({ session });
+      });
     },
   );
 
@@ -5152,9 +5177,10 @@ ${compactItems}`;
   app.post(
     '/api/tenant/cash-shifts/:id/movements',
     requireAuth(['restaurant_owner', 'cashier']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
+      await withResourceLock(`shift:${restaurantId}`, () => {
       const db = loadDb();
       const shift = (db.cashShifts ?? []).find(
         (s) => s.id === req.params.id && s.restaurantId === restaurantId,
@@ -5180,6 +5206,20 @@ ${compactItems}`;
         res.status(400).json({ error: 'Please type a short reason when selecting Other.' });
         return;
       }
+      // Short-term dedup (4s) prevents duplicate movements from impatient double-clicks
+      const nowMs = Date.now();
+      const recentDup = shift.movements.find(
+        (m) =>
+          m.direction === direction &&
+          m.amountLkr === cleanAmount &&
+          m.category === cleanCategory &&
+          (m.note ?? '') === cleanNote &&
+          nowMs - Date.parse(m.createdAt) < 4000,
+      );
+      if (recentDup) {
+        res.status(200).json({ shift, deduplicated: true });
+        return;
+      }
       const actor = db.users.find((u) => u.id === req.authUser?.userId);
       shift.movements.push({
         id: `mov-${crypto.randomBytes(4).toString('hex')}`,
@@ -5189,10 +5229,11 @@ ${compactItems}`;
         ...(cleanNote ? { note: cleanNote } : {}),
         recordedByName: actor?.name ?? 'Cashier',
         recordedByRole: actor?.role ?? req.authUser!.role,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(nowMs).toISOString(),
       });
       saveDb(db);
       res.status(201).json({ shift });
+      });
     },
   );
 
@@ -6236,7 +6277,7 @@ ${compactItems}`;
   app.post(
     '/api/tenant/orders/:id/cancel-decision',
     requireAuth(['restaurant_owner']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
       const { decision, note } = (req.body ?? {}) as {
@@ -6247,6 +6288,7 @@ ${compactItems}`;
         res.status(400).json({ error: 'Decision must be "approve" or "reject".' });
         return;
       }
+      await withResourceLock(`order:${req.params.id}`, () => {
       const db = loadDb();
       const order = db.orders.find(
         (o) => o.id === req.params.id && o.restaurantId === restaurantId,
@@ -6295,6 +6337,7 @@ ${compactItems}`;
       }
       saveDb(db);
       res.json({ order });
+      });
     },
   );
 

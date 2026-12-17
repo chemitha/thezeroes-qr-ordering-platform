@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   Minus,
@@ -10,6 +10,7 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
+import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
   calculateFinalBill,
   calculateItemUnitPrice,
@@ -193,8 +194,10 @@ export function CounterQuickOrder({
   const splitCashNum = Math.max(0, Math.min(bill.grandTotal, Math.round(Number(splitCash) || 0)));
   const splitCardNum = Math.max(0, bill.grandTotal - splitCashNum);
 
+  const submittingRef = useRef(false);
   const handleSubmitCounterOrder = async () => {
-    if (!canSettle || !payMethod || cart.length === 0) return;
+    if (submittingRef.current || !canSettle || !payMethod || cart.length === 0) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const cashPart =
@@ -257,6 +260,7 @@ export function CounterQuickOrder({
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Could not submit counter order.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -665,15 +669,20 @@ export function CounterQuickOrder({
               type="button"
               disabled={submitting || cart.length === 0 || !payMethod}
               onClick={() => void handleSubmitCounterOrder()}
-              className="w-full h-11 rounded-full bg-[#34C759] hover:bg-[#2DB34E] text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
+              className="w-full h-11 rounded-full bg-[#34C759] hover:bg-[#2DB34E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
             >
-              {submitting
-                ? 'Sending to Kitchen...'
-                : cart.length === 0
-                  ? 'Add Dishes to Start'
-                  : !payMethod
-                    ? 'Select Payment Method'
-                    : `Pay ${formatLkr(bill.grandTotal)} (${payMethod.toUpperCase()}) & Send to Kitchen`}
+              {submitting ? (
+                <>
+                  <ButtonSpinner className="w-4 h-4" />
+                  <span>Sending to Kitchen...</span>
+                </>
+              ) : cart.length === 0 ? (
+                'Add Dishes to Start'
+              ) : !payMethod ? (
+                'Select Payment Method'
+              ) : (
+                `Pay ${formatLkr(bill.grandTotal)} (${payMethod.toUpperCase()}) & Send to Kitchen`
+              )}
             </button>
           </div>
         )}

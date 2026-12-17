@@ -32,6 +32,7 @@ import {
 import { GUEST_COPY } from '../shared/i18n';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
 import { isLocalhostBrowser } from '../utils/localHostGate';
+import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
   calculateCartCount,
   calculateFinalBill,
@@ -2066,9 +2067,16 @@ export function GuestMenuView({
                                     setPayhereCompleting(false);
                                   }
                                 }}
-                                className="h-9 px-4 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold cursor-pointer disabled:opacity-60"
+                                className="h-9 px-4 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                               >
-                                {payhereCompleting ? 'Settling...' : 'Complete Settlement'}
+                                {payhereCompleting ? (
+                                  <>
+                                    <ButtonSpinner />
+                                    <span>Settling...</span>
+                                  </>
+                                ) : (
+                                  'Complete Settlement'
+                                )}
                               </button>
                             )}
                             <button
@@ -2124,9 +2132,10 @@ export function GuestMenuView({
                             guestBill.grandTotal > 0 && (
                               <button
                                 type="button"
-                                disabled={actionBusy !== null}
+                                disabled={actionBusy !== null || payhereCompleting}
                                 onClick={async () => {
-                                  if (!data?.table) return;
+                                  if (!data?.table || payhereCompleting) return;
+                                  setPayhereCompleting(true);
                                   try {
                                     const res = await apiRequest<{
                                       actionUrl: string;
@@ -2157,11 +2166,19 @@ export function GuestMenuView({
                                         ? err.message
                                         : 'Unable to start PayHere checkout.',
                                     );
+                                    setPayhereCompleting(false);
                                   }
                                 }}
                                 className="h-10 px-4 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 shrink-0 ios-press"
                               >
-                                Pay Online
+                                {payhereCompleting ? (
+                                  <>
+                                    <ButtonSpinner />
+                                    <span>Opening PayHere...</span>
+                                  </>
+                                ) : (
+                                  'Pay Online'
+                                )}
                               </button>
                             )}
                           <button

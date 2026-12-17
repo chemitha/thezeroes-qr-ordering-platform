@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
+import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
   calculateFinalBill,
   canStaffAccessLocation,
@@ -823,10 +824,19 @@ export function WaiterScreen({
                           onClick={() => markServed(order.id)}
                           className="w-full min-h-[44px] px-4 rounded-full bg-[#34C759] hover:bg-[#2DB84E] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ios-press"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
-                          {isRoom
-                            ? `Mark Delivered to ${locationTitle}`
-                            : `Mark Served to ${locationTitle}`}
+                          {busyId === order.id ? (
+                            <>
+                              <ButtonSpinner className="w-4 h-4" />
+                              <span>Updating...</span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-4 h-4" />
+                              {isRoom
+                                ? `Mark Delivered to ${locationTitle}`
+                                : `Mark Served to ${locationTitle}`}
+                            </>
+                          )}
                         </button>
                         <button
                           type="button"

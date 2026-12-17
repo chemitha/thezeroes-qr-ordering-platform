@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
   Archive,
   ArrowDownLeft,
@@ -272,8 +273,10 @@ export function CashierView({
     return { tbl, isRoom, sessionOrders, hasUnserved, bill };
   };
 
+  const settleInFlightRef = useRef(false);
   const handleSettleSelected = async () => {
-    if (!selectedSession || !settleMethod) return;
+    if (settleInFlightRef.current || !selectedSession || !settleMethod) return;
+    settleInFlightRef.current = true;
     const closingSession = selectedSession;
     const chosenMethod = settleMethod;
     const { bill } = computeSessionBill(closingSession);
@@ -313,10 +316,12 @@ export function CashierView({
       setSettleMethod(null);
       setSettleCashInput('');
       setSettleBusy(false);
+      settleInFlightRef.current = false;
       void loadAll();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to settle bill.');
       setSettleBusy(false);
+      settleInFlightRef.current = false;
     }
   };
 
@@ -1301,13 +1306,18 @@ export function CashierView({
                     type="button"
                     disabled={settleBusy || !settleMethod}
                     onClick={() => void handleSettleSelected()}
-                    className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
+                    className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ios-press"
                   >
-                    {settleBusy
-                      ? 'Settling...'
-                      : !settleMethod
-                        ? 'Select Payment Method to Settle'
-                        : `Mark Paid (${formatLkr(bill.grandTotal)} · ${settleMethod.toUpperCase()}) · Close`}
+                    {settleBusy ? (
+                      <>
+                        <ButtonSpinner className="w-4 h-4" />
+                        <span>Settling...</span>
+                      </>
+                    ) : !settleMethod ? (
+                      'Select Payment Method to Settle'
+                    ) : (
+                      `Mark Paid (${formatLkr(bill.grandTotal)} · ${settleMethod.toUpperCase()}) · Close`
+                    )}
                   </button>
                 </>
               ) : (
@@ -1387,9 +1397,16 @@ export function CashierView({
             <button
               type="submit"
               disabled={shiftBusy}
-              className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+              className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ios-press"
             >
-              {shiftBusy ? 'Saving...' : 'Save Cash Movement'}
+              {shiftBusy ? (
+                <>
+                  <ButtonSpinner />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                'Save Cash Movement'
+              )}
             </button>
           </form>
         )}
@@ -1465,9 +1482,16 @@ export function CashierView({
               <button
                 type="submit"
                 disabled={shiftBusy}
-                className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ios-press"
               >
-                {shiftBusy ? 'Closing Shift...' : 'Confirm & Close Shift'}
+                {shiftBusy ? (
+                  <>
+                    <ButtonSpinner />
+                    <span>Closing Shift...</span>
+                  </>
+                ) : (
+                  'Confirm & Close Shift'
+                )}
               </button>
             </form>
           );
