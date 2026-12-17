@@ -7281,6 +7281,8 @@ ${compactItems}`;
       categories: db.categories.filter((c) => c.restaurantId === restaurant.id),
       menuItems: db.menuItems.filter((m) => m.restaurantId === restaurant.id),
       tables: db.tables.filter((t) => t.restaurantId === restaurant.id),
+      orders: db.orders.filter((o) => o.restaurantId === restaurant.id && !o.isSandbox).slice(0, 100),
+      tableSessions: db.tableSessions.filter((s) => s.restaurantId === restaurant.id && !s.isSandbox).slice(0, 100),
       serverTime: new Date().toISOString(),
     });
   });
@@ -9357,6 +9359,8 @@ async function startServer(): Promise<void> {
                 categories?: Category[];
                 menuItems?: MenuItem[];
                 tables?: CafeTable[];
+                orders?: Order[];
+                tableSessions?: TableSession[];
               };
               const db = loadDb();
               if (pulled.restaurant) {
@@ -9382,7 +9386,26 @@ async function startServer(): Promise<void> {
                   ...pulled.tables,
                 ];
               }
+              if (Array.isArray(pulled.orders) && pulled.restaurant) {
+                for (const inc of pulled.orders) {
+                  if (!db.orders.some((o) => o.id === inc.id)) {
+                    db.orders.unshift(inc);
+                  }
+                }
+              }
+              if (Array.isArray(pulled.tableSessions) && pulled.restaurant) {
+                for (const inc of pulled.tableSessions) {
+                  const ex = db.tableSessions.find((s) => s.id === inc.id);
+                  if (!ex) db.tableSessions.unshift(inc);
+                  else if (ex.status !== 'closed' && inc.status === 'closed' && inc.settlement) {
+                    ex.status = 'closed';
+                    ex.closedAt = inc.closedAt;
+                    ex.settlement = inc.settlement;
+                  }
+                }
+              }
               saveDb(db);
+              console.log(`[local-hub] Synced Cloud -> Local (${pulled.restaurant?.name ?? 'store'})`);
             }
           } catch {
             // Still offline — skip pull
