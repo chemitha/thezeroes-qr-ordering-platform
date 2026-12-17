@@ -65,6 +65,7 @@ export interface Restaurant {
   logoColor: string;
   logoInitials: string;
   logoUrl?: string;
+  bannerUrl?: string;
   isOpen: boolean;
   isActive: boolean;
   onboardingCompleted?: boolean;
@@ -448,6 +449,8 @@ export interface GuestFeedback {
   restaurantId: string;
   tableNumber: string;
   message: string;
+  rating?: number;
+  kind?: 'suggestion' | 'review';
   status?: FeedbackStatus;
   resolvedAt?: string;
   createdAt: string;

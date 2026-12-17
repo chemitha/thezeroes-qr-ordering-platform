@@ -695,6 +695,7 @@ export function RestaurantAdmin({
     logoColor: '#2563EB',
     logoInitials: '',
     logoUrl: '',
+    bannerUrl: '',
   });
   const [pfpEditorSrc, setPfpEditorSrc] = useState<string | null>(null);
   const [pfpOriginalSrc, setPfpOriginalSrc] = useState<string | null>(null);
@@ -1096,6 +1097,7 @@ export function RestaurantAdmin({
           logoColor: res.restaurant.logoColor,
           logoInitials: res.restaurant.logoInitials,
           logoUrl: res.restaurant.logoUrl ?? '',
+          bannerUrl: res.restaurant.bannerUrl ?? '',
         });
       }
       setSessionExpired(false);
@@ -2474,7 +2476,7 @@ export function RestaurantAdmin({
     menu: 'Menu & Prices',
     tables: locationsNavLabel,
     orders: 'Order History',
-    suggestions: 'Suggestions',
+    suggestions: 'Reviews & Feedback',
     notifications: 'Notifications',
     settings: 'Settings & Staff',
     security: 'Security',
@@ -2494,7 +2496,7 @@ export function RestaurantAdmin({
     },
     {
       id: 'suggestions',
-      label: 'Suggestions',
+      label: 'Reviews & Feedback',
       icon: <MessageSquareHeart className="w-4 h-4" />,
       badge: unresolvedFeedbackCount,
       badgeTone: 'red',
@@ -3819,73 +3821,129 @@ export function RestaurantAdmin({
                     )}
                   </div>
 
-                  {/* Profile Picture (PFP) with NULL initials state + YouTube Studio Editor */}
-                  <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-[#F2F2F7]/70 border border-black/6">
-                    {settingsForm.logoUrl ? (
-                      <img
-                        src={settingsForm.logoUrl}
-                        alt={settingsForm.name}
-                        className="w-16 h-16 rounded-full object-cover border border-black/10 shrink-0"
-                      />
-                    ) : (
-                      <div
-                        style={{ backgroundColor: settingsForm.logoColor || '#007AFF' }}
-                        className="w-16 h-16 rounded-full text-white text-lg font-extrabold flex items-center justify-center shrink-0"
-                      >
-                        {(settingsForm.logoInitials || data.restaurant.logoInitials || 'TZ').slice(0, 3)}
-                      </div>
-                    )}
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="text-xs font-bold text-black">Profile Picture</div>
-                      <div className="text-[11px] text-[#3C3C43]/65">
-                        Auto-converted to WebP (max 5 MB). Leave empty for initials.
-                      </div>
-                      {isEditingProfile && (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <label className="h-8 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{settingsForm.logoUrl ? 'Change' : 'Upload PFP'}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (!file) return;
-                              try {
-                                const dataUrl = await processImageToDataUrl(file, { maxDim: 600 });
-                                setPfpOriginalSrc(dataUrl);
-                                setPfpCropRect(null);
-                                setPfpEditorSrc(dataUrl);
-                              } catch (err) {
-                                setErrorBanner(err instanceof Error ? err.message : 'Invalid image.');
-                              }
-                            }}
-                          />
-                        </label>
-                        {settingsForm.logoUrl && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPfpEditorSrc(pfpOriginalSrc || settingsForm.logoUrl);
-                              }}
-                              className="h-8 px-3 rounded-full bg-white border border-black/10 text-xs font-semibold text-black cursor-pointer ios-press"
-                            >
-                              Crop / Zoom
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSettingsForm((s) => ({ ...s, logoUrl: '' }))}
-                              className="h-8 px-3 rounded-full bg-[#FF3B30]/12 text-xs font-semibold text-[#FF3B30] cursor-pointer ios-press"
-                            >
-                              Remove
-                            </button>
-                          </>
+                  {/* Profile Picture & Store Cover Banner */}
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#F2F2F7]/70 border border-black/6">
+                      {settingsForm.logoUrl ? (
+                        <img
+                          src={settingsForm.logoUrl}
+                          alt={settingsForm.name}
+                          className="w-16 h-16 rounded-full object-cover border border-black/10 shrink-0"
+                        />
+                      ) : (
+                        <div
+                          style={{ backgroundColor: settingsForm.logoColor || '#007AFF' }}
+                          className="w-16 h-16 rounded-full text-white text-lg font-extrabold flex items-center justify-center shrink-0"
+                        >
+                          {(settingsForm.logoInitials || data.restaurant.logoInitials || 'TZ').slice(0, 3)}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="text-xs font-bold text-black">Profile Picture</div>
+                        <div className="text-[11px] text-[#3C3C43]/65">
+                          Auto-converted to WebP. Leave empty for initials.
+                        </div>
+                        {isEditingProfile && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <label className="h-8 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press">
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>{settingsForm.logoUrl ? 'Change' : 'Upload PFP'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (!file) return;
+                                  try {
+                                    const dataUrl = await processImageToDataUrl(file, { maxDim: 600 });
+                                    setPfpOriginalSrc(dataUrl);
+                                    setPfpCropRect(null);
+                                    setPfpEditorSrc(dataUrl);
+                                  } catch (err) {
+                                    setErrorBanner(err instanceof Error ? err.message : 'Invalid image.');
+                                  }
+                                }}
+                              />
+                            </label>
+                            {settingsForm.logoUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPfpEditorSrc(pfpOriginalSrc || settingsForm.logoUrl);
+                                  }}
+                                  className="h-8 px-2.5 rounded-full bg-white border border-black/10 text-xs font-semibold text-black cursor-pointer ios-press"
+                                >
+                                  Crop
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSettingsForm((s) => ({ ...s, logoUrl: '' }))}
+                                  className="h-8 px-2.5 rounded-full bg-[#FF3B30]/12 text-xs font-semibold text-[#FF3B30] cursor-pointer ios-press"
+                                >
+                                  Remove
+                                </button>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
+                    </div>
+
+                    {/* Store Cover Banner */}
+                    <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#F2F2F7]/70 border border-black/6">
+                      {settingsForm.bannerUrl ? (
+                        <img
+                          src={settingsForm.bannerUrl}
+                          alt={`${settingsForm.name} cover banner`}
+                          className="w-24 h-16 rounded-xl object-cover border border-black/10 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-24 h-16 rounded-xl bg-gradient-to-br from-[#1C1C1E] to-[#3A3A3C] text-white/70 text-[10px] font-semibold flex items-center justify-center text-center px-2 shrink-0">
+                          Auto Dish Cover
+                        </div>
                       )}
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="text-xs font-bold text-black">Store Cover Banner</div>
+                        <div className="text-[11px] text-[#3C3C43]/65">
+                          Hero image on Guest Menu &amp; Post-Visit Hub (16:9 WebP).
+                        </div>
+                        {isEditingProfile && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <label className="h-8 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press">
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>{settingsForm.bannerUrl ? 'Change' : 'Upload Banner'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (!file) return;
+                                  try {
+                                    const dataUrl = await processImageToDataUrl(file, { maxDim: 1200 });
+                                    setSettingsForm((s) => ({ ...s, bannerUrl: dataUrl }));
+                                  } catch (err) {
+                                    setErrorBanner(err instanceof Error ? err.message : 'Invalid banner image.');
+                                  }
+                                }}
+                              />
+                            </label>
+                            {settingsForm.bannerUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setSettingsForm((s) => ({ ...s, bannerUrl: '' }))}
+                                className="h-8 px-2.5 rounded-full bg-[#FF3B30]/12 text-xs font-semibold text-[#FF3B30] cursor-pointer ios-press"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div className="grid sm:grid-cols-2 gap-4">
@@ -4051,6 +4109,7 @@ export function RestaurantAdmin({
                               logoColor: data.restaurant.logoColor,
                               logoInitials: data.restaurant.logoInitials,
                               logoUrl: data.restaurant.logoUrl ?? '',
+                              bannerUrl: data.restaurant.bannerUrl ?? '',
                             });
                             setIsEditingProfile(false);
                           }}
@@ -6167,6 +6226,7 @@ export function RestaurantAdmin({
                   logoColor: data.restaurant.logoColor,
                   logoInitials: data.restaurant.logoInitials,
                   logoUrl: data.restaurant.logoUrl ?? '',
+                  bannerUrl: data.restaurant.bannerUrl ?? '',
                 });
                 setIsEditingProfile(false);
                 setPendingNavSection(null);

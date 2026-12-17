@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CreditCard } from 'lucide-react';
 import type { Restaurant } from '../shared/types';
 import { apiRequest } from '../utils/api';
 import { IosSwitch } from './ui/IosSwitch';
+import { ButtonSpinner } from './ui/ButtonSpinner';
 
 interface LocalPayHereSettingsCardProps {
   restaurant: Restaurant;
@@ -10,6 +11,8 @@ interface LocalPayHereSettingsCardProps {
   onUpdated: (restaurant: Restaurant, message: string) => void;
   onError: (message: string) => void;
 }
+
+const MASKED_DOTS = '••••••••••••••••••••••••';
 
 /**
  * PayHere Sandbox Online Payment card — rendered ONLY on localhost until a custom domain is configured.
@@ -21,29 +24,53 @@ export function LocalPayHereSettingsCard({
   onError,
 }: LocalPayHereSettingsCardProps) {
   const opc = restaurant.onlinePaymentConfig;
-  const [enabled, setEnabled] = useState(Boolean(opc?.enabled));
-  const [merchantId, setMerchantId] = useState(opc?.merchantId ?? '');
+  const savedEnabled = Boolean(opc?.enabled);
+  const savedMerchantId = (opc?.merchantId ?? '').trim();
+  const savedHasSecret = Boolean(opc?.hasMerchantSecret);
+  const savedSandbox = opc?.sandbox !== false;
+
+  const [enabled, setEnabled] = useState(savedEnabled);
+  const [merchantId, setMerchantId] = useState(savedMerchantId);
   const [merchantSecret, setMerchantSecret] = useState('');
-  const [sandbox, setSandbox] = useState(opc?.sandbox !== false);
+  const [editingSecret, setEditingSecret] = useState(!savedHasSecret);
+  const [sandbox, setSandbox] = useState(savedSandbox);
   const [busy, setBusy] = useState(false);
 
+  // Only resync local form state when server's onlinePaymentConfig itself changes
+  // (prevents unrelated WebSocket restaurant updates from flipping the toggle OFF)
+  const lastSyncedSigRef = useRef(
+    `${savedEnabled}|${savedMerchantId}|${savedHasSecret}|${savedSandbox}`,
+  );
   useEffect(() => {
-    const cfg = restaurant.onlinePaymentConfig;
-    setEnabled(Boolean(cfg?.enabled));
-    setMerchantId(cfg?.merchantId ?? '');
-    setSandbox(cfg?.sandbox !== false);
-  }, [restaurant]);
+    const nextSig = `${savedEnabled}|${savedMerchantId}|${savedHasSecret}|${savedSandbox}`;
+    if (nextSig === lastSyncedSigRef.current) return;
+    lastSyncedSigRef.current = nextSig;
+    setEnabled(savedEnabled);
+    setMerchantId(savedMerchantId);
+    setSandbox(savedSandbox);
+    if (savedHasSecret) {
+      setEditingSecret(false);
+      setMerchantSecret('');
+    }
+  }, [savedEnabled, savedMerchantId, savedHasSecret, savedSandbox]);
 
-  const hasSavedCreds = Boolean(opc?.merchantId?.trim() && opc?.hasMerchantSecret);
+  const hasSavedCreds = Boolean(savedMerchantId && savedHasSecret);
+  const effectiveSecretPresent = savedHasSecret
+    ? !editingSecret || merchantSecret.trim().length > 0
+    : merchantSecret.trim().length > 0;
 
   const saveConfig = async (overrides?: { enabled?: boolean; sandbox?: boolean }) => {
+    if (busy) return;
     const nextEnabled = overrides?.enabled ?? enabled;
     const nextMerchantId = merchantId.trim();
-    const hasSecretNow = Boolean(opc?.hasMerchantSecret || merchantSecret.trim());
-    if (nextEnabled && (!nextMerchantId || !hasSecretNow)) {
+    const newSecret = editingSecret ? merchantSecret.trim() : '';
+    const hasSecretAfterSave = Boolean(savedHasSecret || newSecret);
+
+    if (nextEnabled && (!nextMerchantId || !hasSecretAfterSave)) {
       onError('Enter both PayHere Merchant ID and Merchant Secret before enabling.');
       return;
     }
+
     setBusy(true);
     try {
       const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
@@ -53,12 +80,15 @@ export function LocalPayHereSettingsCard({
           onlinePaymentConfig: {
             enabled: nextEnabled,
             merchantId: nextMerchantId,
-            ...(merchantSecret.trim() ? { merchantSecret: merchantSecret.trim() } : {}),
+            ...(newSecret ? { merchantSecret: newSecret } : {}),
             sandbox: overrides?.sandbox ?? sandbox,
           },
         },
       });
       setMerchantSecret('');
+      if (res.restaurant.onlinePaymentConfig?.hasMerchantSecret) {
+        setEditingSecret(false);
+      }
       onUpdated(res.restaurant, 'PayHere online payment settings saved.');
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Unable to save PayHere settings.');
@@ -73,10 +103,10 @@ export function LocalPayHereSettingsCard({
   };
 
   const isDirty =
-    enabled !== Boolean(opc?.enabled) ||
-    merchantId.trim() !== (opc?.merchantId ?? '').trim() ||
-    merchantSecret.trim().length > 0 ||
-    sandbox !== (opc?.sandbox !== false);
+    merchantId.trim() !== savedMerchantId ||
+    (editingSecret && merchantSecret.trim().length > 0) ||
+    sandbox !== savedSandbox ||
+    (enabled !== savedEnabled && (!enabled || (merchantId.trim().length > 0 && effectiveSecretPresent)));
 
   return (
     <form
@@ -127,25 +157,45 @@ export function LocalPayHereSettingsCard({
                 type="text"
                 value={merchantId}
                 onChange={(e) => setMerchantId(e.target.value)}
-                placeholder="e.g. 122XXXX"
+                placeholder="e.g. 1239992"
                 className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black font-mono"
               />
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
-                Merchant Secret {opc?.hasMerchantSecret ? '(Saved · enter to replace)' : ''}
+                Merchant Secret
               </label>
-              <input
-                type="password"
-                value={merchantSecret}
-                onChange={(e) => setMerchantSecret(e.target.value)}
-                placeholder={opc?.hasMerchantSecret ? '••••••••••••' : 'Paste Sandbox Merchant Secret'}
-                className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black font-mono"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="password"
+                  disabled={savedHasSecret && !editingSecret}
+                  value={savedHasSecret && !editingSecret ? MASKED_DOTS : merchantSecret}
+                  onChange={(e) => setMerchantSecret(e.target.value)}
+                  placeholder="Paste Sandbox Merchant Secret"
+                  className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-[#F2F2F7] border border-black/8 text-xs text-black font-mono disabled:opacity-75 disabled:cursor-not-allowed"
+                />
+                {savedHasSecret && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (editingSecret) {
+                        setEditingSecret(false);
+                        setMerchantSecret('');
+                      } else {
+                        setEditingSecret(true);
+                        setMerchantSecret('');
+                      }
+                    }}
+                    className="h-10 px-3.5 rounded-xl bg-[#F2F2F7] hover:bg-[#E5E5EA] border border-black/8 text-xs font-semibold text-black cursor-pointer shrink-0 ios-press"
+                  >
+                    {editingSecret ? 'Cancel' : 'Edit'}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <label className="inline-flex items-center gap-2 text-xs text-[#3C3C43] cursor-pointer">
               <input
                 type="checkbox"
@@ -153,14 +203,21 @@ export function LocalPayHereSettingsCard({
                 onChange={(e) => setSandbox(e.target.checked)}
                 className="rounded"
               />
-              <span>Use PayHere Sandbox (`sandbox.payhere.lk`)</span>
+              <span>Use PayHere Sandbox (sandbox.payhere.lk)</span>
             </label>
             <button
               type="submit"
               disabled={busy || !isDirty}
-              className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ios-press"
+              className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ios-press"
             >
-              {busy ? 'Saving...' : 'Save PayHere Settings'}
+              {busy ? (
+                <>
+                  <ButtonSpinner />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                'Save PayHere Settings'
+              )}
             </button>
           </div>
         </div>

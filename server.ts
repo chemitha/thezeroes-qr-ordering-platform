@@ -898,6 +898,7 @@ export function createApiApp(): express.Express {
         logoColor: restaurant.logoColor,
         logoInitials: restaurant.logoInitials,
         logoUrl: restaurant.logoUrl ?? '',
+        bannerUrl: restaurant.bannerUrl ?? '',
         isOpen: restaurant.isOpen,
         provisionedServiceMode: normalizeServiceMode(restaurant.provisionedServiceMode),
         activeServiceMode,
@@ -1283,21 +1284,29 @@ export function createApiApp(): express.Express {
 
   // Public Guest: Anonymous Suggestion Box / Feedback (Candour-style)
   app.post('/api/public/feedback', async (req, res) => {
-    const { slug, tableCode, message, companyWebsite } = req.body as {
+    const { slug, tableCode, message, rating, kind, companyWebsite } = req.body as {
       slug?: string;
       tableCode?: string;
       message?: string;
+      rating?: number;
+      kind?: 'suggestion' | 'review';
       companyWebsite?: string;
     };
     if (typeof companyWebsite === 'string' && companyWebsite.trim().length > 0) {
       res.status(201).json({ ok: true });
       return;
     }
+    const cleanRating =
+      typeof rating === 'number' && Number.isFinite(rating) && rating >= 1 && rating <= 5
+        ? Math.round(rating)
+        : undefined;
     const cleanMsg = String(message ?? '').trim().slice(0, 500);
-    if (cleanMsg.length < 3) {
-      res.status(400).json({ error: 'Please write at least 3 characters of feedback.' });
+    if (!cleanRating && cleanMsg.length < 3) {
+      res.status(400).json({ error: 'Please select a star rating or write at least 3 characters of feedback.' });
       return;
     }
+    const cleanKind: 'suggestion' | 'review' =
+      kind === 'review' || cleanRating !== undefined ? 'review' : 'suggestion';
     const db = loadDb();
     const restaurant = db.restaurants.find((r) => r.slug === slug);
     if (!restaurant || !isRestaurantAccessible(restaurant)) {
@@ -1314,11 +1323,13 @@ export function createApiApp(): express.Express {
       res.status(404).json({ error: 'Invalid or expired QR link.' });
       return;
     }
-    const entry = {
+    const entry: GuestFeedback = {
       id: `fb-${crypto.randomBytes(5).toString('hex')}`,
       restaurantId: restaurant.id,
       tableNumber: table.number,
       message: cleanMsg,
+      ...(cleanRating ? { rating: cleanRating } : {}),
+      kind: cleanKind,
       status: 'new' as const,
       createdAt: new Date().toISOString(),
     };
@@ -1329,12 +1340,13 @@ export function createApiApp(): express.Express {
       payload: { feedback: entry },
     });
 
+    const starPrefix = cleanRating ? `${'★'.repeat(cleanRating)}${'☆'.repeat(5 - cleanRating)} · ` : '';
     await dispatchPushNotifications(
       db,
       { restaurantId: restaurant.id, roles: ['restaurant_owner'] },
       {
-        title: `💬 Guest Feedback · ${formatLocationTitle(table.locationType, table.number)}`,
-        body: cleanMsg,
+        title: `${cleanRating ? '⭐ Guest Review' : '💬 Guest Feedback'} · ${formatLocationTitle(table.locationType, table.number)}`,
+        body: `${starPrefix}${cleanMsg || `${cleanRating}/5 star rating`}`,
         url: '/admin',
         tag: `feedback-${entry.id}`,
       },
@@ -7113,6 +7125,17 @@ ${compactItems}`;
           cleanedLogo.length <= 600_000
         ) {
           restaurant.logoUrl = cleanedLogo;
+        }
+      }
+      if (typeof patch.bannerUrl === 'string') {
+        const cleanedBanner = patch.bannerUrl.trim();
+        if (!cleanedBanner) {
+          restaurant.bannerUrl = '';
+        } else if (
+          cleanedBanner.startsWith('data:image/') &&
+          cleanedBanner.length <= 1_200_000
+        ) {
+          restaurant.bannerUrl = cleanedBanner;
         }
       }
       if (typeof patch.isOpen === 'boolean') {

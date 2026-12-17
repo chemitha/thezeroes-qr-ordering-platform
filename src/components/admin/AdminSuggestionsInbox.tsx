@@ -5,15 +5,18 @@ import {
   MessageSquareHeart,
   Search,
   Sparkles,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { normalizeLocationType } from '../../shared/orderLogic';
 import type { FeedbackStatus, GuestFeedback } from '../../shared/types';
 import { IosSheet } from '../IosSheet';
 import { SegmentedTabs } from '../ui/SegmentedTabs';
+import { CountBubble } from '../ui/CountBubble';
 
 type StatusFilter = 'unresolved' | 'acknowledged' | 'resolved' | 'all';
 type SourceFilter = 'all' | 'table' | 'room';
+type KindFilter = 'all' | 'review' | 'suggestion';
 
 interface AdminSuggestionsInboxProps {
   feedbacks: GuestFeedback[];
@@ -51,6 +54,7 @@ export function AdminSuggestionsInbox({
 }: AdminSuggestionsInboxProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('unresolved');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [resolvingAll, setResolvingAll] = useState(false);
@@ -61,6 +65,23 @@ export function AdminSuggestionsInbox({
     [feedbacks],
   );
 
+  const ratingStats = useMemo(() => {
+    const rated = feedbacks.filter(
+      (f) => typeof f.rating === 'number' && f.rating >= 1 && f.rating <= 5,
+    );
+    const total = rated.length;
+    const sum = rated.reduce((acc, f) => acc + (f.rating ?? 0), 0);
+    const avg = total > 0 ? sum / total : 0;
+    const counts = [5, 4, 3, 2, 1].map((star) => ({
+      star,
+      count: rated.filter((f) => f.rating === star).length,
+    }));
+    const suggestionsCount = feedbacks.filter(
+      (f) => f.kind !== 'review' && !(typeof f.rating === 'number' && f.rating >= 1),
+    ).length;
+    return { total, avg, counts, suggestionsCount };
+  }, [feedbacks]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return feedbacks.filter((fb) => {
@@ -68,6 +89,10 @@ export function AdminSuggestionsInbox({
       if (statusFilter === 'unresolved' && st === 'resolved') return false;
       if (statusFilter === 'acknowledged' && st !== 'acknowledged') return false;
       if (statusFilter === 'resolved' && st !== 'resolved') return false;
+
+      const isReview = fb.kind === 'review' || (typeof fb.rating === 'number' && fb.rating >= 1);
+      if (kindFilter === 'review' && !isReview) return false;
+      if (kindFilter === 'suggestion' && isReview) return false;
 
       const locType = normalizeLocationType(undefined, fb.tableNumber);
       if (sourceFilter === 'table' && locType !== 'table') return false;
@@ -79,7 +104,7 @@ export function AdminSuggestionsInbox({
       }
       return true;
     });
-  }, [feedbacks, statusFilter, sourceFilter, query]);
+  }, [feedbacks, statusFilter, sourceFilter, kindFilter, query]);
 
   const handleAction = async (id: string, fn: () => Promise<void>) => {
     setBusyId(id);
@@ -106,15 +131,11 @@ export function AdminSuggestionsInbox({
         <div>
           <h2 className="text-lg font-bold tracking-[-0.02em] text-black flex items-center gap-2">
             <MessageSquareHeart className="w-5 h-5 text-[#007AFF]" />
-            <span>Guest Suggestions</span>
-            {unresolvedCount > 0 && (
-              <span className="min-w-[22px] h-5 px-2 rounded-full bg-[#007AFF] text-white text-[11px] font-bold inline-flex items-center justify-center tabular-nums">
-                {unresolvedCount}
-              </span>
-            )}
+            <span>Reviews &amp; Feedback</span>
+            {unresolvedCount > 0 && <CountBubble count={unresolvedCount} tone="blue" />}
           </h2>
           <p className="text-xs text-[#3C3C43]/70 mt-0.5">
-            Anonymous feedback from Table Hub &amp; Room Service Suggestion Box
+            Post-payment 5-star guest reviews and anonymous feedback from Table &amp; Room Hub
           </p>
         </div>
 
@@ -129,6 +150,50 @@ export function AdminSuggestionsInbox({
             <span>{resolvingAll ? 'Resolving...' : 'Mark All Resolved'}</span>
           </button>
         )}
+      </div>
+
+      {/* Star Rating Summary Card */}
+      <div className="bg-white rounded-2xl border border-black/8 p-4 grid sm:grid-cols-3 gap-4 items-center">
+        <div className="flex items-center gap-3.5">
+          <div className="text-3xl font-extrabold text-black tabular-nums leading-none">
+            {ratingStats.total > 0 ? ratingStats.avg.toFixed(1) : '—'}
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <Star
+                  key={s}
+                  className={`w-4 h-4 ${
+                    ratingStats.total > 0 && s <= Math.round(ratingStats.avg)
+                      ? 'text-[#FF9500] fill-[#FF9500]'
+                      : 'text-black/15'
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="text-[11px] text-[#3C3C43]/70 tabular-nums">
+              {ratingStats.total} {ratingStats.total === 1 ? 'star review' : 'star reviews'} &middot;{' '}
+              {ratingStats.suggestionsCount} suggestions
+            </div>
+          </div>
+        </div>
+        <div className="sm:col-span-2 space-y-1">
+          {ratingStats.counts.map(({ star, count }) => {
+            const pct = ratingStats.total > 0 ? Math.round((count / ratingStats.total) * 100) : 0;
+            return (
+              <div key={star} className="flex items-center gap-2 text-[11px]">
+                <span className="w-7 font-semibold text-[#3C3C43] tabular-nums">{star}★</span>
+                <div className="flex-1 h-2 rounded-full bg-[#F2F2F7] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#FF9500] transition-all"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="w-7 text-right text-[#3C3C43]/70 tabular-nums">{count}</span>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Filter Bar */}
@@ -154,27 +219,53 @@ export function AdminSuggestionsInbox({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: 'all', label: 'All Channels' },
-              { id: 'table', label: 'Dining Tables' },
-              { id: 'room', label: 'Hotel Rooms' },
-            ] as const
-          ).map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => setSourceFilter(chip.id)}
-              className={`h-7 px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                sourceFilter === chip.id
-                  ? 'bg-black text-white'
-                  : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
-              }`}
-            >
-              {chip.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'all', label: 'All Types', count: feedbacks.length },
+                { id: 'review', label: 'Star Reviews', count: ratingStats.total },
+                { id: 'suggestion', label: 'Suggestions', count: ratingStats.suggestionsCount },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setKindFilter(chip.id)}
+                className={`h-7 px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+                  kindFilter === chip.id
+                    ? 'bg-[#007AFF] text-white'
+                    : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                }`}
+              >
+                <span>{chip.label}</span>
+                <CountBubble count={chip.count} tone={kindFilter === chip.id ? 'neutral' : 'neutral'} />
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'all', label: 'All Channels' },
+                { id: 'table', label: 'Dining Tables' },
+                { id: 'room', label: 'Hotel Rooms' },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setSourceFilter(chip.id)}
+                className={`h-7 px-3 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  sourceFilter === chip.id
+                    ? 'bg-black text-white'
+                    : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -284,9 +375,29 @@ export function AdminSuggestionsInbox({
                   </div>
                 </div>
 
-                <p className="text-[14px] text-black leading-relaxed mt-2.5 whitespace-pre-wrap">
-                  {fb.message}
-                </p>
+                {typeof fb.rating === 'number' && fb.rating >= 1 && (
+                  <div className="flex items-center gap-1 mt-2">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
+                        key={s}
+                        className={`w-3.5 h-3.5 ${
+                          s <= fb.rating!
+                            ? 'text-[#FF9500] fill-[#FF9500]'
+                            : 'text-black/15'
+                        }`}
+                      />
+                    ))}
+                    <span className="text-[11px] font-bold text-[#B45309] ml-1 tabular-nums">
+                      {fb.rating}/5
+                    </span>
+                  </div>
+                )}
+
+                {fb.message && (
+                  <p className="text-[14px] text-black leading-relaxed mt-2 whitespace-pre-wrap">
+                    {fb.message}
+                  </p>
+                )}
               </div>
             );
           })}

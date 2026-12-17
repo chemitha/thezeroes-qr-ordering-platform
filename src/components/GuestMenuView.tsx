@@ -34,6 +34,12 @@ import { LocalHubTopBanner } from './LocalHubTopBanner';
 import { isLocalhostBrowser } from '../utils/localHostGate';
 import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
+  BillOptionsSheet,
+  downloadGuestBillHtml,
+  PostPaymentExperience,
+  type SettledReceiptSnapshot,
+} from './GuestPostPaymentFlow';
+import {
   calculateCartCount,
   calculateFinalBill,
   calculateItemUnitPrice,
@@ -105,6 +111,8 @@ interface PublicMenuResponse {
     openingHours: string;
     logoColor: string;
     logoInitials: string;
+    logoUrl?: string;
+    bannerUrl?: string;
     isOpen: boolean;
     wifiSsid?: string;
     wifiPassword?: string;
@@ -255,6 +263,9 @@ export function GuestMenuView({
     return null;
   });
   const [payhereCompleting, setPayhereCompleting] = useState(false);
+  const [billOptionsOpen, setBillOptionsOpen] = useState(false);
+  const [postPaymentStage, setPostPaymentStage] = useState<'thank_you' | 'farewell_hub' | null>(null);
+  const [settledReceipt, setSettledReceipt] = useState<SettledReceiptSnapshot | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !payhereBanner) return;
@@ -474,9 +485,40 @@ export function GuestMenuView({
         );
       } else if (event.type === 'table_session:closed') {
         if (event.payload.tableId !== data.table.id) return;
+        const activeOrds = data.orders.filter((o) => o.status !== 'cancelled');
+        if (activeOrds.length > 0 && !embeddedInSandbox) {
+          const isRm = normalizeLocationType(data.table.locationType, data.table.number) === 'room';
+          const foodSub = activeOrds.reduce((s, o) => s + o.subtotal, 0);
+          const snapBill = calculateFinalBill({
+            foodSubtotal: foodSub,
+            isRoom: isRm,
+            roomRateLkr: data.table.roomRateLkr ?? 0,
+            roomRateUnit: data.table.roomRateUnit ?? 'per_night',
+            nights: 1,
+            serviceChargePercent: data.restaurant.billingConfig?.serviceChargePercent ?? 0,
+            vatPercent: data.restaurant.billingConfig?.vatPercent ?? 0,
+            applyServiceChargeToRooms: data.restaurant.billingConfig?.applyServiceChargeToRooms !== false,
+          });
+          setSettledReceipt({
+            restaurantName: data.restaurant.name,
+            address: data.restaurant.address,
+            locationLabel: isRm ? `Room ${data.table.number}` : `Table ${data.table.number}`,
+            bill: snapBill,
+            items: activeOrds.flatMap((o) =>
+              o.items.map((it) => ({
+                name: it.name,
+                quantity: it.quantity,
+                lineTotal: it.lineTotal,
+              })),
+            ),
+            settledAt: new Date().toISOString(),
+          });
+          setBillOptionsOpen(false);
+          setPostPaymentStage('thank_you');
+        }
         setCodeInput('');
         setVerifyError(null);
-        setFeedbackMsg('Bill settled — table session closed. Ask your waiter to start a new session.');
+        setFeedbackMsg('Bill settled — thank you for visiting!');
         void loadMenu();
       } else if (event.type === 'menu:updated' || event.type === 'restaurant:updated') {
         loadMenu();
@@ -995,7 +1037,8 @@ export function GuestMenuView({
   const waiterRequested = data.openRequests.some((r) => r.type === 'call_waiter');
   const billRequested = data.openRequests.some((r) => r.type === 'request_bill');
   const heroPhotoUrl =
-    data.menuItems.find((m) => m.featured && m.imageUrl)?.imageUrl ??
+    data.restaurant.bannerUrl ||
+    data.menuItems.find((m) => m.featured && m.imageUrl)?.imageUrl ||
     data.menuItems.find((m) => m.imageUrl)?.imageUrl;
 
   return (
@@ -1441,7 +1484,7 @@ export function GuestMenuView({
                 onClick={handleAskToOrder}
                 className="h-10 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
               >
-                {verifyBusy ? 'Generating...' : 'Get Table PIN'}
+                {verifyBusy ? 'Generating...' : isRoom ? 'Get Room PIN' : 'Get Table PIN'}
               </button>
             </div>
           </div>
@@ -1477,7 +1520,7 @@ export function GuestMenuView({
                   count: activeOrderCount > 0 ? activeOrderCount : data.orders.length,
                   hideZero: true,
                 },
-                { id: 'service', label: 'Table Hub' },
+                { id: 'service', label: isRoom ? 'Room Hub' : 'Table Hub' },
               ]}
             />
           </div>
@@ -2055,7 +2098,22 @@ export function GuestMenuView({
                                       },
                                     });
                                     setPayhereBanner(null);
-                                    setToastChip('Sandbox payment settled & table closed ✓');
+                                    const activeOrds = data.orders.filter((o) => o.status !== 'cancelled');
+                                    setSettledReceipt({
+                                      restaurantName: data.restaurant.name,
+                                      address: data.restaurant.address,
+                                      locationLabel: locationText,
+                                      bill: guestBill,
+                                      items: activeOrds.flatMap((o) =>
+                                        o.items.map((it) => ({
+                                          name: it.name,
+                                          quantity: it.quantity,
+                                          lineTotal: it.lineTotal,
+                                        })),
+                                      ),
+                                      settledAt: new Date().toISOString(),
+                                    });
+                                    setPostPaymentStage('thank_you');
                                     void loadMenu();
                                   } catch (err) {
                                     setError(
@@ -2126,77 +2184,89 @@ export function GuestMenuView({
                         <div className="text-[24px] sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
                           {formatLkr(guestBill.grandTotal)}
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {isLocalhostBrowser() &&
-                            data.restaurant.onlinePaymentConfig?.enabled &&
-                            guestBill.grandTotal > 0 && (
-                              <button
-                                type="button"
-                                disabled={actionBusy !== null || payhereCompleting}
-                                onClick={async () => {
-                                  if (!data?.table || payhereCompleting) return;
-                                  setPayhereCompleting(true);
-                                  try {
-                                    const res = await apiRequest<{
-                                      actionUrl: string;
-                                      fields: Record<string, string>;
-                                    }>('/api/public/payhere/checkout', {
-                                      method: 'POST',
-                                      body: {
-                                        slug: data.restaurant.slug,
-                                        tableToken: data.table.qrCodeToken ?? tableCode,
-                                        guestDeviceId,
-                                      },
-                                    });
-                                    const form = document.createElement('form');
-                                    form.method = 'POST';
-                                    form.action = res.actionUrl;
-                                    for (const [k, v] of Object.entries(res.fields)) {
-                                      const input = document.createElement('input');
-                                      input.type = 'hidden';
-                                      input.name = k;
-                                      input.value = v;
-                                      form.appendChild(input);
-                                    }
-                                    document.body.appendChild(form);
-                                    form.submit();
-                                  } catch (err) {
-                                    setError(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Unable to start PayHere checkout.',
-                                    );
-                                    setPayhereCompleting(false);
-                                  }
-                                }}
-                                className="h-10 px-4 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 shrink-0 ios-press"
-                              >
-                                {payhereCompleting ? (
-                                  <>
-                                    <ButtonSpinner />
-                                    <span>Opening PayHere...</span>
-                                  </>
-                                ) : (
-                                  'Pay Online'
-                                )}
-                              </button>
-                            )}
-                          <button
-                            type="button"
-                            disabled={actionBusy !== null || billRequested}
-                            onClick={() => handleTableRequest('request_bill')}
-                            className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 shrink-0 ios-press ${
-                              billRequested
-                                ? 'bg-[#34C759] text-black'
-                                : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
-                            }`}
-                          >
-                            <Receipt className="w-3.5 h-3.5" />
-                            {billRequested ? 'Bill Requested ✓' : t.requestBill}
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setBillOptionsOpen(true)}
+                          className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ios-press ${
+                            billRequested
+                              ? 'bg-[#34C759] text-black'
+                              : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
+                          }`}
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          <span>{billRequested ? 'Bill Requested ✓' : 'Bill'}</span>
+                        </button>
                       </div>
                     </div>
+
+                    <BillOptionsSheet
+                      open={billOptionsOpen}
+                      onClose={() => setBillOptionsOpen(false)}
+                      locationLabel={locationText}
+                      bill={guestBill}
+                      canPayOnline={Boolean(
+                        isLocalhostBrowser() &&
+                          data.restaurant.onlinePaymentConfig?.enabled &&
+                          guestBill.grandTotal > 0,
+                      )}
+                      payOnlineBusy={payhereCompleting}
+                      onPayOnline={async () => {
+                        if (!data?.table || payhereCompleting) return;
+                        setPayhereCompleting(true);
+                        try {
+                          const res = await apiRequest<{
+                            actionUrl: string;
+                            fields: Record<string, string>;
+                          }>('/api/public/payhere/checkout', {
+                            method: 'POST',
+                            body: {
+                              slug: data.restaurant.slug,
+                              tableToken: data.table.qrCodeToken ?? tableCode,
+                              guestDeviceId,
+                            },
+                          });
+                          const form = document.createElement('form');
+                          form.method = 'POST';
+                          form.action = res.actionUrl;
+                          for (const [k, v] of Object.entries(res.fields)) {
+                            const input = document.createElement('input');
+                            input.type = 'hidden';
+                            input.name = k;
+                            input.value = v;
+                            form.appendChild(input);
+                          }
+                          document.body.appendChild(form);
+                          form.submit();
+                        } catch (err) {
+                          setError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to start PayHere checkout.',
+                          );
+                          setPayhereCompleting(false);
+                        }
+                      }}
+                      billRequested={billRequested}
+                      requestBillBusy={actionBusy === 'request_bill'}
+                      onRequestBill={() => void handleTableRequest('request_bill')}
+                      onDownloadBill={() => {
+                        const activeOrds = data.orders.filter((o) => o.status !== 'cancelled');
+                        downloadGuestBillHtml({
+                          restaurantName: data.restaurant.name,
+                          address: data.restaurant.address,
+                          locationLabel: locationText,
+                          bill: guestBill,
+                          items: activeOrds.flatMap((o) =>
+                            o.items.map((it) => ({
+                              name: it.name,
+                              quantity: it.quantity,
+                              lineTotal: it.lineTotal,
+                            })),
+                          ),
+                          settledAt: new Date().toISOString(),
+                        });
+                      }}
+                    />
                     </>
                   );
                 })()}
@@ -3540,6 +3610,29 @@ export function GuestMenuView({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {postPaymentStage && (
+        <PostPaymentExperience
+          stage={postPaymentStage}
+          onSetStage={setPostPaymentStage}
+          restaurant={data.restaurant}
+          heroFallbackUrl={heroPhotoUrl}
+          tableCode={tableCode}
+          receiptSnapshot={settledReceipt}
+          onOpenGames={() => {
+            setPostPaymentStage(null);
+            setGamesSheetOpen(true);
+          }}
+          onScanNewQr={() => {
+            setPostPaymentStage(null);
+            if (onNavigate) {
+              onNavigate('/scan');
+            } else {
+              window.location.href = '/scan';
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
