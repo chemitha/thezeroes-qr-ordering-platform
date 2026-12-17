@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import QRCode from 'qrcode';
 import {
   Check,
   Copy,
@@ -7,6 +8,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  QrCode,
   RefreshCw,
   Wifi,
   X,
@@ -289,31 +291,57 @@ export function LocalLanSettingsCard({
               </div>
 
               {showWifi && (
-                <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
-                      Store Wi-Fi Name (SSID)
-                    </label>
-                    <input
-                      type="text"
-                      value={wifiSsid}
-                      onChange={(e) => setWifiSsid(e.target.value)}
-                      placeholder="e.g. CeylonRoast-WiFi"
-                      className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black"
-                    />
+                <div className="space-y-2.5 pt-1">
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                        Store Wi-Fi Name (SSID)
+                      </label>
+                      <input
+                        type="text"
+                        value={wifiSsid}
+                        onChange={(e) => setWifiSsid(e.target.value)}
+                        placeholder="e.g. CeylonRoast-WiFi"
+                        className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
+                        Store Wi-Fi Password
+                      </label>
+                      <input
+                        type="text"
+                        value={wifiPassword}
+                        onChange={(e) => setWifiPassword(e.target.value)}
+                        placeholder="Optional if open Wi-Fi"
+                        className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black font-mono"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#3C3C43] mb-1">
-                      Store Wi-Fi Password
-                    </label>
-                    <input
-                      type="text"
-                      value={wifiPassword}
-                      onChange={(e) => setWifiPassword(e.target.value)}
-                      placeholder="Optional if open Wi-Fi"
-                      className="w-full h-9 px-3 rounded-xl bg-white border border-black/10 text-xs text-black font-mono"
-                    />
-                  </div>
+                  {wifiSsid.trim() && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ssid = wifiSsid.trim().replace(/([\\;,:"])/g, '\\$1');
+                        const pass = wifiPassword.trim().replace(/([\\;,:"])/g, '\\$1');
+                        const payload = pass
+                          ? `WIFI:T:WPA;S:${ssid};P:${pass};;`
+                          : `WIFI:T:nopass;S:${ssid};;`;
+                        const dataUrl = await QRCode.toDataURL(payload, {
+                          width: 420,
+                          margin: 2,
+                        });
+                        const a = document.createElement('a');
+                        a.href = dataUrl;
+                        a.download = `wifi-qr-${wifiSsid.trim().toLowerCase().replace(/\s+/g, '-')}.png`;
+                        a.click();
+                      }}
+                      className="h-8 px-3.5 rounded-full bg-white hover:bg-[#E5E5EA] border border-black/10 text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                    >
+                      <QrCode className="w-3.5 h-3.5 text-[#34C759]" />
+                      <span>Download Store Wi-Fi QR (for 0-Data Guests)</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

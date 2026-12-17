@@ -20,6 +20,7 @@ import type {
   Restaurant,
   StaffUser,
   SuperAdminNotification,
+  SyncOutboxEvent,
   TableAccessRequest,
   TableRequest,
   TableSession,
@@ -107,6 +108,8 @@ export interface DatabaseState {
   backupSnapshots?: Array<BackupMeta & { contentJson: string }>;
   cashShifts?: CashShiftRecord[];
   zReportSnapshots?: ZReportSnapshot[];
+  syncOutbox?: SyncOutboxEvent[];
+  appliedSyncEventIds?: string[];
   ingredients?: InventoryIngredient[];
   inventoryLogs?: InventoryLogEntry[];
   errorLogs: ErrorLogEntry[];

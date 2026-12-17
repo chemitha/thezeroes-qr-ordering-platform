@@ -53,6 +53,8 @@ import type {
   DailyZReport,
   GameScoreEntry,
   GuestFeedback,
+  SyncOutboxEvent,
+  SyncOutboxEventKind,
   InventoryIngredient,
   InventoryLogEntry,
   InventoryLogReason,
@@ -206,6 +208,28 @@ function withResourceLock<T>(key: string, fn: () => Promise<T> | T): Promise<T> 
   });
   resourceLockQueues.set(key, cleanup);
   return next;
+}
+
+const IS_LOCAL_HUB_PROCESS = process.argv.includes('--local-hub');
+
+function enqueueSyncOutboxEvent(
+  db: ReturnType<typeof loadDb>,
+  restaurantId: string,
+  kind: SyncOutboxEventKind,
+  payload: Record<string, unknown>,
+): void {
+  if (!IS_LOCAL_HUB_PROCESS) return;
+  if (!Array.isArray(db.syncOutbox)) db.syncOutbox = [];
+  db.syncOutbox.push({
+    id: `ev-${crypto.randomBytes(6).toString('hex')}`,
+    restaurantId,
+    kind,
+    payload,
+    createdAt: new Date().toISOString(),
+  });
+  if (db.syncOutbox.length > 500) {
+    db.syncOutbox = db.syncOutbox.slice(-500);
+  }
 }
 
 function verifySuperAdminPasskey(candidate: string): boolean {
@@ -1334,6 +1358,7 @@ export function createApiApp(): express.Express {
       createdAt: new Date().toISOString(),
     };
     db.feedbacks.unshift(entry);
+    enqueueSyncOutboxEvent(db, restaurant.id, 'feedback_create', { feedback: entry });
     saveDb(db);
     broadcastToRestaurant(restaurant.id, {
       type: 'feedback:created',
@@ -2140,6 +2165,7 @@ ${compactItems}`;
     };
 
     db.orders.unshift(newOrder);
+    enqueueSyncOutboxEvent(db, restaurant.id, 'order_upsert', { order: newOrder });
     if (!isSandboxPreview) {
       applyOrderInventoryDelta(db, restaurant, newOrder, 'deduct', 'Guest QR Order');
     }
@@ -5058,6 +5084,11 @@ ${compactItems}`;
         }
       }
 
+      enqueueSyncOutboxEvent(db, restaurantId, 'session_close', {
+        sessionId: session.id,
+        closedAt: session.closedAt,
+        settlement: session.settlement,
+      });
       saveDb(db);
 
       broadcastToRestaurant(restaurantId, {
@@ -7818,6 +7849,73 @@ ${compactItems}`;
     res.json({ ok: true, mergedOrders, mergedSessions, mergedShifts, syncedAt: nowIso });
   });
 
+  // Append-Only Event Outbox Ingestion (Local Hub -> Cloud Postgres)
+  app.post('/api/sync/events', (req, res) => {
+    const db = loadDb();
+    const restaurant = resolveSyncRestaurant(req, db);
+    if (!restaurant) {
+      res.status(401).json({ error: 'Invalid or missing Hub Sync Key.' });
+      return;
+    }
+    const { events } = (req.body ?? {}) as { events?: SyncOutboxEvent[] };
+    if (!Array.isArray(events)) {
+      res.status(400).json({ error: 'events array required.' });
+      return;
+    }
+    if (!Array.isArray(db.appliedSyncEventIds)) db.appliedSyncEventIds = [];
+    const seen = new Set(db.appliedSyncEventIds);
+    let applied = 0;
+
+    for (const ev of events) {
+      if (!ev?.id || seen.has(ev.id) || ev.restaurantId !== restaurant.id) continue;
+      seen.add(ev.id);
+      db.appliedSyncEventIds.push(ev.id);
+
+      if (ev.kind === 'order_upsert' && ev.payload?.order) {
+        const incoming = ev.payload.order as Order;
+        if (incoming.restaurantId === restaurant.id && !incoming.isSandbox) {
+          const idx = db.orders.findIndex((o) => o.id === incoming.id);
+          if (idx === -1) {
+            db.orders.unshift(incoming);
+            broadcastToRestaurant(restaurant.id, { type: 'order:created', payload: { order: incoming } });
+            applied += 1;
+          } else if (Date.parse(incoming.updatedAt) >= Date.parse(db.orders[idx].updatedAt)) {
+            db.orders[idx] = incoming;
+            broadcastToRestaurant(restaurant.id, { type: 'order:updated', payload: { order: incoming } });
+            applied += 1;
+          }
+        }
+      } else if (ev.kind === 'session_close' && typeof ev.payload?.sessionId === 'string') {
+        const sess = db.tableSessions.find(
+          (s) => s.id === ev.payload.sessionId && s.restaurantId === restaurant.id,
+        );
+        if (sess && sess.status !== 'closed' && ev.payload.settlement) {
+          sess.status = 'closed';
+          sess.closedAt = String(ev.payload.closedAt ?? new Date().toISOString());
+          sess.settlement = ev.payload.settlement as TableSession['settlement'];
+          broadcastToRestaurant(restaurant.id, {
+            type: 'table_session:closed',
+            payload: { sessionId: sess.id, tableId: sess.tableId, tableNumber: sess.tableNumber },
+          });
+          applied += 1;
+        }
+      } else if (ev.kind === 'feedback_create' && ev.payload?.feedback) {
+        const fb = ev.payload.feedback as GuestFeedback;
+        if (fb.restaurantId === restaurant.id && !db.feedbacks.some((f) => f.id === fb.id)) {
+          db.feedbacks.unshift(fb);
+          broadcastToRestaurant(restaurant.id, { type: 'feedback:created', payload: { feedback: fb } });
+          applied += 1;
+        }
+      }
+    }
+
+    if (db.appliedSyncEventIds.length > 2000) {
+      db.appliedSyncEventIds = db.appliedSyncEventIds.slice(-2000);
+    }
+    if (applied > 0) saveDb(db);
+    res.json({ ok: true, applied });
+  });
+
   // Cloud -> Local Hub Pull (Menu, Tables, Billing Config)
   app.get('/api/sync/pull', (req, res) => {
     const db = loadDb();
@@ -10001,6 +10099,27 @@ async function startServer(): Promise<void> {
               (r) => r.localLanConfig?.hubSyncKey === hubSyncKey,
             );
             if (!rest) return;
+            const pendingOutbox = (db.syncOutbox ?? []).filter(
+              (e) => e.restaurantId === rest.id && !e.syncedAt,
+            );
+            if (pendingOutbox.length > 0) {
+              const evRes = await fetch(`${cloudOrigin}/api/sync/events`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-hub-sync-key': hubSyncKey,
+                },
+                body: JSON.stringify({ events: pendingOutbox.slice(0, 100) }),
+              });
+              if (evRes.ok) {
+                const syncedAt = new Date().toISOString();
+                const flushedIds = new Set(pendingOutbox.slice(0, 100).map((e) => e.id));
+                for (const ev of db.syncOutbox ?? []) {
+                  if (flushedIds.has(ev.id)) ev.syncedAt = syncedAt;
+                }
+                saveDb(db);
+              }
+            }
             await fetch(`${cloudOrigin}/api/sync/push`, {
               method: 'POST',
               headers: {

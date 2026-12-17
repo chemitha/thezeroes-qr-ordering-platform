@@ -580,3 +580,18 @@ export interface PrivacyRequest {
   createdAt: string;
   resolvedAt?: string;
 }
+
+export type SyncOutboxEventKind =
+  | 'order_upsert'
+  | 'session_close'
+  | 'shift_upsert'
+  | 'feedback_create';
+
+export interface SyncOutboxEvent {
+  id: string;
+  restaurantId: string;
+  kind: SyncOutboxEventKind;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  syncedAt?: string;
+}
