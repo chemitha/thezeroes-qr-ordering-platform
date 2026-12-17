@@ -6,10 +6,12 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Banknote,
+  CheckCircle2,
   CreditCard,
   Download,
   Eye,
   FileText,
+  KeyRound,
   Printer,
   Receipt,
   Save,
@@ -17,6 +19,7 @@ import {
   Trash2,
   Wallet,
   X,
+  XCircle,
 } from 'lucide-react';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
 import {
@@ -36,6 +39,7 @@ import type {
   Order,
   PaymentMethod,
   Restaurant,
+  TableAccessRequest,
   TableSession,
   ThemePreference,
   ZReportSnapshot,
@@ -94,6 +98,9 @@ export function CashierView({
   const [orders, setOrders] = useState<Order[]>([]);
   const [tables, setTables] = useState<CafeTable[]>([]);
   const [tableSessions, setTableSessions] = useState<TableSession[]>([]);
+  const [counterRequests, setCounterRequests] = useState<TableAccessRequest[]>([]);
+  const [counterPins, setCounterPins] = useState<Record<string, string>>({});
+  const [pinBusyId, setPinBusyId] = useState<string | null>(null);
   const [cashierTab, setCashierTab] = useState<'bills' | 'walkin'>(() => {
     try {
       return sessionStorage.getItem('tz_tab_cashier') === 'walkin' ? 'walkin' : 'bills';
@@ -152,6 +159,7 @@ export function CashierView({
           orders: Order[];
           tables: CafeTable[];
           tableSessions?: TableSession[];
+          tableAccessRequests?: TableAccessRequest[];
         }>('/api/tenant/workspace', { token: session.token }),
         apiRequest<{
           openShift: CashShiftRecord | null;
@@ -177,6 +185,13 @@ export function CashierView({
       setOrders(wsRes.orders);
       setTables(wsRes.tables);
       setTableSessions((wsRes.tableSessions ?? []).filter((s) => s.status === 'active'));
+      setCounterRequests(
+        (wsRes.tableAccessRequests ?? []).filter(
+          (r) =>
+            r.status === 'pending' &&
+            normalizeLocationType(r.locationType, r.tableNumber) === 'counter',
+        ),
+      );
       setOpenShift(shiftRes.openShift);
       setLiveSummary(shiftRes.liveSummary);
       setZReport(zRes.report);
@@ -244,7 +259,10 @@ export function CashierView({
       event.type === 'order:created' ||
       event.type === 'order:updated' ||
       event.type === 'table_session:closed' ||
-      event.type === 'table_session:updated'
+      event.type === 'table_session:updated' ||
+      event.type === 'table_access:requested' ||
+      event.type === 'table_access:approved' ||
+      event.type === 'table_access:denied'
     ) {
       void loadAll();
     }
@@ -647,8 +665,114 @@ export function CashierView({
           />
         ) : (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Open Table & Room Bills */}
-          <div className="lg:col-span-7 bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-4">
+          {/* Left: Counter QR PIN Approvals + Open Table & Room Bills */}
+          <div className="lg:col-span-7 space-y-5">
+            {counterRequests.length > 0 && (
+              <div className="bg-white border border-[#FF9500]/30 rounded-[22px] p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-black flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-[#FF9500]" />
+                    Counter QR Guest Approvals
+                    <CountBubble count={counterRequests.length} tone="amber" />
+                  </h2>
+                  <span className="text-[11px] text-[#3C3C43]/65">
+                    Enter guest&apos;s 4-digit PIN
+                  </span>
+                </div>
+                <div className="space-y-2.5">
+                  {counterRequests.map((reqItem) => {
+                    const pinVal = counterPins[reqItem.id] ?? '';
+                    const busy = pinBusyId === reqItem.id;
+                    return (
+                      <div
+                        key={reqItem.id}
+                        className="rounded-2xl bg-[#FFF9F0] border border-[#FF9500]/20 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-black">
+                            {formatLocationTitle(reqItem.locationType, reqItem.tableNumber)}
+                          </div>
+                          <div className="text-[11px] text-[#3C3C43]/70">
+                            Walk-in guest waiting to unlock ordering
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={pinVal}
+                            onChange={(e) =>
+                              setCounterPins((p) => ({
+                                ...p,
+                                [reqItem.id]: e.target.value.replace(/\D+/g, '').slice(0, 4),
+                              }))
+                            }
+                            placeholder="PIN"
+                            aria-label="Guest 4-digit Counter PIN"
+                            className="w-20 h-9 px-2.5 rounded-xl bg-white border border-black/15 text-center text-sm font-bold tracking-widest tabular-nums"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy || pinVal.length !== 4}
+                            onClick={async () => {
+                              setPinBusyId(reqItem.id);
+                              setErrorMsg(null);
+                              try {
+                                await apiRequest(
+                                  `/api/tenant/table-access/${encodeURIComponent(reqItem.id)}/approve`,
+                                  {
+                                    method: 'POST',
+                                    token: session.token,
+                                    body: { pinCode: pinVal },
+                                  },
+                                );
+                                setCounterRequests((p) => p.filter((x) => x.id !== reqItem.id));
+                                setBanner('Counter guest unlocked for ordering.');
+                                void loadAll();
+                              } catch (err) {
+                                setErrorMsg(err instanceof Error ? err.message : 'Invalid PIN.');
+                              } finally {
+                                setPinBusyId(null);
+                              }
+                            }}
+                            className="h-9 px-3 rounded-full bg-[#34C759] hover:bg-[#2DB34E] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setPinBusyId(reqItem.id);
+                              try {
+                                await apiRequest(
+                                  `/api/tenant/table-access/${encodeURIComponent(reqItem.id)}/deny`,
+                                  {
+                                    method: 'POST',
+                                    token: session.token,
+                                  },
+                                );
+                                setCounterRequests((p) => p.filter((x) => x.id !== reqItem.id));
+                              } finally {
+                                setPinBusyId(null);
+                              }
+                            }}
+                            aria-label="Deny counter request"
+                            className="w-9 h-9 rounded-full bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-[#FF3B30] flex items-center justify-center cursor-pointer"
+                          >
+                            <XCircle className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+          <div className="bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold text-black flex items-center gap-2">
@@ -752,6 +876,7 @@ export function CashierView({
                 })}
               </div>
             )}
+          </div>
           </div>
 
           {/* Right: Cash Drawer Shift & Today's Z-Report */}

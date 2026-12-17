@@ -484,6 +484,30 @@ function resolveSandboxAuth(
   return { authorized: false };
 }
 
+function findActiveSessionForLocation(
+  db: ReturnType<typeof loadDb>,
+  restaurantId: string,
+  tableId: string,
+  guestDeviceId: string,
+): TableSession | undefined {
+  const tbl = db.tables.find((t) => t.id === tableId);
+  const isCounter = tbl && normalizeLocationType(tbl.locationType, tbl.number) === 'counter';
+  const cleanDeviceId = guestDeviceId.trim();
+  if (isCounter) {
+    if (!cleanDeviceId) return undefined;
+    return db.tableSessions.find(
+      (s) =>
+        s.restaurantId === restaurantId &&
+        s.tableId === tableId &&
+        s.status === 'active' &&
+        (s.ownerDeviceId === cleanDeviceId || s.verifiedDeviceIds.includes(cleanDeviceId)),
+    );
+  }
+  return db.tableSessions.find(
+    (s) => s.restaurantId === restaurantId && s.tableId === tableId && s.status === 'active',
+  );
+}
+
 function buildPublicTableSessionState(
   db: ReturnType<typeof loadDb>,
   restaurantId: string,
@@ -491,9 +515,7 @@ function buildPublicTableSessionState(
   guestDeviceId: string,
 ): PublicTableSessionState {
   const cleanDeviceId = guestDeviceId.trim();
-  const activeSession = db.tableSessions.find(
-    (s) => s.restaurantId === restaurantId && s.tableId === tableId && s.status === 'active',
-  );
+  const activeSession = findActiveSessionForLocation(db, restaurantId, tableId, cleanDeviceId);
 
   const latestRequest = cleanDeviceId
     ? db.tableAccessRequests
@@ -906,12 +928,14 @@ export function createApiApp(): express.Express {
       featured: smartFeaturedIds.has(m.id),
     }));
 
+    const isCounterLoc = normalizeLocationType(table.locationType, table.number) === 'counter';
     const activeOrders = db.orders
       .filter(
         (o) =>
           o.restaurantId === restaurant.id &&
           o.tableId === table.id &&
-          o.status !== 'cancelled',
+          o.status !== 'cancelled' &&
+          (!isCounterLoc || (guestDeviceId.length >= 6 && o.guestDeviceId === guestDeviceId)),
       )
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .slice(0, 12);
@@ -920,7 +944,8 @@ export function createApiApp(): express.Express {
       (r) =>
         r.restaurantId === restaurant.id &&
         r.tableId === table.id &&
-        r.status === 'open',
+        r.status === 'open' &&
+        (!isCounterLoc || !guestDeviceId || !r.guestDeviceId || r.guestDeviceId === guestDeviceId),
     );
 
     const tableSession = buildPublicTableSessionState(
@@ -1050,9 +1075,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const activeSession = db.tableSessions.find(
-      (s) => s.restaurantId === restaurant.id && s.tableId === table.id && s.status === 'active',
-    );
+    const activeSession = findActiveSessionForLocation(db, restaurant.id, table.id, cleanDeviceId);
     if (activeSession) {
       if (isDeviceLockedOutForSession(activeSession, cleanDeviceId)) {
         res.status(403).json({
@@ -1418,7 +1441,7 @@ export function createApiApp(): express.Express {
     const chronological = [...scores].reverse();
     const standingsMap = new Map<
       string,
-      { tableNumber: string; locationType: 'table' | 'room'; totalPoints: number; wins: number; lastPlayer: string }
+      { tableNumber: string; locationType: ServiceLocationType; totalPoints: number; wins: number; lastPlayer: string }
     >();
     for (const s of chronological) {
       const key = `${s.locationType}:${s.tableNumber}`;
@@ -1818,9 +1841,7 @@ ${compactItems}`;
       return;
     }
 
-    const activeSession = db.tableSessions.find(
-      (s) => s.restaurantId === restaurant.id && s.tableId === table.id && s.status === 'active',
-    );
+    const activeSession = findActiveSessionForLocation(db, restaurant.id, table.id, cleanDeviceId);
     if (!activeSession) {
       res.status(409).json({
         error: 'No active session for this table. Ask your waiter to unlock your table first.',
@@ -2174,6 +2195,10 @@ ${compactItems}`;
       tableId: table.id,
       tableNumber: table.number,
       locationType: normalizeLocationType(table.locationType, table.number),
+      ...(normalizeLocationType(table.locationType, table.number) === 'counter'
+        ? { orderChannel: 'counter_takeaway' as OrderChannel }
+        : {}),
+      guestDeviceId: tokenPayload.guestDeviceId,
       status: 'received',
       items: orderItems,
       customerNotes: String(customerNotes ?? '').trim().slice(0, 300),
@@ -4705,10 +4730,10 @@ ${compactItems}`;
     },
   );
 
-  // Waiter / Staff: Accept guest "Ask to Order" -> generates table's one-time code
+  // Waiter / Staff / Cashier: Accept guest "Ask to Order" -> generates table's one-time code
   app.post(
     '/api/tenant/table-access/:requestId/approve',
-    requireAuth(['restaurant_owner', 'waiter']),
+    requireAuth(['restaurant_owner', 'waiter', 'cashier']),
     async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
@@ -4762,27 +4787,39 @@ ${compactItems}`;
       }
 
       const nowIso = new Date().toISOString();
-      let session = db.tableSessions.find(
-        (s) =>
-          s.restaurantId === restaurantId &&
-          s.tableId === accessReq.tableId &&
-          s.status === 'active',
-      );
+      const reqLocType = normalizeLocationType(accessReq.locationType, accessReq.tableNumber);
+      let session =
+        reqLocType === 'counter'
+          ? db.tableSessions.find(
+              (s) =>
+                s.restaurantId === restaurantId &&
+                s.tableId === accessReq.tableId &&
+                s.status === 'active' &&
+                (s.ownerDeviceId === accessReq.guestDeviceId ||
+                  s.verifiedDeviceIds.includes(accessReq.guestDeviceId)),
+            )
+          : db.tableSessions.find(
+              (s) =>
+                s.restaurantId === restaurantId &&
+                s.tableId === accessReq.tableId &&
+                s.status === 'active',
+            );
       if (!session) {
         session = {
           id: `tsess-${crypto.randomBytes(5).toString('hex')}`,
           restaurantId,
           tableId: accessReq.tableId,
           tableNumber: accessReq.tableNumber,
-          locationType: normalizeLocationType(accessReq.locationType, accessReq.tableNumber),
+          locationType: reqLocType,
           code: accessReq.pinCode || generateTablePinCode(),
           status: 'active',
           createdAt: nowIso,
           approvedByUserId: currentStaff?.id,
-          approvedByName: currentStaff?.name ?? 'Waiter',
+          approvedByName: currentStaff?.name ?? (req.authUser?.role === 'cashier' ? 'Cashier' : 'Waiter'),
           failedAttemptsByDevice: {},
           lockedDeviceIds: [],
           verifiedDeviceIds: [accessReq.guestDeviceId],
+          ...(reqLocType === 'counter' ? { ownerDeviceId: accessReq.guestDeviceId } : {}),
           ...(accessReq.isSandbox ? { isSandbox: true } : {}),
         };
         db.tableSessions.unshift(session);
@@ -4856,10 +4893,10 @@ ${compactItems}`;
     },
   );
 
-  // Waiter / Staff: Deny guest "Ask to Order" (e.g., nobody at the table -> no code, no order)
+  // Waiter / Staff / Cashier: Deny guest "Ask to Order" (e.g., nobody at the table -> no code, no order)
   app.post(
     '/api/tenant/table-access/:requestId/deny',
-    requireAuth(['restaurant_owner', 'waiter']),
+    requireAuth(['restaurant_owner', 'waiter', 'cashier']),
     async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;

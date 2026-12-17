@@ -18,6 +18,7 @@ import type {
   PrivacyRequest,
   PushSubscriptionRecord,
   Restaurant,
+  ServiceLocationType,
   StaffUser,
   SuperAdminNotification,
   SyncOutboxEvent,
@@ -1486,7 +1487,27 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
     }
   }
 
-  const tableTypeById = new Map<string, 'table' | 'room'>();
+  const tableTypeById = new Map<string, ServiceLocationType>();
+  for (const rest of state.restaurants) {
+    const hasCounter = state.tables.some(
+      (t) =>
+        t.restaurantId === rest.id &&
+        normalizeLocationType(t.locationType, t.number) === 'counter',
+    );
+    if (!hasCounter) {
+      state.tables.push({
+        id: `tbl-ctr-${rest.id}`,
+        restaurantId: rest.id,
+        number: 'Counter',
+        label: 'General Counter / Takeaway QR',
+        seats: 1,
+        locationType: 'counter',
+        qrCodeToken: generateUniqueQrUid(state.tables),
+        active: true,
+      });
+      changed = true;
+    }
+  }
   const seenQrUids = new Set<string>();
   for (const table of state.tables) {
     tableTypeById.set(table.id, table.locationType);

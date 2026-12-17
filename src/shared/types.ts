@@ -6,7 +6,7 @@ export type OrderStatus = 'received' | 'preparing' | 'ready' | 'served' | 'cance
 
 export type TableRequestType = 'call_waiter' | 'request_bill';
 
-export type ServiceLocationType = 'table' | 'room';
+export type ServiceLocationType = 'table' | 'room' | 'counter';
 
 export type ServiceMode = 'tables' | 'rooms' | 'tables_rooms';
 
@@ -225,6 +225,7 @@ export interface Order {
   tableNumber: string;
   locationType?: ServiceLocationType;
   orderChannel?: OrderChannel;
+  guestDeviceId?: string;
   customerName?: string;
   customerPhone?: string;
   counterSettlement?: BillSettlement;
@@ -247,6 +248,7 @@ export interface TableRequest {
   tableId: string;
   tableNumber: string;
   locationType?: ServiceLocationType;
+  guestDeviceId?: string;
   type: TableRequestType;
   status: 'open' | 'acknowledged';
   note?: string;
@@ -344,6 +346,7 @@ export interface TableSession {
   failedAttemptsByDevice: Record<string, number>;
   lockedDeviceIds: string[];
   verifiedDeviceIds: string[];
+  ownerDeviceId?: string;
   nights?: number;
   waiveServiceCharge?: boolean;
   settlement?: BillSettlement;

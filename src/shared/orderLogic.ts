@@ -222,9 +222,13 @@ export function normalizeLocationType(
   locationType?: string | null,
   code?: string,
 ): ServiceLocationType {
+  if (locationType === 'counter') return 'counter';
   if (locationType === 'room') return 'room';
   if (locationType === 'table') return 'table';
   const cleaned = (code ?? '').trim().toUpperCase();
+  if (cleaned === 'COUNTER' || /^(CTR|COUNTER)(-|\d|$)/.test(cleaned)) {
+    return 'counter';
+  }
   if (/^(R|RM|S|SU|SUITE)\d/.test(cleaned) || /^\d{3,}$/.test(cleaned)) {
     return 'room';
   }
@@ -236,6 +240,11 @@ export function formatLocationTitle(
   number: string,
 ): string {
   const type = normalizeLocationType(locationType, number);
+  if (type === 'counter') {
+    return number.trim().toUpperCase() === 'COUNTER'
+      ? 'Counter / Takeaway'
+      : `Counter ${number}`;
+  }
   return `${type === 'room' ? 'Room' : 'Table'} ${number}`;
 }
 
@@ -257,17 +266,21 @@ export function validateLocationNumber(raw: string | undefined): {
 
 export function splitLocationsByType<
   T extends { locationType?: ServiceLocationType; number?: string },
->(locations: T[]): { tables: T[]; rooms: T[] } {
+>(locations: T[]): { tables: T[]; rooms: T[]; counters: T[] } {
   const tables: T[] = [];
   const rooms: T[] = [];
+  const counters: T[] = [];
   for (const loc of locations) {
-    if (normalizeLocationType(loc.locationType, loc.number) === 'room') {
+    const kind = normalizeLocationType(loc.locationType, loc.number);
+    if (kind === 'room') {
       rooms.push(loc);
+    } else if (kind === 'counter') {
+      counters.push(loc);
     } else {
       tables.push(loc);
     }
   }
-  return { tables, rooms };
+  return { tables, rooms, counters };
 }
 
 export function normalizeServiceMode(mode?: string | null): ServiceMode {
@@ -307,6 +320,7 @@ export function isLocationAllowedForMode(
   code?: string,
 ): boolean {
   const resolvedLocation = normalizeLocationType(locationType, code);
+  if (resolvedLocation === 'counter') return true;
   const resolvedMode = normalizeServiceMode(activeMode);
   if (resolvedMode === 'tables') return resolvedLocation === 'table';
   if (resolvedMode === 'rooms') return resolvedLocation === 'room';
@@ -339,6 +353,14 @@ export function canStaffAccessLocation(
   const resolvedLocation = normalizeLocationType(locationType, code);
   if (!isLocationAllowedForMode(resolvedLocation, activeMode, code)) {
     return false;
+  }
+  if (resolvedLocation === 'counter') {
+    return (
+      role === 'restaurant_owner' ||
+      role === 'super_admin' ||
+      role === 'kitchen' ||
+      role === 'cashier'
+    );
   }
   if (role === 'restaurant_owner' || role === 'super_admin') {
     return true;

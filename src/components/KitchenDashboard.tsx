@@ -868,8 +868,9 @@ export function KitchenDashboard({
             ) : (
               <div className="space-y-4">
                 {col.orders.map((order) => {
-                  const isRoom =
-                    normalizeLocationType(order.locationType, order.tableNumber) === 'room';
+                  const locType = normalizeLocationType(order.locationType, order.tableNumber);
+                  const isRoom = locType === 'room';
+                  const isCounter = locType === 'counter';
                   const elapsedMins = Math.max(
                     0,
                     Math.floor((nowMs - Date.parse(order.createdAt)) / 60000),
@@ -879,10 +880,22 @@ export function KitchenDashboard({
                   const stageTheme =
                     col.key === 'received'
                       ? {
-                          border: isRoom ? 'border-[#A855F7]' : 'border-[#0A84FF]',
-                          headerBg: isRoom ? 'bg-[#9333EA] text-white' : 'bg-[#0A84FF] text-white',
+                          border: isCounter
+                            ? 'border-[#FF9500]'
+                            : isRoom
+                              ? 'border-[#A855F7]'
+                              : 'border-[#0A84FF]',
+                          headerBg: isCounter
+                            ? 'bg-[#D97706] text-white'
+                            : isRoom
+                              ? 'bg-[#9333EA] text-white'
+                              : 'bg-[#0A84FF] text-white',
                           subText: 'text-white/85',
-                          qtyBadge: isRoom ? 'bg-[#9333EA] text-white' : 'bg-[#0A84FF] text-white',
+                          qtyBadge: isCounter
+                            ? 'bg-[#D97706] text-white'
+                            : isRoom
+                              ? 'bg-[#9333EA] text-white'
+                              : 'bg-[#0A84FF] text-white',
                         }
                       : col.key === 'preparing'
                         ? {

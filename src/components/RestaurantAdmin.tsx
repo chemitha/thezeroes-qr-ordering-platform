@@ -30,6 +30,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
   Trash2,
   Trophy,
   Undo2,
@@ -3218,6 +3219,7 @@ export function RestaurantAdmin({
                       options={[
                         { value: 'table', label: 'Dining Table', icon: <UtensilsCrossed className="w-3.5 h-3.5 text-[#007AFF]" /> },
                         { value: 'room', label: 'Hotel Room', icon: <BedDouble className="w-3.5 h-3.5 text-[#9333EA]" /> },
+                        { value: 'counter', label: 'Counter / Walk-In', icon: <ShoppingBag className="w-3.5 h-3.5 text-[#FF9500]" /> },
                       ]}
                     />
                   ) : (
@@ -3529,6 +3531,93 @@ export function RestaurantAdmin({
                   )}
                 </section>
               )}
+
+              {/* Zone 3: Counter & Walk-In General QRs */}
+              <section className="bg-white border border-[#FF9500]/25 rounded-[22px] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-9 h-9 rounded-full bg-[#FF9500]/12 text-[#FF9500] flex items-center justify-center">
+                      <ShoppingBag className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                        Counter &amp; Walk-In &middot; General QR
+                        <CountBubble count={locationSplit.counters.length} tone="amber" />
+                      </h3>
+                      <p className="text-xs text-[#3C3C43]/65">
+                        Isolated per-phone ordering at the counter; approved by Cashier POS via 4-digit PIN
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                {locationSplit.counters.length === 0 ? (
+                  <p className="text-xs text-[#3C3C43]/65 py-4 text-center">
+                    No Counter QR yet. Add one above by selecting Counter / Walk-In.
+                  </p>
+                ) : (
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {locationSplit.counters.map((ctr) => {
+                      const title = formatLocationTitle('counter', ctr.number);
+                      return (
+                        <div
+                          key={ctr.id}
+                          className="bg-[#FFF9F0] border border-[#FF9500]/20 rounded-2xl p-4 flex flex-col justify-between"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-base font-bold text-black">{title}</span>
+                              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FF9500]/15 text-[#B45309]">
+                                Walk-In
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#3C3C43]/75 mt-1">{ctr.label}</p>
+                            <p className="text-[11px] text-[#3C3C43]/55 mt-2 font-mono truncate">
+                              /menu/{data.restaurant.slug}/{ctr.qrCodeToken}
+                            </p>
+                          </div>
+
+                          <div className="mt-4 pt-3 border-t border-[#FF9500]/15 flex items-center gap-1.5 xl:gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenQr(ctr.id)}
+                              className="flex-1 min-w-0 h-9 px-2.5 xl:px-3 rounded-full bg-black hover:bg-black/85 text-white text-[11px] xl:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ios-press"
+                            >
+                              <QrCode className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">View / Print QR</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onNavigate(`/menu/${data.restaurant.slug}/${ctr.qrCodeToken}`)
+                              }
+                              aria-label={`Open Guest Menu for ${title}`}
+                              className="w-8 h-8 xl:w-9 xl:h-9 shrink-0 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditLocation(ctr)}
+                              aria-label={`Edit ${title}`}
+                              className="w-8 h-8 xl:w-9 xl:h-9 shrink-0 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTable(ctr)}
+                              aria-label={`Delete ${title}`}
+                              className="w-8 h-8 xl:w-9 xl:h-9 shrink-0 rounded-full bg-white border border-black/8 hover:bg-[#FF3B30]/12 hover:text-[#FF3B30] flex items-center justify-center text-[#3C3C43] cursor-pointer ios-press"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             </div>
           )}
 

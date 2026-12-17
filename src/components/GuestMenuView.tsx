@@ -1003,8 +1003,14 @@ export function GuestMenuView({
     );
   }
 
-  const isRoom = normalizeLocationType(data.table.locationType, data.table.number) === 'room';
-  const locationText = `${isRoom ? t.roomLabel : t.tableLabel} ${data.table.number}`;
+  const locType = normalizeLocationType(data.table.locationType, data.table.number);
+  const isRoom = locType === 'room';
+  const isCounter = locType === 'counter';
+  const locationText = isCounter
+    ? data.table.number.trim().toUpperCase() === 'COUNTER'
+      ? 'Counter / Takeaway'
+      : `Counter ${data.table.number}`
+    : `${isRoom ? t.roomLabel : t.tableLabel} ${data.table.number}`;
   const callStaffIdleLabel = isRoom ? t.callAttendant : t.callWaiter;
   const callStaffBusyLabel = isRoom ? t.attendantCalled : t.waiterCalled;
   const requestBillIdleLabel = isRoom ? t.requestRoomBill : t.requestBill;
@@ -1491,7 +1497,7 @@ export function GuestMenuView({
                 onClick={handleAskToOrder}
                 className="h-10 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press ios-tactile-btn"
               >
-                {verifyBusy ? 'Generating...' : isRoom ? 'Get Room PIN' : 'Get Table PIN'}
+                {verifyBusy ? 'Generating...' : isCounter ? 'Get Counter PIN' : isRoom ? 'Get Room PIN' : 'Get Table PIN'}
               </button>
             </div>
           </div>
@@ -1527,7 +1533,7 @@ export function GuestMenuView({
                   count: activeOrderCount > 0 ? activeOrderCount : data.orders.length,
                   hideZero: true,
                 },
-                { id: 'service', label: isRoom ? 'Room Hub' : 'Table Hub' },
+                { id: 'service', label: isCounter ? 'Counter Hub' : isRoom ? 'Room Hub' : 'Table Hub' },
               ]}
             />
           </div>
