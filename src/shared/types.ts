@@ -36,6 +36,7 @@ export interface RestaurantLocalLanConfig {
   enabled: boolean;
   localHubUrl: string;
   showWifiOnOfflinePage: boolean;
+  preferLocalHubBanner?: boolean;
   wifiSsid?: string;
   wifiPassword?: string;
   hubSyncKey?: string;

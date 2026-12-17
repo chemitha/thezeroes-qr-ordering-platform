@@ -841,6 +841,7 @@ export function createApiApp(): express.Express {
                 enabled: true,
                 localHubUrl: restaurant.localLanConfig.localHubUrl,
                 showWifiOnOfflinePage: Boolean(restaurant.localLanConfig.showWifiOnOfflinePage),
+                preferLocalHubBanner: Boolean(restaurant.localLanConfig.preferLocalHubBanner),
                 ...(restaurant.localLanConfig.showWifiOnOfflinePage
                   ? {
                       wifiSsid: restaurant.localLanConfig.wifiSsid ?? restaurant.wifiSsid ?? '',
@@ -7126,6 +7127,10 @@ ${compactItems}`;
             lc.showWifiOnOfflinePage !== undefined
               ? Boolean(lc.showWifiOnOfflinePage)
               : Boolean(prevLc?.showWifiOnOfflinePage),
+          preferLocalHubBanner:
+            lc.preferLocalHubBanner !== undefined
+              ? Boolean(lc.preferLocalHubBanner)
+              : Boolean(prevLc?.preferLocalHubBanner),
           wifiSsid:
             typeof lc.wifiSsid === 'string'
               ? lc.wifiSsid.trim().slice(0, 64)

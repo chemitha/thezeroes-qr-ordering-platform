@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { GUEST_COPY } from '../shared/i18n';
+import { LocalHubTopBanner } from './LocalHubTopBanner';
 import {
   calculateCartCount,
   calculateFinalBill,
@@ -112,6 +113,7 @@ interface PublicMenuResponse {
       vatPercent: number;
       applyServiceChargeToRooms?: boolean;
     };
+    localLanConfig?: import('../shared/types').RestaurantLocalLanConfig;
   };
   table: {
     id: string;
@@ -997,6 +999,12 @@ export function GuestMenuView({
       </AnimatePresence>
 
       <div className={`${embeddedInSandbox ? 'min-h-full' : 'min-h-screen'} pb-32`}>
+        {!embeddedInSandbox && (
+          <LocalHubTopBanner
+            restaurantName={data.restaurant.name}
+            localLanConfig={data.restaurant.localLanConfig}
+          />
+        )}
         {/* Full-Bleed Uber Eats / Candour Hero Cover Banner */}
         <div className="relative h-[176px] sm:h-[220px] w-full bg-[#1C1C1E] overflow-hidden">
           {heroPhotoUrl ? (

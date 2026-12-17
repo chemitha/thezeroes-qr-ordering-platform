@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { resolveSmartFeaturedItemIds } from '../shared/analytics';
 import { playWaiterChime } from '../utils/sound';
+import { LocalHubTopBanner } from './LocalHubTopBanner';
 import {
   canOwnerSwitchServiceMode,
   formatElapsedDuration,
@@ -2652,6 +2653,10 @@ export function RestaurantAdmin({
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
+        <LocalHubTopBanner
+          restaurantName={data.restaurant.name}
+          localLanConfig={data.restaurant.localLanConfig}
+        />
         {/* Desktop Fixed Header (YouTube Studio Style) */}
         <header className="hidden lg:flex h-16 bg-white/85 backdrop-blur-md border-b border-black/8 px-4 xl:px-6 items-center justify-between gap-2.5 xl:gap-4 sticky top-0 z-20 no-print min-w-0">
           <div className="flex items-center gap-2 xl:gap-3 min-w-0 shrink overflow-hidden">

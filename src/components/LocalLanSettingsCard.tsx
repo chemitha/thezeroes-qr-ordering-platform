@@ -34,6 +34,9 @@ export function LocalLanSettingsCard({
   const [enabled, setEnabled] = useState(Boolean(lc?.enabled));
   const [localHubUrl, setLocalHubUrl] = useState(lc?.localHubUrl ?? '');
   const [showWifi, setShowWifi] = useState(Boolean(lc?.showWifiOnOfflinePage));
+  const [preferLocalHubBanner, setPreferLocalHubBanner] = useState(
+    Boolean(lc?.preferLocalHubBanner),
+  );
   const [wifiSsid, setWifiSsid] = useState(lc?.wifiSsid ?? restaurant.wifiSsid ?? '');
   const [wifiPassword, setWifiPassword] = useState(
     lc?.wifiPassword ?? restaurant.wifiPassword ?? '',
@@ -50,6 +53,7 @@ export function LocalLanSettingsCard({
     setEnabled(Boolean(cfg?.enabled));
     if (cfg?.localHubUrl) setLocalHubUrl(cfg.localHubUrl);
     setShowWifi(Boolean(cfg?.showWifiOnOfflinePage));
+    setPreferLocalHubBanner(Boolean(cfg?.preferLocalHubBanner));
     setWifiSsid(cfg?.wifiSsid ?? restaurant.wifiSsid ?? '');
     setWifiPassword(cfg?.wifiPassword ?? restaurant.wifiPassword ?? '');
     saveOfflineLanProfile(restaurant);
@@ -91,9 +95,11 @@ export function LocalLanSettingsCard({
   const persistLanConfig = async (overrides?: {
     enabled?: boolean;
     showWifiOnOfflinePage?: boolean;
+    preferLocalHubBanner?: boolean;
   }) => {
     const nextEnabled = overrides?.enabled ?? enabled;
     const nextShowWifi = overrides?.showWifiOnOfflinePage ?? showWifi;
+    const nextPreferBanner = overrides?.preferLocalHubBanner ?? preferLocalHubBanner;
     let finalUrl = localHubUrl.trim();
     if (nextEnabled) {
       const check = normalizeAndValidateLanUrl(finalUrl);
@@ -114,6 +120,7 @@ export function LocalLanSettingsCard({
             enabled: nextEnabled,
             localHubUrl: finalUrl,
             showWifiOnOfflinePage: nextShowWifi,
+            preferLocalHubBanner: nextPreferBanner,
             wifiSsid: wifiSsid.trim(),
             wifiPassword: wifiPassword.trim(),
           },
@@ -302,6 +309,28 @@ export function LocalLanSettingsCard({
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Store Internet Down Global Banner Toggle */}
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-black">
+                  Store Internet Down &mdash; Notify Guests &amp; Staff to Use Local Hub
+                </div>
+                <div className="text-[11px] text-[#3C3C43]/75">
+                  Shows a clickable top banner across Guest Menu, Kitchen, Waiter &amp; Cashier pages when opened online, guiding everyone to Store Wi-Fi &amp; the Local Hub.
+                </div>
+              </div>
+              <IosSwitch
+                checked={preferLocalHubBanner}
+                disabled={busy}
+                ariaLabel="Toggle Store Internet Down Local Hub Banner"
+                onToggle={() => {
+                  const next = !preferLocalHubBanner;
+                  setPreferLocalHubBanner(next);
+                  void persistLanConfig({ preferLocalHubBanner: next });
+                }}
+              />
             </div>
 
             {/* Hub Sync Key & 1-Click Launchers */}

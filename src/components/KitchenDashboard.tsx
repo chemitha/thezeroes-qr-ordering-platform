@@ -12,6 +12,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { LocalHubTopBanner } from './LocalHubTopBanner';
 import {
   canStaffAccessLocation,
   formatElapsedDuration,
@@ -402,6 +403,12 @@ export function KitchenDashboard({
         isLight ? 'bg-[#F2F2F7] text-slate-950' : 'bg-[#000000] text-white'
       }`}
     >
+      {!embeddedInSandbox && (
+        <LocalHubTopBanner
+          restaurantName={restaurant?.name}
+          localLanConfig={restaurant?.localLanConfig}
+        />
+      )}
       {/* Top KDS Control Header */}
       <header
         className={`border-b-[0.5px] backdrop-blur-xl px-5 h-16 flex items-center justify-between gap-4 sticky top-0 z-30 ios-chrome ${

@@ -17,6 +17,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { LocalHubTopBanner } from './LocalHubTopBanner';
 import {
   calculateFinalBill,
   formatLkr,
@@ -473,6 +474,10 @@ export function CashierView({
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
+      <LocalHubTopBanner
+        restaurantName={restaurant?.name}
+        localLanConfig={restaurant?.localLanConfig}
+      />
       <header className="bg-white/85 backdrop-blur-md border-b border-black/8 px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-30 ios-chrome">
         <div className="flex items-center gap-3 min-w-0">
           <button
