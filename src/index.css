@@ -171,7 +171,7 @@ html.dark .text-slate-800 {
   color: #F5F5F7 !important;
 }
 
-html.dark [class*="text-[#3C3C43]"],
+html.dark [class*="text-[#3C3C43]"]:not(.text-white),
 html.dark [class*="text-[#8E8E93]"],
 html.dark [class*="text-[#545454]"],
 html.dark [class*="text-[#6B6B6B]"],

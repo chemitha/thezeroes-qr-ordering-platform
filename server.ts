@@ -527,7 +527,8 @@ function buildPublicTableSessionState(
           (r) =>
             r.restaurantId === restaurantId &&
             r.tableId === tableId &&
-            r.guestDeviceId === cleanDeviceId,
+            (r.guestDeviceId === cleanDeviceId ||
+              (Array.isArray(r.sharedDeviceIds) && r.sharedDeviceIds.includes(cleanDeviceId))),
         )
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null
     : null;
@@ -1215,14 +1216,26 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const isCounterLoc = normalizeLocationType(table.locationType, table.number) === 'counter';
     const existingPending = db.tableAccessRequests.find(
       (r) =>
         r.restaurantId === restaurant.id &&
         r.tableId === table.id &&
-        r.guestDeviceId === cleanDeviceId &&
-        r.status === 'pending',
+        r.status === 'pending' &&
+        (!isCounterLoc || r.guestDeviceId === cleanDeviceId),
     );
     if (existingPending) {
+      if (
+        !isCounterLoc &&
+        existingPending.guestDeviceId !== cleanDeviceId &&
+        !(existingPending.sharedDeviceIds ?? []).includes(cleanDeviceId)
+      ) {
+        existingPending.sharedDeviceIds = [
+          ...(existingPending.sharedDeviceIds ?? []),
+          cleanDeviceId,
+        ];
+        saveDb(db);
+      }
       res.status(200).json({
         request: existingPending,
         deduplicated: true,
@@ -4949,7 +4962,9 @@ ${compactItems}`;
           approvedByName: currentStaff?.name ?? (req.authUser?.role === 'cashier' ? 'Cashier' : 'Waiter'),
           failedAttemptsByDevice: {},
           lockedDeviceIds: [],
-          verifiedDeviceIds: [accessReq.guestDeviceId],
+          verifiedDeviceIds: Array.from(
+            new Set([accessReq.guestDeviceId, ...(accessReq.sharedDeviceIds ?? [])]),
+          ),
           ...(reqLocType === 'counter' ? { ownerDeviceId: accessReq.guestDeviceId } : {}),
           ...(accessReq.isSandbox ? { isSandbox: true } : {}),
         };
@@ -4958,8 +4973,10 @@ ${compactItems}`;
         if (!Array.isArray(session.verifiedDeviceIds)) {
           session.verifiedDeviceIds = [];
         }
-        if (!session.verifiedDeviceIds.includes(accessReq.guestDeviceId)) {
-          session.verifiedDeviceIds.push(accessReq.guestDeviceId);
+        for (const devId of [accessReq.guestDeviceId, ...(accessReq.sharedDeviceIds ?? [])]) {
+          if (devId && !session.verifiedDeviceIds.includes(devId)) {
+            session.verifiedDeviceIds.push(devId);
+          }
         }
       }
 

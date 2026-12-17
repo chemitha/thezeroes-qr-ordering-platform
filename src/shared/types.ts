@@ -435,6 +435,7 @@ export interface TableAccessRequest {
   tableNumber: string;
   locationType?: ServiceLocationType;
   guestDeviceId: string;
+  sharedDeviceIds?: string[];
   /** True Uber-style 4-digit PIN shown to the guest and entered by the waiter to activate */
   pinCode?: string;
   status: TableAccessRequestStatus;

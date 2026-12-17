@@ -1,7 +1,7 @@
 {
   "name": "thezeroes-qr-saas",
   "private": true,
-  "version": "1.9.8",
+  "version": "1.9.9",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

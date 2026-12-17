@@ -1380,7 +1380,7 @@ export function GuestMenuView({
               <button
                 type="submit"
                 disabled={verifyBusy || codeInput.length !== 4}
-                className="h-11 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:bg-[#767680]/20 disabled:text-[#3C3C43]/45 text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 ios-press"
+                className="h-11 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:bg-[#767680]/20 disabled:text-black/40 dark:disabled:text-white/40 text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 ios-press"
               >
                 {verifyBusy ? (
                   <>

@@ -1,4 +1,5 @@
-﻿v1.9.8 | 2026-12-18 | Enable Tailwind v4 @custom-variant dark for html.dark so all dark:* utilities activate with app theme toggle
+﻿v1.9.9 | 2026-12-18 | Fix dark mode Activate/Join button text color override and deduplicate table PIN requests per table
+v1.9.8 | 2026-12-18 | Enable Tailwind v4 @custom-variant dark for html.dark so all dark:* utilities activate with app theme toggle
 v1.9.7 | 2026-12-18 | Fix dark mode styling on GuestMenuView Request Denied card
 v1.9.6 | 2026-12-18 | Add adaptive live-sync polling & visibility/online fallback to useRestaurantSocket across Guest, KDS, Waiter, Cashier & Admin
 v1.9.5 | 2026-12-18 | Make order status transitions idempotent and style WaiterScreen error banner for dark mode

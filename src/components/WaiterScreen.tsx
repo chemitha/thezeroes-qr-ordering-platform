@@ -991,7 +991,7 @@ export function WaiterScreen({
                               (pinInputs[reqItem.id] ?? '').length !== 4
                             }
                             onClick={() => approveAccessRequest(reqItem.id)}
-                            className="flex-1 min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] disabled:bg-[#767680]/25 disabled:text-[#3C3C43]/50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ios-press"
+                            className="flex-1 min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] disabled:bg-[#767680]/25 disabled:text-black/40 dark:disabled:text-white/40 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ios-press"
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             Activate
