@@ -3359,14 +3359,14 @@ export function RestaurantAdmin({
                               </p>
                             </div>
 
-                            <div className="mt-4 pt-3 border-t border-black/6 flex items-center gap-2">
+                            <div className="mt-4 pt-3 border-t border-black/6 flex items-center gap-1.5 xl:gap-2">
                               <button
                                 type="button"
                                 onClick={() => handleOpenQr(table.id)}
-                                className="flex-1 h-9 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press"
+                                className="flex-1 min-w-0 h-9 px-2.5 xl:px-3 rounded-full bg-black hover:bg-black/85 text-white text-[11px] xl:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ios-press"
                               >
-                                <QrCode className="w-3.5 h-3.5" />
-                                View / Print QR
+                                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">View / Print QR</span>
                               </button>
                               <button
                                 type="button"
@@ -3374,7 +3374,7 @@ export function RestaurantAdmin({
                                   onNavigate(`/menu/${data.restaurant.slug}/${table.qrCodeToken}`)
                                 }
                                 aria-label={`Open Guest Menu for ${title}`}
-                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+                                className="w-8 h-8 xl:w-9 xl:h-9 shrink-0 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
                               >
                                 <ExternalLink className="w-4 h-4" />
                               </button>
@@ -3471,14 +3471,14 @@ export function RestaurantAdmin({
                               </p>
                             </div>
 
-                            <div className="mt-4 pt-3 border-t border-[#9333EA]/12 flex items-center gap-2">
+                            <div className="mt-4 pt-3 border-t border-[#9333EA]/12 flex items-center gap-1.5 xl:gap-2">
                               <button
                                 type="button"
                                 onClick={() => handleOpenQr(room.id)}
-                                className="flex-1 h-9 px-3 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ios-press"
+                                className="flex-1 min-w-0 h-9 px-2.5 xl:px-3 rounded-full bg-black hover:bg-black/85 text-white text-[11px] xl:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ios-press"
                               >
-                                <QrCode className="w-3.5 h-3.5" />
-                                View / Print QR
+                                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">View / Print QR</span>
                               </button>
                               <button
                                 type="button"
@@ -3486,7 +3486,7 @@ export function RestaurantAdmin({
                                   onNavigate(`/menu/${data.restaurant.slug}/${room.qrCodeToken}`)
                                 }
                                 aria-label={`Open Guest Menu for ${title}`}
-                                className="w-9 h-9 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
+                                className="w-8 h-8 xl:w-9 xl:h-9 shrink-0 rounded-full bg-white border border-black/8 hover:bg-[#E5E5EA] flex items-center justify-center text-black cursor-pointer ios-press"
                               >
                                 <ExternalLink className="w-4 h-4" />
                               </button>
