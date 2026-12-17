@@ -240,24 +240,31 @@ export function LocalLanSettingsCard({
                 When you run the Local Hub launcher on your counter computer, it prints your PC&apos;s real <code className="font-mono">http://192.168.x.x:3000</code> address — paste it here.
               </p>
               {lc?.detectedLanUrls && lc.detectedLanUrls.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <span className="text-[10px] font-bold text-[#15803D]">
-                    Detected from your running PC:
-                  </span>
-                  {lc.detectedLanUrls.map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => setLocalHubUrl(u)}
-                      className={`h-6 px-2.5 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition ${
-                        localHubUrl.trim() === u
-                          ? 'bg-[#007AFF] text-white'
-                          : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
-                      }`}
-                    >
-                      {u}
-                    </button>
-                  ))}
+                <div className="space-y-1.5 mt-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold text-[#15803D]">
+                      Detected from your running PC:
+                    </span>
+                    {lc.detectedLanUrls.map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => setLocalHubUrl(u)}
+                        className={`h-6 px-2.5 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition ${
+                          localHubUrl.trim() === u
+                            ? 'bg-[#007AFF] text-white'
+                            : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                  {localHubUrl.trim() && !lc.detectedLanUrls.includes(localHubUrl.trim()) && (
+                    <div className="text-[11px] font-semibold text-amber-600">
+                      This URL doesn&apos;t match your running PC&apos;s detected LAN addresses above &mdash; tap a green address to avoid connection timeouts.
+                    </div>
+                  )}
                 </div>
               )}
             </div>

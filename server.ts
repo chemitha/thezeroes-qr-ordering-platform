@@ -7775,8 +7775,18 @@ ${compactItems}`;
           .slice(0, 6);
         if (cleanDetected.length > 0) {
           restaurant.localLanConfig.detectedLanUrls = cleanDetected;
-          if (!restaurant.localLanConfig.localHubUrl) {
-            restaurant.localLanConfig.localHubUrl = cleanDetected[0];
+          const preferredLan =
+            cleanDetected.find((u) => {
+              try {
+                const host = new URL(u).hostname;
+                return /^192\.168\.\d+\.\d+$/.test(host) && !host.endsWith('.1');
+              } catch {
+                return false;
+              }
+            }) ?? cleanDetected[0];
+          const curUrl = restaurant.localLanConfig.localHubUrl;
+          if (!curUrl || curUrl === 'http://192.168.1.50:3000' || !cleanDetected.includes(curUrl)) {
+            restaurant.localLanConfig.localHubUrl = preferredLan;
           }
         }
       }
