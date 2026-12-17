@@ -2816,6 +2816,7 @@ export function RestaurantAdmin({
                 openRequests={openRequests}
                 feedbacks={feedbacks}
                 menuItemsCount={data.menuItems.length}
+                unreadNotificationsCount={unreadAdminNotifs}
                 isStoreOpen={data.restaurant.isOpen}
                 onSelectSection={navigateSection}
                 onNavigateExternal={onNavigate}

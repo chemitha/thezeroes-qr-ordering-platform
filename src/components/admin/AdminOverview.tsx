@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Bell,
   BellRing,
   Check,
   ChefHat,
@@ -7,8 +8,10 @@ import {
   MessageSquareHeart,
   QrCode,
   Settings,
+  ShieldCheck,
   UtensilsCrossed,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { formatLkr, normalizeLocationType } from '../../shared/orderLogic';
 import type {
@@ -45,6 +48,7 @@ interface AdminOverviewProps {
   openRequests: TableRequest[];
   feedbacks: GuestFeedback[];
   menuItemsCount: number;
+  unreadNotificationsCount?: number;
   isStoreOpen: boolean;
   onSelectSection: (section: AdminSectionId) => void;
   onNavigateExternal: (path: string) => void;
@@ -66,6 +70,7 @@ export function AdminOverview({
   openRequests,
   feedbacks,
   menuItemsCount,
+  unreadNotificationsCount = 0,
   isStoreOpen,
   onSelectSection,
   onNavigateExternal,
@@ -119,11 +124,32 @@ export function AdminOverview({
           badgeTone: openRequests.length > 0 ? 'red' : 'neutral',
           onClick: () => onNavigateExternal('/waiter'),
         },
+        {
+          id: 'cashier',
+          label: 'Cashier & Counter POS',
+          subtitle: 'Open bills, walk-ins, drawer & Z-Report',
+          icon: <Wallet className="w-4 h-4 text-[#15803D]" />,
+          iconBgClass: 'bg-[#34C759]/15',
+          onClick: () => onNavigateExternal('/cashier'),
+        },
       ],
     },
     {
       title: 'Management',
       items: [
+        {
+          id: 'notifications',
+          label: 'Notifications',
+          subtitle:
+            unreadNotificationsCount > 0
+              ? `${unreadNotificationsCount} unread alerts`
+              : 'Cancel requests & low-stock alerts',
+          icon: <Bell className="w-4 h-4 text-[#007AFF]" />,
+          iconBgClass: 'bg-[#007AFF]/12',
+          badge: unreadNotificationsCount,
+          badgeTone: unreadNotificationsCount > 0 ? 'red' : 'neutral',
+          onClick: () => onSelectSection('notifications'),
+        },
         {
           id: 'suggestions',
           label: 'Suggestions Inbox',
@@ -164,6 +190,14 @@ export function AdminOverview({
           icon: <Settings className="w-4 h-4 text-[#3C3C43]" />,
           iconBgClass: 'bg-[#F2F2F7]',
           onClick: () => onSelectSection('settings'),
+        },
+        {
+          id: 'security',
+          label: 'Security',
+          subtitle: 'Passkeys, password & store deactivation',
+          icon: <ShieldCheck className="w-4 h-4 text-[#FF3B30]" />,
+          iconBgClass: 'bg-[#FF3B30]/10',
+          onClick: () => onSelectSection('security'),
         },
       ],
     },
