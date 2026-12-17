@@ -7102,6 +7102,7 @@ ${compactItems}`;
           hubSyncKey:
             prevLc?.hubSyncKey || (enabled ? `hub_${crypto.randomBytes(18).toString('hex')}` : undefined),
           lastSyncedAt: prevLc?.lastSyncedAt,
+          detectedLanUrls: prevLc?.detectedLanUrls,
         };
       }
       if (typeof patch.activeServiceMode === 'string') {
@@ -7185,10 +7186,11 @@ ${compactItems}`;
       res.status(401).json({ error: 'Invalid or missing Hub Sync Key.' });
       return;
     }
-    const { orders, tableSessions, cashShifts } = (req.body ?? {}) as {
+    const { orders, tableSessions, cashShifts, detectedLanUrls } = (req.body ?? {}) as {
       orders?: Order[];
       tableSessions?: TableSession[];
       cashShifts?: CashShiftRecord[];
+      detectedLanUrls?: string[];
     };
 
     let mergedOrders = 0;
@@ -7250,6 +7252,17 @@ ${compactItems}`;
     const nowIso = new Date().toISOString();
     if (restaurant.localLanConfig) {
       restaurant.localLanConfig.lastSyncedAt = nowIso;
+      if (Array.isArray(detectedLanUrls)) {
+        const cleanDetected = detectedLanUrls
+          .filter((u): u is string => typeof u === 'string' && /^https?:\/\//i.test(u))
+          .slice(0, 6);
+        if (cleanDetected.length > 0) {
+          restaurant.localLanConfig.detectedLanUrls = cleanDetected;
+          if (!restaurant.localLanConfig.localHubUrl) {
+            restaurant.localLanConfig.localHubUrl = cleanDetected[0];
+          }
+        }
+      }
     }
     saveDb(db);
     res.json({ ok: true, mergedOrders, mergedSessions, mergedShifts, syncedAt: nowIso });
@@ -9390,6 +9403,7 @@ async function startServer(): Promise<void> {
                 orders: db.orders.filter((o) => o.restaurantId === rest.id && !o.isSandbox).slice(0, 100),
                 tableSessions: db.tableSessions.filter((s) => s.restaurantId === rest.id && !s.isSandbox).slice(0, 100),
                 cashShifts: (db.cashShifts ?? []).filter((s) => s.restaurantId === rest.id).slice(0, 10),
+                detectedLanUrls: lanUrls,
               }),
             });
           } catch {

@@ -32,7 +32,7 @@ export function LocalLanSettingsCard({
 }: LocalLanSettingsCardProps) {
   const lc = restaurant.localLanConfig;
   const [enabled, setEnabled] = useState(Boolean(lc?.enabled));
-  const [localHubUrl, setLocalHubUrl] = useState(lc?.localHubUrl ?? 'http://192.168.1.50:3000');
+  const [localHubUrl, setLocalHubUrl] = useState(lc?.localHubUrl ?? '');
   const [showWifi, setShowWifi] = useState(Boolean(lc?.showWifiOnOfflinePage));
   const [wifiSsid, setWifiSsid] = useState(lc?.wifiSsid ?? restaurant.wifiSsid ?? '');
   const [wifiPassword, setWifiPassword] = useState(
@@ -172,7 +172,7 @@ export function LocalLanSettingsCard({
 
   const hubSyncKey = restaurant.localLanConfig?.hubSyncKey;
 
-  const savedUrl = lc?.localHubUrl ?? 'http://192.168.1.50:3000';
+  const savedUrl = lc?.localHubUrl ?? '';
   const savedShowWifi = Boolean(lc?.showWifiOnOfflinePage);
   const savedSsid = lc?.wifiSsid ?? restaurant.wifiSsid ?? '';
   const savedPass = lc?.wifiPassword ?? restaurant.wifiPassword ?? '';
@@ -230,8 +230,29 @@ export function LocalLanSettingsCard({
                 className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm font-mono text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
               <p className="text-[11px] text-[#3C3C43]/65 mt-1">
-                When you run the Local Hub launcher on your counter computer, it prints this exact <code className="font-mono">http://192.168.x.x:3000</code> address.
+                When you run the Local Hub launcher on your counter computer, it prints your PC&apos;s real <code className="font-mono">http://192.168.x.x:3000</code> address — paste it here.
               </p>
+              {lc?.detectedLanUrls && lc.detectedLanUrls.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <span className="text-[10px] font-bold text-[#15803D]">
+                    Detected from your running PC:
+                  </span>
+                  {lc.detectedLanUrls.map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setLocalHubUrl(u)}
+                      className={`h-6 px-2.5 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition ${
+                        localHubUrl.trim() === u
+                          ? 'bg-[#007AFF] text-white'
+                          : 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
+                      }`}
+                    >
+                      {u}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Store Wi-Fi Display Toggle */}
@@ -286,9 +307,14 @@ export function LocalLanSettingsCard({
             {/* Hub Sync Key & 1-Click Launchers */}
             <div className="rounded-2xl border border-black/8 p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold text-black flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-[#007AFF]" />
-                  Cloud Relay Sync Key
+                <div>
+                  <div className="text-xs font-bold text-black flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[#007AFF]" />
+                    Cloud Relay Sync Key
+                  </div>
+                  <div className="text-[10px] text-[#3C3C43]/65">
+                    If you rotate this key, re-download the launcher (.bat / .sh) so your PC has the new key.
+                  </div>
                 </div>
                 <button
                   type="button"

@@ -40,6 +40,7 @@ export interface RestaurantLocalLanConfig {
   wifiPassword?: string;
   hubSyncKey?: string;
   lastSyncedAt?: string;
+  detectedLanUrls?: string[];
 }
 
 export interface Restaurant {
