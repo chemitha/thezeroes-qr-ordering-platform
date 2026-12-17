@@ -51,6 +51,7 @@ import { CounterQuickOrder } from './CounterQuickOrder';
 import { ZReportPreviewModal } from './ReportPreview';
 import { StatusBanner } from './ui/StatusBanner';
 import { CountBubble } from './ui/CountBubble';
+import { CashierBoardSkeleton } from './ui/RoleSkeletons';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { OfflineSyncPill } from './ui/OfflineSyncPill';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
@@ -649,7 +650,9 @@ export function CashierView({
           );
         })()}
 
-        {cashierTab === 'walkin' ? (
+        {loading ? (
+          <CashierBoardSkeleton />
+        ) : cashierTab === 'walkin' ? (
           <CounterQuickOrder
             restaurant={restaurant}
             categories={categories}
