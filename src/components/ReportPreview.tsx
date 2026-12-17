@@ -85,7 +85,10 @@ export function ZReportDocumentView({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#3C3C43]/60 text-center pb-2 mb-2 border-b border-dashed border-black/15">
             Thermal Preview ({paperWidth})
           </div>
-          <pre className="font-mono text-[11px] leading-[1.45] whitespace-pre text-black">
+          <pre
+            style={{ fontFamily: "'Courier New', Courier, ui-monospace, monospace" }}
+            className="text-[11px] leading-[1.45] whitespace-pre text-black"
+          >
             {text}
           </pre>
         </div>

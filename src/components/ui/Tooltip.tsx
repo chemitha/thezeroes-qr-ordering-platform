@@ -161,7 +161,9 @@ export function Tooltip({
 
   useEffect(() => {
     if (!open) return;
-    const onScrollOrResize = () => computePosition();
+    const onScrollOrResize = () => {
+      window.requestAnimationFrame(computePosition);
+    };
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
