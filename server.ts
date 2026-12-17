@@ -9333,7 +9333,47 @@ async function startServer(): Promise<void> {
       const hubSyncKey = process.env.HUB_SYNC_KEY?.trim();
       if (cloudOrigin && hubSyncKey) {
         console.log(`Cloud Relay Auto-Sync enabled -> ${cloudOrigin}`);
-        setInterval(async () => {
+        const syncWithCloud = async () => {
+          try {
+            const pullRes = await fetch(`${cloudOrigin}/api/sync/pull`, {
+              headers: { 'x-hub-sync-key': hubSyncKey },
+            });
+            if (pullRes.ok) {
+              const pulled = (await pullRes.json()) as {
+                restaurant?: Restaurant;
+                categories?: Category[];
+                menuItems?: MenuItem[];
+                tables?: CafeTable[];
+              };
+              const db = loadDb();
+              if (pulled.restaurant) {
+                const idx = db.restaurants.findIndex((r) => r.id === pulled.restaurant!.id);
+                if (idx >= 0) db.restaurants[idx] = pulled.restaurant;
+                else db.restaurants.push(pulled.restaurant);
+              }
+              if (Array.isArray(pulled.categories) && pulled.restaurant) {
+                db.categories = [
+                  ...db.categories.filter((c) => c.restaurantId !== pulled.restaurant!.id),
+                  ...pulled.categories,
+                ];
+              }
+              if (Array.isArray(pulled.menuItems) && pulled.restaurant) {
+                db.menuItems = [
+                  ...db.menuItems.filter((m) => m.restaurantId !== pulled.restaurant!.id),
+                  ...pulled.menuItems,
+                ];
+              }
+              if (Array.isArray(pulled.tables) && pulled.restaurant) {
+                db.tables = [
+                  ...db.tables.filter((t) => t.restaurantId !== pulled.restaurant!.id),
+                  ...pulled.tables,
+                ];
+              }
+              saveDb(db);
+            }
+          } catch {
+            // Still offline — skip pull
+          }
           try {
             const db = loadDb();
             const rest = db.restaurants.find(
@@ -9355,7 +9395,9 @@ async function startServer(): Promise<void> {
           } catch {
             // Still offline — retry next interval
           }
-        }, 30000);
+        };
+        void syncWithCloud();
+        setInterval(() => void syncWithCloud(), 30000);
       }
     }
   });
