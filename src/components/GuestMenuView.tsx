@@ -1371,9 +1371,16 @@ export function GuestMenuView({
               <button
                 type="submit"
                 disabled={verifyBusy || codeInput.length !== 4}
-                className="h-11 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:bg-[#767680]/20 disabled:text-[#3C3C43]/45 text-white text-[13px] font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 ios-press"
+                className="h-11 px-5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] disabled:bg-[#767680]/20 disabled:text-[#3C3C43]/45 text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0 ios-press"
               >
-                {verifyBusy ? 'Checking...' : 'Join Table'}
+                {verifyBusy ? (
+                  <>
+                    <ButtonSpinner />
+                    <span>Checking...</span>
+                  </>
+                ) : (
+                  'Join Table'
+                )}
               </button>
             </form>
             {verifyError && (
@@ -2916,7 +2923,14 @@ export function GuestMenuView({
                         disabled={verifyBusy || codeInput.length !== 4}
                         className="h-11 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
                       >
-                        {verifyBusy ? 'Checking...' : 'Unlock'}
+                        {verifyBusy ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <ButtonSpinner />
+                            <span>Checking...</span>
+                          </span>
+                        ) : (
+                          'Unlock'
+                        )}
                       </button>
                     </div>
                     {verifyError && (
