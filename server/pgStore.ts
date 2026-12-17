@@ -17,6 +17,9 @@ function getSql(): SqlClient | null {
 }
 
 export function isPgConfigured(): boolean {
+  const isLocalHub =
+    process.argv.includes('--local-hub') || process.env.LOCAL_HUB_MODE === 'true';
+  if (isLocalHub) return false;
   return Boolean(process.env.DATABASE_URL?.trim());
 }
 

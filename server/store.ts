@@ -1608,6 +1608,9 @@ export async function initDb(options?: {
           return cachedState;
         }
         return loadDb();
+      } catch (err) {
+        console.warn('[store] Postgres unreachable, falling back to local data/db.json:', err instanceof Error ? err.message : err);
+        return loadDb();
       } finally {
         inflightPgInit = null;
       }
