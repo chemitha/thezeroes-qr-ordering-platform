@@ -1442,16 +1442,16 @@ export function GuestMenuView({
             )}
           </div>
         ) : data.tableSession.latestRequest?.status === 'denied' ? (
-          <div className="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-4 p-4 rounded-2xl bg-red-50 dark:bg-[#FF453A]/15 border border-red-200 dark:border-[#FF453A]/35 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0 flex-1">
-              <div className="w-9 h-9 rounded-lg bg-red-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-red-600 dark:bg-[#FF453A] text-white flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-bold text-red-950">
+                <div className="text-sm font-bold text-red-950 dark:text-white">
                   Request Denied · No Code, No Order
                 </div>
-                <p className="text-xs text-red-800 mt-0.5">
+                <p className="text-xs text-red-800 dark:text-[#FF9F9A] mt-0.5">
                   Staff did not see anyone at {locationText}. Only seated guests can unlock ordering.
                 </p>
               </div>
@@ -1460,7 +1460,7 @@ export function GuestMenuView({
               type="button"
               disabled={verifyBusy}
               onClick={handleAskToOrder}
-              className="h-10 px-4 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
+              className="h-10 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-white/90 text-white dark:text-black text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
             >
               {verifyBusy ? 'Sending...' : 'Ask Again'}
             </button>
