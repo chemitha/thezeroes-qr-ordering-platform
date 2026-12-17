@@ -3,6 +3,17 @@ import { RefreshCw, Sparkles, X } from 'lucide-react';
 import { apiRequest } from '../utils/api';
 
 const CLIENT_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.7.0';
+const DISMISSED_VER_KEY = 'tz_dismissed_update_ver';
+
+function compareSemVer(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
 
 /**
  * Global non-blocking update notification toast/banner for Web, PWA, and future
@@ -10,6 +21,7 @@ const CLIENT_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ 
  */
 export function AppUpdateBanner() {
   const [updateReady, setUpdateReady] = useState(false);
+  const [targetVersion, setTargetVersion] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [reloading, setReloading] = useState(false);
 
@@ -19,13 +31,27 @@ export function AppUpdateBanner() {
         appVersion?: string;
         lastNotifiedVersion?: string | null;
       }>('/api/public/platform-status');
-      const serverVer = status.appVersion?.trim();
-      const notifiedVer = status.lastNotifiedVersion?.trim();
-      if (
-        (notifiedVer && notifiedVer !== CLIENT_VERSION) ||
-        (serverVer && serverVer !== CLIENT_VERSION)
-      ) {
+      const serverVer = status.appVersion?.trim() || '';
+      const notifiedVer = status.lastNotifiedVersion?.trim() || '';
+      const newerServer = serverVer && compareSemVer(serverVer, CLIENT_VERSION) > 0 ? serverVer : '';
+      const newerNotified =
+        notifiedVer && compareSemVer(notifiedVer, CLIENT_VERSION) > 0 ? notifiedVer : '';
+      const nextVer = newerServer || newerNotified;
+      if (nextVer) {
+        const acked = (() => {
+          try {
+            return sessionStorage.getItem(DISMISSED_VER_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        if (acked && compareSemVer(nextVer, acked) <= 0) {
+          return;
+        }
+        setTargetVersion(nextVer);
         setUpdateReady(true);
+      } else {
+        setUpdateReady(false);
       }
     } catch {
       // Ignore offline / transient errors
@@ -54,6 +80,13 @@ export function AppUpdateBanner() {
 
   const handleReload = async () => {
     setReloading(true);
+    try {
+      if (targetVersion) {
+        sessionStorage.setItem(DISMISSED_VER_KEY, targetVersion);
+      }
+    } catch {
+      // ignore storage errors
+    }
     try {
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
@@ -95,7 +128,16 @@ export function AppUpdateBanner() {
         </button>
         <button
           type="button"
-          onClick={() => setDismissed(true)}
+          onClick={() => {
+            setDismissed(true);
+            try {
+              if (targetVersion) {
+                sessionStorage.setItem(DISMISSED_VER_KEY, targetVersion);
+              }
+            } catch {
+              // ignore storage errors
+            }
+          }}
           aria-label="Dismiss update notification"
           className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer"
         >
