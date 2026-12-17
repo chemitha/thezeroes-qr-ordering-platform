@@ -51,6 +51,8 @@ import type {
   CashShiftRecord,
   Category,
   DailyZReport,
+  GameScoreEntry,
+  GuestFeedback,
   InventoryIngredient,
   InventoryLogEntry,
   InventoryLogReason,
@@ -7186,10 +7188,12 @@ ${compactItems}`;
       res.status(401).json({ error: 'Invalid or missing Hub Sync Key.' });
       return;
     }
-    const { orders, tableSessions, cashShifts, detectedLanUrls } = (req.body ?? {}) as {
+    const { orders, tableSessions, cashShifts, feedbacks, gameScores, detectedLanUrls } = (req.body ?? {}) as {
       orders?: Order[];
       tableSessions?: TableSession[];
       cashShifts?: CashShiftRecord[];
+      feedbacks?: GuestFeedback[];
+      gameScores?: GameScoreEntry[];
       detectedLanUrls?: string[];
     };
 
@@ -7200,16 +7204,47 @@ ${compactItems}`;
     if (Array.isArray(orders)) {
       for (const incoming of orders) {
         if (!incoming || incoming.restaurantId !== restaurant.id || !incoming.id) continue;
-        const exists = db.orders.some(
+        const existing = db.orders.find(
           (o) =>
             o.id === incoming.id ||
             (incoming.idempotencyKey &&
               o.restaurantId === restaurant.id &&
               o.idempotencyKey === incoming.idempotencyKey),
         );
-        if (!exists) {
+        if (!existing) {
           db.orders.unshift(incoming);
           mergedOrders += 1;
+        } else if (Date.parse(incoming.updatedAt) > Date.parse(existing.updatedAt)) {
+          existing.status = incoming.status;
+          existing.updatedAt = incoming.updatedAt;
+          if (incoming.cancelReason) existing.cancelReason = incoming.cancelReason;
+          if (incoming.cancelledByRole) existing.cancelledByRole = incoming.cancelledByRole;
+          if (incoming.counterSettlement) existing.counterSettlement = incoming.counterSettlement;
+          mergedOrders += 1;
+        }
+      }
+    }
+
+    if (Array.isArray(feedbacks)) {
+      for (const fb of feedbacks) {
+        if (!fb || fb.restaurantId !== restaurant.id || !fb.id) continue;
+        const ex = db.feedbacks.find((f) => f.id === fb.id);
+        if (!ex) {
+          db.feedbacks.unshift(fb);
+        } else if (fb.status === 'resolved' && ex.status !== 'resolved') {
+          ex.status = 'resolved';
+        } else if (fb.status === 'acknowledged' && ex.status === 'new') {
+          ex.status = 'acknowledged';
+        }
+      }
+    }
+
+    if (Array.isArray(gameScores)) {
+      if (!Array.isArray(db.gameScores)) db.gameScores = [];
+      for (const gs of gameScores) {
+        if (!gs || gs.restaurantId !== restaurant.id || !gs.id) continue;
+        if (!db.gameScores.some((x) => x.id === gs.id)) {
+          db.gameScores.unshift(gs);
         }
       }
     }
@@ -7283,6 +7318,9 @@ ${compactItems}`;
       tables: db.tables.filter((t) => t.restaurantId === restaurant.id),
       orders: db.orders.filter((o) => o.restaurantId === restaurant.id && !o.isSandbox).slice(0, 100),
       tableSessions: db.tableSessions.filter((s) => s.restaurantId === restaurant.id && !s.isSandbox).slice(0, 100),
+      feedbacks: db.feedbacks.filter((f) => f.restaurantId === restaurant.id).slice(0, 100),
+      gameScores: (db.gameScores ?? []).filter((g) => g.restaurantId === restaurant.id && !g.isSandbox).slice(0, 100),
+      staffUsers: db.users.filter((u) => u.restaurantId === restaurant.id && !u.isCanary),
       serverTime: new Date().toISOString(),
     });
   });
@@ -9361,6 +9399,9 @@ async function startServer(): Promise<void> {
                 tables?: CafeTable[];
                 orders?: Order[];
                 tableSessions?: TableSession[];
+                feedbacks?: GuestFeedback[];
+                gameScores?: GameScoreEntry[];
+                staffUsers?: ReturnType<typeof loadDb>['users'];
               };
               const db = loadDb();
               if (pulled.restaurant) {
@@ -9386,10 +9427,23 @@ async function startServer(): Promise<void> {
                   ...pulled.tables,
                 ];
               }
+              if (Array.isArray(pulled.staffUsers) && pulled.restaurant) {
+                db.users = [
+                  ...db.users.filter((u) => u.restaurantId !== pulled.restaurant!.id),
+                  ...pulled.staffUsers,
+                ];
+              }
               if (Array.isArray(pulled.orders) && pulled.restaurant) {
                 for (const inc of pulled.orders) {
-                  if (!db.orders.some((o) => o.id === inc.id)) {
+                  const ex = db.orders.find((o) => o.id === inc.id);
+                  if (!ex) {
                     db.orders.unshift(inc);
+                  } else if (Date.parse(inc.updatedAt) > Date.parse(ex.updatedAt)) {
+                    ex.status = inc.status;
+                    ex.updatedAt = inc.updatedAt;
+                    if (inc.cancelReason) ex.cancelReason = inc.cancelReason;
+                    if (inc.cancelledByRole) ex.cancelledByRole = inc.cancelledByRole;
+                    if (inc.counterSettlement) ex.counterSettlement = inc.counterSettlement;
                   }
                 }
               }
@@ -9401,6 +9455,22 @@ async function startServer(): Promise<void> {
                     ex.status = 'closed';
                     ex.closedAt = inc.closedAt;
                     ex.settlement = inc.settlement;
+                  }
+                }
+              }
+              if (Array.isArray(pulled.feedbacks) && pulled.restaurant) {
+                for (const fb of pulled.feedbacks) {
+                  const ex = db.feedbacks.find((f) => f.id === fb.id);
+                  if (!ex) db.feedbacks.unshift(fb);
+                  else if (fb.status === 'resolved' && ex.status !== 'resolved') ex.status = 'resolved';
+                  else if (fb.status === 'acknowledged' && ex.status === 'new') ex.status = 'acknowledged';
+                }
+              }
+              if (Array.isArray(pulled.gameScores) && pulled.restaurant) {
+                if (!Array.isArray(db.gameScores)) db.gameScores = [];
+                for (const gs of pulled.gameScores) {
+                  if (!db.gameScores.some((x) => x.id === gs.id)) {
+                    db.gameScores.unshift(gs);
                   }
                 }
               }
@@ -9426,6 +9496,8 @@ async function startServer(): Promise<void> {
                 orders: db.orders.filter((o) => o.restaurantId === rest.id && !o.isSandbox).slice(0, 100),
                 tableSessions: db.tableSessions.filter((s) => s.restaurantId === rest.id && !s.isSandbox).slice(0, 100),
                 cashShifts: (db.cashShifts ?? []).filter((s) => s.restaurantId === rest.id).slice(0, 10),
+                feedbacks: db.feedbacks.filter((f) => f.restaurantId === rest.id).slice(0, 100),
+                gameScores: (db.gameScores ?? []).filter((g) => g.restaurantId === rest.id && !g.isSandbox).slice(0, 100),
                 detectedLanUrls: lanUrls,
               }),
             });
