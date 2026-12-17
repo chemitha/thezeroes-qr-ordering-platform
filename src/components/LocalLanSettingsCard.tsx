@@ -4,6 +4,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
   RefreshCw,
   Wifi,
@@ -38,6 +40,7 @@ export function LocalLanSettingsCard({
   );
   const [busy, setBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
+  const [showSyncKey, setShowSyncKey] = useState(false);
 
   // Explicit Wi-Fi Permission Prompt when enabling Local Hub with Wi-Fi display OFF
   const [wifiPermPromptOpen, setWifiPermPromptOpen] = useState(false);
@@ -52,15 +55,54 @@ export function LocalLanSettingsCard({
     saveOfflineLanProfile(restaurant);
   }, [restaurant]);
 
+  const normalizeAndValidateLanUrl = (raw: string): { ok: true; url: string } | { ok: false; error: string } => {
+    let trimmed = raw.trim().replace(/\/+$/, '');
+    if (!trimmed) {
+      return { ok: false, error: 'Please enter your Counter PC Local Hub URL (e.g. http://192.168.1.50:3000).' };
+    }
+    if (!/^https?:\/\//i.test(trimmed)) {
+      trimmed = `http://${trimmed}`;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return { ok: false, error: 'Local Hub URL must start with http:// or https://.' };
+      }
+      const host = parsed.hostname.toLowerCase();
+      const isPrivateLan =
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host.endsWith('.local') ||
+        /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+        /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host);
+      if (!isPrivateLan) {
+        return {
+          ok: false,
+          error: 'Local Hub URL must be a local LAN address (e.g. 192.168.x.x, 10.x.x.x, localhost, or *.local).',
+        };
+      }
+      return { ok: true, url: `${parsed.protocol}//${parsed.host}` };
+    } catch {
+      return { ok: false, error: 'Please enter a valid Local Hub URL (e.g. http://192.168.1.50:3000).' };
+    }
+  };
+
   const persistLanConfig = async (overrides?: {
     enabled?: boolean;
     showWifiOnOfflinePage?: boolean;
   }) => {
     const nextEnabled = overrides?.enabled ?? enabled;
     const nextShowWifi = overrides?.showWifiOnOfflinePage ?? showWifi;
-    if (nextEnabled && !/^https?:\/\/.+/i.test(localHubUrl.trim())) {
-      onError('Please enter a valid Local Hub URL (e.g. http://192.168.1.50:3000).');
-      return;
+    let finalUrl = localHubUrl.trim();
+    if (nextEnabled) {
+      const check = normalizeAndValidateLanUrl(finalUrl);
+      if (!check.ok) {
+        onError(check.error);
+        return;
+      }
+      finalUrl = check.url;
+      setLocalHubUrl(finalUrl);
     }
     setBusy(true);
     try {
@@ -70,7 +112,7 @@ export function LocalLanSettingsCard({
         body: {
           localLanConfig: {
             enabled: nextEnabled,
-            localHubUrl: localHubUrl.trim(),
+            localHubUrl: finalUrl,
             showWifiOnOfflinePage: nextShowWifi,
             wifiSsid: wifiSsid.trim(),
             wifiPassword: wifiPassword.trim(),
@@ -259,9 +301,17 @@ export function LocalLanSettingsCard({
               </div>
               {hubSyncKey && (
                 <div className="flex items-center gap-2">
-                  <code className="flex-1 text-[11px] font-mono bg-[#F2F2F7] px-3 py-2 rounded-xl truncate text-black">
-                    {hubSyncKey}
+                  <code className="flex-1 text-[11px] font-mono bg-[#F2F2F7] px-3 py-2 rounded-xl truncate text-black select-all">
+                    {showSyncKey ? hubSyncKey : '••••••••••••••••••••••••••••••••'}
                   </code>
+                  <button
+                    type="button"
+                    onClick={() => setShowSyncKey((v) => !v)}
+                    aria-label={showSyncKey ? 'Hide sync key' : 'Show sync key'}
+                    className="h-8 w-8 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] inline-flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    {showSyncKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {

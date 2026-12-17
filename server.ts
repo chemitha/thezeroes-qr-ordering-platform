@@ -7055,11 +7055,34 @@ ${compactItems}`;
       if (patch.localLanConfig && typeof patch.localLanConfig === 'object') {
         const lc = patch.localLanConfig;
         const prevLc = restaurant.localLanConfig;
-        const rawUrl = typeof lc.localHubUrl === 'string' ? lc.localHubUrl.trim() : '';
-        const cleanUrl =
-          rawUrl && /^https?:\/\//i.test(rawUrl)
-            ? rawUrl.replace(/\/+$/, '').slice(0, 180)
-            : prevLc?.localHubUrl ?? '';
+        let cleanUrl = prevLc?.localHubUrl ?? '';
+        if (typeof lc.localHubUrl === 'string' && lc.localHubUrl.trim()) {
+          const candidate = /^https?:\/\//i.test(lc.localHubUrl.trim())
+            ? lc.localHubUrl.trim()
+            : `http://${lc.localHubUrl.trim()}`;
+          try {
+            const parsed = new URL(candidate);
+            const h = parsed.hostname.toLowerCase();
+            const isPrivateLan =
+              h === 'localhost' ||
+              h === '127.0.0.1' ||
+              h.endsWith('.local') ||
+              /^192\.168\.\d{1,3}\.\d{1,3}$/.test(h) ||
+              /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) ||
+              /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(h);
+            if (!isPrivateLan) {
+              res.status(400).json({
+                error:
+                  'Local Hub URL must be a private LAN address (192.168.x.x, 10.x.x.x, localhost, or *.local).',
+              });
+              return;
+            }
+            cleanUrl = `${parsed.protocol}//${parsed.host}`.slice(0, 180);
+          } catch {
+            res.status(400).json({ error: 'Invalid Local Hub URL.' });
+            return;
+          }
+        }
         const enabled = lc.enabled !== undefined ? Boolean(lc.enabled) : Boolean(prevLc?.enabled);
         restaurant.localLanConfig = {
           enabled,
