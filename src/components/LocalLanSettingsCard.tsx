@@ -129,6 +129,17 @@ export function LocalLanSettingsCard({
 
   const hubSyncKey = restaurant.localLanConfig?.hubSyncKey;
 
+  const savedUrl = lc?.localHubUrl ?? 'http://192.168.1.50:3000';
+  const savedShowWifi = Boolean(lc?.showWifiOnOfflinePage);
+  const savedSsid = lc?.wifiSsid ?? restaurant.wifiSsid ?? '';
+  const savedPass = lc?.wifiPassword ?? restaurant.wifiPassword ?? '';
+
+  const isDirty =
+    localHubUrl.trim() !== savedUrl.trim() ||
+    showWifi !== savedShowWifi ||
+    wifiSsid.trim() !== savedSsid.trim() ||
+    wifiPassword.trim() !== savedPass.trim();
+
   return (
     <>
       <form
@@ -303,8 +314,8 @@ export function LocalLanSettingsCard({
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={busy}
-                className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ios-press"
+                disabled={busy || !isDirty}
+                className="h-10 px-5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ios-press"
               >
                 {busy ? 'Saving...' : 'Save Local LAN Settings'}
               </button>
