@@ -181,11 +181,16 @@ export function KitchenDashboard({
     return () => window.clearInterval(id);
   }, []);
 
+  const mutationSeqRef = useRef(0);
+  const lastMutationAtRef = useRef(0);
+
   const loadWorkspace = useCallback(async () => {
+    const seqAtStart = mutationSeqRef.current;
     try {
       const res = await apiRequest<WorkspaceResponse>('/api/tenant/workspace', {
         token: session.token,
       });
+      if (seqAtStart !== mutationSeqRef.current) return;
       setRestaurant(res.restaurant);
       if (res.currentUser) {
         setCurrentUser(res.currentUser);
@@ -271,6 +276,7 @@ export function KitchenDashboard({
   );
 
   useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent, () => {
+    if (Date.now() - lastMutationAtRef.current < 2500) return;
     void loadWorkspace();
   });
 
@@ -279,6 +285,8 @@ export function KitchenDashboard({
     status: OrderStatus,
     cancelReason?: string,
   ) => {
+    mutationSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     setBusyOrderId(orderId);
     setErrorMsg(null);
     try {
@@ -291,6 +299,8 @@ export function KitchenDashboard({
           label: `KDS ${status}`,
         },
       );
+      mutationSeqRef.current += 1;
+      lastMutationAtRef.current = Date.now();
       if (result.queued) {
         setOrders((prev) =>
           prev.map((o) =>

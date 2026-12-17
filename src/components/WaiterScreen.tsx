@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -122,6 +122,8 @@ export function WaiterScreen({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const mutationSeqRef = useRef(0);
+  const lastMutationAtRef = useRef(0);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30000);
@@ -134,10 +136,12 @@ export function WaiterScreen({
   });
 
   const loadData = useCallback(async () => {
+    const seqAtStart = mutationSeqRef.current;
     try {
       const res = await apiRequest<WorkspaceResponse>('/api/tenant/workspace', {
         token: session.token,
       });
+      if (seqAtStart !== mutationSeqRef.current) return;
       setRestaurant(res.restaurant);
       if (res.currentUser) {
         setCurrentUser(res.currentUser);
@@ -289,10 +293,13 @@ export function WaiterScreen({
   );
 
   useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent, () => {
+    if (Date.now() - lastMutationAtRef.current < 2500) return;
     void loadData();
   });
 
   const markServed = async (orderId: string) => {
+    mutationSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     setBusyId(orderId);
     setErrorMsg(null);
     try {
@@ -305,6 +312,8 @@ export function WaiterScreen({
           label: 'Mark order served',
         },
       );
+      mutationSeqRef.current += 1;
+      lastMutationAtRef.current = Date.now();
       if (result.queued) {
         setOrders((prev) =>
           prev.map((o) =>
