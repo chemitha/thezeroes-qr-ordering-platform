@@ -29,6 +29,7 @@ import type {
 } from '../../shared/types';
 import { apiRequest } from '../../utils/api';
 import { IosSheet } from '../IosSheet';
+import { CountBubble } from './CountBubble';
 
 interface StaffProfileProps {
   mode: 'staff';
@@ -591,7 +592,8 @@ export function UniversalProfileMenu(props: UniversalProfileMenuProps) {
                 >
                   <span className="inline-flex items-center gap-2">
                     <Building2 className="w-3.5 h-3.5 text-[#007AFF]" />
-                    Switch Property ({managedRestaurants.length})
+                    Switch Property
+                    <CountBubble count={managedRestaurants.length} tone="blue" />
                   </span>
                   <ChevronDown
                     className={`w-3.5 h-3.5 transition-transform ${

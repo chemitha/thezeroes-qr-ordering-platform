@@ -85,6 +85,7 @@ import { AdminGlobalSearch } from './admin/AdminGlobalSearch';
 import { AdminOverview, type AdminSectionId } from './admin/AdminOverview';
 import { AdminSuggestionsInbox } from './admin/AdminSuggestionsInbox';
 import { IosSheet } from './IosSheet';
+import { CountBubble } from './ui/CountBubble';
 import { InventoryManager } from './InventoryManager';
 import { ZReportPreviewModal } from './ReportPreview';
 import { PushToggleButton } from './PushToggleButton';
@@ -3027,8 +3028,9 @@ export function RestaurantAdmin({
 
               <div className="bg-white border border-black/8 rounded-2xl overflow-hidden">
                 <div className="px-5 py-4 border-b border-black/6 flex items-center justify-between gap-4">
-                  <h2 className="text-sm font-bold text-black">
-                    Menu Items ({data.menuItems.length})
+                  <h2 className="text-sm font-bold text-black flex items-center gap-2">
+                    Menu Items
+                    <CountBubble count={data.menuItems.length} />
                   </h2>
                   <button
                     type="button"
@@ -3290,9 +3292,9 @@ export function RestaurantAdmin({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <SegmentedTabs
                     tabs={[
-                      { id: 'all', label: `Separated Zones (${visibleAllLocations.length})` },
-                      { id: 'table', label: `Dining Tables (${visibleTablesList.length})` },
-                      { id: 'room', label: `Hotel Rooms (${visibleRoomsList.length})` },
+                      { id: 'all', label: 'Separated Zones', count: visibleAllLocations.length },
+                      { id: 'table', label: 'Dining Tables', count: visibleTablesList.length },
+                      { id: 'room', label: 'Hotel Rooms', count: visibleRoomsList.length },
                     ]}
                     activeTab={locationFilter}
                     onSelect={setLocationFilter}
@@ -3315,8 +3317,9 @@ export function RestaurantAdmin({
                         <UtensilsCrossed className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-black">
-                          Restaurant Floor · Dining Tables ({visibleTablesList.length})
+                        <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                          Restaurant Floor · Dining Tables
+                          <CountBubble count={visibleTablesList.length} tone="blue" />
                         </h3>
                         <p className="text-xs text-[#3C3C43]/65">
                           Served by dining waiters &amp; floor kitchen station
@@ -3410,8 +3413,9 @@ export function RestaurantAdmin({
                         <BedDouble className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-black">
-                          Hotel Wing · Rooms &amp; Suites ({visibleRoomsList.length})
+                        <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                          Hotel Wing · Rooms &amp; Suites
+                          <CountBubble count={visibleRoomsList.length} tone="blue" />
                         </h3>
                         <p className="text-xs text-[#3C3C43]/65">
                           Delivered by room service runners &amp; in-room kitchen station
@@ -4051,8 +4055,9 @@ export function RestaurantAdmin({
 
                 <div className="lg:col-span-6 bg-white border border-black/8 rounded-2xl p-6 space-y-4">
                   <div>
-                    <h2 className="text-base font-bold text-black">
-                      Staff Accounts &amp; Channel Assignment ({data.staff.length})
+                    <h2 className="text-base font-bold text-black flex items-center gap-2">
+                      Staff Accounts &amp; Channel Assignment
+                      <CountBubble count={data.staff.length} />
                     </h2>
                     <p className="text-xs text-[#3C3C43]/70 mt-0.5">
                       Assign chefs and waiters exclusively to Dining Tables, Hotel Rooms, or Both so staff queues never mix.
@@ -4545,7 +4550,8 @@ export function RestaurantAdmin({
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-bold text-black inline-flex items-center gap-1.5">
                       <Trophy className="w-4 h-4 text-[#FF9500]" />
-                      Current Leaderboard ({gameStandings.length})
+                      Current Leaderboard
+                      <CountBubble count={gameStandings.length} />
                     </h3>
                     <div className="flex items-center gap-2">
                       <button
@@ -4639,22 +4645,26 @@ export function RestaurantAdmin({
                 <div className="flex flex-wrap items-center gap-1.5">
                   {(
                     [
-                      { id: 'all', label: `All (${adminNotifications.length})` },
-                      { id: 'unread', label: `Unread (${unreadAdminNotifs})` },
-                      { id: 'action', label: `Action Required (${actionRequiredAdminNotifs})` },
+                      { id: 'all', label: 'All', count: adminNotifications.length },
+                      { id: 'unread', label: 'Unread', count: unreadAdminNotifs },
+                      { id: 'action', label: 'Action Required', count: actionRequiredAdminNotifs },
                     ] as const
                   ).map((pill) => (
                     <button
                       key={pill.id}
                       type="button"
                       onClick={() => setAdminNotifFilter(pill.id)}
-                      className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer transition ${
+                      className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
                         adminNotifFilter === pill.id
                           ? 'bg-black text-white'
                           : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
                       }`}
                     >
-                      {pill.label}
+                      <span>{pill.label}</span>
+                      <CountBubble
+                        count={pill.count}
+                        tone={adminNotifFilter === pill.id ? 'inverted' : 'neutral'}
+                      />
                     </button>
                   ))}
                 </div>
@@ -5521,8 +5531,9 @@ export function RestaurantAdmin({
               <div className="sm:col-span-2 pt-2 border-t border-black/8 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-bold text-black">
-                      Modifiers &amp; Add-ons ({editOptionGroups.length})
+                    <div className="text-xs font-bold text-black flex items-center gap-1.5">
+                      Modifiers &amp; Add-ons
+                      <CountBubble count={editOptionGroups.length} />
                     </div>
                     <p className="text-[11px] text-[#3C3C43]/70">
                       e.g., Portion (Regular / Large +LKR 400), Spice Level, Extra Cheese (+LKR 300).
@@ -6595,8 +6606,9 @@ export function RestaurantAdmin({
 
               {/* Cash Drawer Shifts for this date */}
               <div className="space-y-2">
-                <div className="text-xs font-bold text-black">
-                  Cash Drawer Shifts ({zReportData.shifts.length})
+                <div className="text-xs font-bold text-black flex items-center gap-1.5">
+                  Cash Drawer Shifts
+                  <CountBubble count={zReportData.shifts.length} />
                 </div>
                 {zReportData.shifts.length === 0 ? (
                   <div className="rounded-xl bg-[#F2F2F7] p-3 text-xs text-[#3C3C43]/65">
@@ -6742,8 +6754,9 @@ export function RestaurantAdmin({
               {/* Saved Daily Z-Report Archive */}
               <div className="pt-3 border-t border-black/8 space-y-2">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-bold text-black">
-                    Saved Daily Z-Report Archive ({zReportSnapshots.length})
+                  <div className="text-xs font-bold text-black flex items-center gap-1.5">
+                    Saved Daily Z-Report Archive
+                    <CountBubble count={zReportSnapshots.length} />
                   </div>
                   <span className="text-[10px] text-[#3C3C43]/60">
                     Auto-saved on shift close &amp; daily rollover (60-day history)

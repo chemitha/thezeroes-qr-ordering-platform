@@ -42,6 +42,7 @@ import { playWaiterChime } from '../utils/sound';
 import { IosSheet } from './IosSheet';
 import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { CountBubble } from './ui/CountBubble';
 import { OfflineSyncPill } from './ui/OfflineSyncPill';
 import { offlineAwareRequest } from '../utils/offlineQueue';
 import { WaiterBoardSkeleton } from './ui/RoleSkeletons';
@@ -662,16 +663,16 @@ export function WaiterScreen({
               <div className="inline-flex items-center p-0.5 bg-[#767680]/12 rounded-full h-9 min-w-max">
                 {(
                   [
-                    { id: 'all', label: `All (${tableAlertsCount + roomAlertsCount})`, full: `All Active (${tableAlertsCount + roomAlertsCount})` },
-                    { id: 'table', label: `Tables (${tableAlertsCount})`, full: `Dining Waiter · Tables (${tableAlertsCount})` },
-                    { id: 'room', label: `Rooms (${roomAlertsCount})`, full: `Room Runner · Rooms (${roomAlertsCount})` },
+                    { id: 'all', label: 'All', full: 'All Active', count: tableAlertsCount + roomAlertsCount },
+                    { id: 'table', label: 'Tables', full: 'Dining Waiter · Tables', count: tableAlertsCount },
+                    { id: 'room', label: 'Rooms', full: 'Room Runner · Rooms', count: roomAlertsCount },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setChannelTab(opt.id)}
-                    className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
                       channelTab === opt.id
                         ? 'bg-white text-black shadow-xs'
                         : 'text-[#3C3C43]/70 hover:text-black'
@@ -679,6 +680,7 @@ export function WaiterScreen({
                   >
                     <span className="sm:hidden">{opt.label}</span>
                     <span className="hidden sm:inline">{opt.full}</span>
+                    <CountBubble count={opt.count} />
                   </button>
                 ))}
               </div>
@@ -844,8 +846,9 @@ export function WaiterScreen({
 
           {/* In-Progress Kitchen Watch */}
           <div className="pt-4">
-            <h3 className="text-sm font-bold text-slate-700 mb-3">
-              In Kitchen Pipeline ({preparingOrders.length})
+            <h3 className="text-sm font-bold text-slate-700 mb-3 flex items-center gap-1.5">
+              In Kitchen Pipeline
+              <CountBubble count={preparingOrders.length} />
             </h3>
             {preparingOrders.length === 0 ? (
               <p className="text-xs text-slate-500">No active orders in kitchen.</p>

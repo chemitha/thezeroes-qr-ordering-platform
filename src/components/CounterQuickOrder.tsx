@@ -28,6 +28,7 @@ import type {
 import { apiRequest } from '../utils/api';
 import { printThermalDocument } from '../utils/thermalPrinter';
 import { IosSheet } from './IosSheet';
+import { CountBubble } from './ui/CountBubble';
 
 interface CounterCartLine {
   key: string;
@@ -286,13 +287,14 @@ export function CounterQuickOrder({
           <button
             type="button"
             onClick={() => setSelectedCatId('all')}
-            className={`h-8 px-3.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition ${
+            className={`h-8 px-3.5 rounded-full text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 cursor-pointer transition ${
               selectedCatId === 'all'
                 ? 'bg-black text-white'
                 : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
             }`}
           >
-            All ({menuItems.length})
+            All
+            <CountBubble count={menuItems.length} tone={selectedCatId === 'all' ? 'inverted' : 'neutral'} />
           </button>
           {categories.map((c) => (
             <button

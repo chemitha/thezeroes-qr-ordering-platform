@@ -46,6 +46,7 @@ import type {
 } from '../shared/types';
 import { ApiError, apiRequest } from '../utils/api';
 import { IosSheet } from './IosSheet';
+import { CountBubble } from './ui/CountBubble';
 import { KpiCard } from './ui/KpiCard';
 import { SegmentedTabs } from './ui/SegmentedTabs';
 import { ThemeSwitch } from './ui/ThemeSwitch';
@@ -1636,21 +1637,23 @@ export function SuperAdminConsole({
                 { id: 'tenants', label: 'Properties & Trials' },
                 {
                   id: 'notifications',
-                  label: `Activity${unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ''}`,
+                  label: 'Activity',
+                  count: unreadNotifCount,
+                  hideZero: true,
                 },
                 {
                   id: 'admins',
-                  label: isCoSuper
-                    ? 'Security'
-                    : `Team & Security (${data?.coSuperAdmins?.length ?? 0})`,
+                  label: isCoSuper ? 'Security' : 'Team & Security',
+                  ...(!isCoSuper ? { count: data?.coSuperAdmins?.length ?? 0 } : {}),
                 },
-                { id: 'backups', label: `Daily Backups (${data?.backups.length ?? 0})` },
-                { id: 'logs', label: `Error Logs (${data?.errorLogs.length ?? 0})` },
+                { id: 'backups', label: 'Daily Backups', count: data?.backups.length ?? 0 },
+                { id: 'logs', label: 'Error Logs', count: data?.errorLogs.length ?? 0 },
                 ...(!isCoSuper
                   ? [
                       {
                         id: 'legal' as const,
-                        label: `Legal & PDPA (${(data?.privacyRequests ?? []).filter((r) => r.status === 'open').length})`,
+                        label: 'Legal & PDPA',
+                        count: (data?.privacyRequests ?? []).filter((r) => r.status === 'open').length,
                       },
                     ]
                   : []),
@@ -1935,13 +1938,17 @@ export function SuperAdminConsole({
                 <button
                   type="button"
                   onClick={() => setTenantsViewMode('accounts')}
-                  className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
                     tenantsViewMode === 'accounts'
                       ? 'bg-black text-white'
                       : 'text-[#3C3C43] hover:text-black'
                   }`}
                 >
-                  Owner Accounts ({ownerAccounts.length})
+                  <span>Owner Accounts</span>
+                  <CountBubble
+                    count={ownerAccounts.length}
+                    tone={tenantsViewMode === 'accounts' ? 'inverted' : 'neutral'}
+                  />
                 </button>
                 <button
                   type="button"
@@ -2682,9 +2689,9 @@ export function SuperAdminConsole({
                     <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F2F2F7]">
                       {(
                         [
-                          { id: 'all', label: `All (${allReqs.length})` },
-                          { id: 'open', label: `Pending (${pendingCount})` },
-                          { id: 'completed', label: `Resolved (${resolvedCount})` },
+                          { id: 'all', label: 'All', count: allReqs.length },
+                          { id: 'open', label: 'Pending', count: pendingCount },
+                          { id: 'completed', label: 'Resolved', count: resolvedCount },
                         ] as const
                       ).map((t) => {
                         const active = privacyFilter === t.id;
@@ -2693,13 +2700,14 @@ export function SuperAdminConsole({
                             key={t.id}
                             type="button"
                             onClick={() => setPrivacyFilter(t.id)}
-                            className={`h-7 px-3 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`h-7 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                               active
                                 ? 'bg-black text-white shadow-xs'
                                 : 'text-[#3C3C43]/75 hover:text-black'
                             }`}
                           >
-                            {t.label}
+                            <span>{t.label}</span>
+                            <CountBubble count={t.count} tone={active ? 'inverted' : 'neutral'} />
                           </button>
                         );
                       })}
@@ -2794,7 +2802,8 @@ export function SuperAdminConsole({
                     className="h-8 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Download Selected ({selectedBackups.length})
+                    Download Selected
+                    <CountBubble count={selectedBackups.length} tone="inverted" />
                   </button>
                 </div>
               </div>
@@ -2961,12 +2970,13 @@ export function SuperAdminConsole({
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { id: 'all', label: `All (${saNotifications.length})` },
-                    { id: 'unread', label: `Unread (${unreadNotifCount})` },
-                    { id: 'action', label: `Action Required (${actionRequiredCount})` },
+                    { id: 'all', label: 'All', count: saNotifications.length },
+                    { id: 'unread', label: 'Unread', count: unreadNotifCount },
+                    { id: 'action', label: 'Action Required', count: actionRequiredCount },
                     {
                       id: 'audit',
-                      label: `SA Audit (${saNotifications.filter((n) => n.kind === 'sa_action').length})`,
+                      label: 'SA Audit',
+                      count: saNotifications.filter((n) => n.kind === 'sa_action').length,
                     },
                   ] as const
                 ).map((pill) => (
@@ -2974,13 +2984,17 @@ export function SuperAdminConsole({
                     key={pill.id}
                     type="button"
                     onClick={() => setNotifFilter(pill.id)}
-                    className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer transition ${
+                    className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
                       notifFilter === pill.id
                         ? 'bg-black text-white'
                         : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
                     }`}
                   >
-                    {pill.label}
+                    <span>{pill.label}</span>
+                    <CountBubble
+                      count={pill.count}
+                      tone={notifFilter === pill.id ? 'inverted' : 'neutral'}
+                    />
                   </button>
                 ))}
               </div>
@@ -3312,8 +3326,9 @@ export function SuperAdminConsole({
             </div>
 
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#3C3C43]/65">
-                Outlets &amp; Properties ({selectedOwnerAccount.restaurants.length})
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#3C3C43]/65 flex items-center gap-1.5">
+                Outlets &amp; Properties
+                <CountBubble count={selectedOwnerAccount.restaurants.length} />
               </h3>
               <button
                 type="button"

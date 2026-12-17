@@ -1443,7 +1443,9 @@ export function GuestMenuView({
                 { id: 'menu', label: t.browseMenu },
                 {
                   id: 'orders',
-                  label: `${liveOrdersLabel} (${activeOrderCount > 0 ? activeOrderCount : data.orders.length})`,
+                  label: liveOrdersLabel,
+                  count: activeOrderCount > 0 ? activeOrderCount : data.orders.length,
+                  hideZero: true,
                 },
                 { id: 'service', label: 'Table Hub' },
               ]}

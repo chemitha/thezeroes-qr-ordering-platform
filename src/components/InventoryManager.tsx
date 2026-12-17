@@ -22,6 +22,7 @@ import type {
 } from '../shared/types';
 import { apiRequest } from '../utils/api';
 import { IosSheet } from './IosSheet';
+import { CountBubble } from './ui/CountBubble';
 import { CustomDropdown } from './ui/CustomDropdown';
 
 interface InventoryManagerProps {
@@ -431,7 +432,8 @@ export function InventoryManager({
               className="h-9 px-3.5 rounded-full bg-[#34C759]/15 hover:bg-[#34C759]/25 text-[#15803D] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ios-press"
             >
               <Sun className="w-3.5 h-3.5" />
-              Morning Prep Reset ({healthSummary.parCount})
+              Morning Prep Reset
+              <CountBubble count={healthSummary.parCount} tone="green" />
             </button>
           )}
           {confirmMorningReset && (
@@ -537,9 +539,15 @@ export function InventoryManager({
                       setRecipeDraft(dish.recipe ? [...dish.recipe] : []);
                       setQuickIngOpen(false);
                     }}
-                    className="h-8 px-3.5 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold cursor-pointer ios-press"
+                    className="h-8 px-3.5 rounded-full bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#007AFF] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
                   >
-                    {recipeCount > 0 ? `Recipe (${recipeCount})` : '+ Recipe'}
+                    {recipeCount > 0 ? (
+                      <>
+                        Recipe <CountBubble count={recipeCount} tone="blue" />
+                      </>
+                    ) : (
+                      '+ Recipe'
+                    )}
                   </button>
                 </div>
               </div>
@@ -553,7 +561,8 @@ export function InventoryManager({
         <div>
           <h2 className="text-base font-bold text-black flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#007AFF]" />
-            Kitchen Ingredients ({ingredients.length})
+            Kitchen Ingredients
+            <CountBubble count={ingredients.length} tone="blue" />
           </h2>
           <p className="text-xs text-[#3C3C43]/70 mt-0.5">
             Track countable kitchen supplies (Ice, Burger Buns, Eggs, Milk, Chicken). When an ingredient hits 0, linked dishes automatically mark Sold Out — and come right back when you restock!
@@ -699,7 +708,8 @@ export function InventoryManager({
       <div className="bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-3">
         <h2 className="text-sm font-bold text-black flex items-center gap-2">
           <History className="w-4 h-4 text-[#3C3C43]/70" />
-          Recent Stock &amp; Waste Log ({logs.length})
+          Recent Stock &amp; Waste Log
+          <CountBubble count={logs.length} />
         </h2>
         {logs.length === 0 ? (
           <div className="rounded-xl bg-[#F2F2F7] p-4 text-xs text-[#3C3C43]/65">

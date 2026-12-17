@@ -44,6 +44,7 @@ import { IosSheet } from './IosSheet';
 import { CounterQuickOrder } from './CounterQuickOrder';
 import { ZReportPreviewModal } from './ReportPreview';
 import { StatusBanner } from './ui/StatusBanner';
+import { CountBubble } from './ui/CountBubble';
 import { ThemeSwitch } from './ui/ThemeSwitch';
 import { OfflineSyncPill } from './ui/OfflineSyncPill';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
@@ -530,7 +531,8 @@ export function CashierView({
               }`}
             >
               <Receipt className="w-3.5 h-3.5" />
-              Open Bills &amp; Drawer ({tableSessions.length})
+              Open Bills &amp; Drawer
+              <CountBubble count={tableSessions.length} tone={cashierTab === 'bills' ? 'inverted' : 'neutral'} />
             </button>
             <button
               type="button"
@@ -562,7 +564,8 @@ export function CashierView({
             <div className="bg-[#34C759]/10 border border-[#34C759]/35 rounded-[22px] p-4 space-y-2.5">
               <div className="text-xs font-extrabold text-[#15803D] flex items-center gap-1.5">
                 <ShoppingBag className="w-4 h-4" />
-                Ready for Counter Pickup ({readyPickups.length})
+                Ready for Counter Pickup
+                <CountBubble count={readyPickups.length} tone="green" />
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {readyPickups.map((ord) => (
@@ -635,7 +638,8 @@ export function CashierView({
               <div>
                 <h2 className="text-base font-bold text-black flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-[#007AFF]" />
-                  Open Table &amp; Room Bills ({tableSessions.length})
+                  Open Table &amp; Room Bills
+                  <CountBubble count={tableSessions.length} tone="blue" />
                 </h2>
                 <p className="text-xs text-[#3C3C43]/70 mt-0.5">
                   Print thermal receipts or settle bills with Cash, Card, or Split payment.
@@ -851,8 +855,9 @@ export function CashierView({
 
                   {openShift.movements.length > 0 && (
                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                      <div className="text-[11px] font-semibold text-[#3C3C43]/65">
-                        Shift Cash Movements ({openShift.movements.length})
+                      <div className="text-[11px] font-semibold text-[#3C3C43]/65 flex items-center gap-1.5">
+                        Shift Cash Movements
+                        <CountBubble count={openShift.movements.length} />
                       </div>
                       {openShift.movements.map((m) => (
                         <div
@@ -987,7 +992,8 @@ export function CashierView({
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-black inline-flex items-center gap-1.5">
                       <Archive className="w-3.5 h-3.5 text-[#3C3C43]/70" />
-                      Saved Daily Z-Reports ({zSnapshots.length})
+                      Saved Daily Z-Reports
+                      <CountBubble count={zSnapshots.length} />
                     </span>
                     <span className="text-[10px] text-[#3C3C43]/60">Auto-saved daily &amp; on shift close</span>
                   </div>

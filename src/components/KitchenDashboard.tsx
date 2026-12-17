@@ -37,6 +37,7 @@ import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { useOwnerActionGuard } from './OwnerActionGuard';
 import { PushToggleButton } from './PushToggleButton';
 import { ThemeSwitch } from './ui/ThemeSwitch';
+import { CountBubble } from './ui/CountBubble';
 import { OfflineSyncPill } from './ui/OfflineSyncPill';
 import { offlineAwareRequest } from '../utils/offlineQueue';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
@@ -553,16 +554,16 @@ export function KitchenDashboard({
             >
               {(
                 [
-                  { id: 'all', label: `All Stations (${tableLiveCount + roomLiveCount})` },
-                  { id: 'table', label: `Dining Tables (${tableLiveCount})` },
-                  { id: 'room', label: `Hotel Rooms (${roomLiveCount})` },
+                  { id: 'all', label: 'All Stations', count: tableLiveCount + roomLiveCount },
+                  { id: 'table', label: 'Dining Tables', count: tableLiveCount },
+                  { id: 'room', label: 'Hotel Rooms', count: roomLiveCount },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setChannelTab(opt.id)}
-                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
                     channelTab === opt.id
                       ? opt.id === 'room'
                         ? isLight
@@ -574,7 +575,17 @@ export function KitchenDashboard({
                         : 'text-[#EBEBF5]/60 hover:text-white'
                   }`}
                 >
-                  {opt.label}
+                  <span>{opt.label}</span>
+                  <CountBubble
+                    count={opt.count}
+                    tone={
+                      channelTab === opt.id
+                        ? opt.id === 'room' && !isLight
+                          ? 'neutral'
+                          : 'inverted'
+                        : 'neutral'
+                    }
+                  />
                 </button>
               ))}
             </div>

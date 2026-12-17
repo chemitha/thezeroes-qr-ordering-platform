@@ -39,6 +39,7 @@ import { applyThemeClass } from '../utils/theme';
 import { GuestMenuView } from './GuestMenuView';
 import { IosSheet } from './IosSheet';
 import { KitchenDashboard } from './KitchenDashboard';
+import { CountBubble } from './ui/CountBubble';
 import { WaiterScreen } from './WaiterScreen';
 
 interface WorkspaceSnapshot {
@@ -470,8 +471,9 @@ export function AdminSandboxPreview({
 
       {/* Open Tabs (especially helpful on Mobile Drawer) */}
       <div className="md:hidden space-y-1.5">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93] px-1">
-          Open Preview Tabs ({tabs.length})
+        <div className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93] px-1 flex items-center gap-1.5">
+          Open Preview Tabs
+          <CountBubble count={tabs.length} />
         </div>
         <div className="space-y-1">
           {tabs.map((tab) => {
@@ -529,7 +531,8 @@ export function AdminSandboxPreview({
         <div className="space-y-1.5">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#34C759] px-1 flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[#34C759] animate-pulse" />
-            Active Now · Woken Up ({filteredStaffOptions.active.length})
+            Active Now · Woken Up
+            <CountBubble count={filteredStaffOptions.active.length} tone="green" />
           </div>
           <div className="space-y-1">
             {filteredStaffOptions.active.map((opt) => (
@@ -571,8 +574,9 @@ export function AdminSandboxPreview({
 
       {/* Idle / All Staff */}
       <div className="space-y-1.5">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93] px-1">
-          Staff &amp; Role Previews ({filteredStaffOptions.idle.length})
+        <div className="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93] px-1 flex items-center gap-1.5">
+          Staff &amp; Role Previews
+          <CountBubble count={filteredStaffOptions.idle.length} />
         </div>
         {filteredStaffOptions.idle.length === 0 ? (
           <div className="text-xs text-[#8E8E93] text-center py-3">

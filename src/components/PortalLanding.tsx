@@ -20,6 +20,7 @@ import {
 import type { AuthSession, PlatformConfig, ServiceLocationType, ServiceMode } from '../shared/types';
 import { apiRequest } from '../utils/api';
 import { CustomDropdown } from './ui/CustomDropdown';
+import { CountBubble } from './ui/CountBubble';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
 
 interface PublicRestaurantSummary {
@@ -391,7 +392,8 @@ export function PortalLanding({
                               }`}
                             >
                               <UtensilsCrossed className="w-3 h-3" />
-                              <span>Tables ({diningTables.length})</span>
+                              <span>Tables</span>
+                              <CountBubble count={diningTables.length} tone={resolvedLocationTab === 'table' ? 'inverted' : 'neutral'} />
                             </button>
                             <button
                               type="button"
@@ -403,7 +405,8 @@ export function PortalLanding({
                               }`}
                             >
                               <BedDouble className="w-3 h-3" />
-                              <span>Rooms ({hotelRooms.length})</span>
+                              <span>Rooms</span>
+                              <CountBubble count={hotelRooms.length} tone={resolvedLocationTab === 'room' ? 'inverted' : 'neutral'} />
                             </button>
                           </div>
                         ) : (

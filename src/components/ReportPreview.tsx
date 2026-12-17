@@ -14,6 +14,7 @@ import type { AuthSession, DailyZReport, RestaurantPrinterConfig, ZReportSnapsho
 import { ApiError, apiRequest } from '../utils/api';
 import { formatThermalPreviewText, printThermalDocument } from '../utils/thermalPrinter';
 import { IosSheet } from './IosSheet';
+import { CountBubble } from './ui/CountBubble';
 
 export function downloadZReportFile(
   report: DailyZReport,
@@ -197,8 +198,9 @@ export function ZReportDocumentView({
 
       {/* Cash Drawer Shifts */}
       <div className="space-y-1.5">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#3C3C43]/70">
-          Cash Drawer Shifts ({report.shifts.length})
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[#3C3C43]/70 flex items-center gap-1.5">
+          Cash Drawer Shifts
+          <CountBubble count={report.shifts.length} />
         </h3>
         {report.shifts.length === 0 ? (
           <div className="rounded-xl bg-[#F2F2F7]/70 px-3.5 py-3 text-xs text-[#3C3C43]/65">
@@ -251,8 +253,9 @@ export function ZReportDocumentView({
                 </div>
                 {sh.movements.length > 0 && (
                   <div className="space-y-1 pt-1">
-                    <div className="text-[10px] font-semibold text-[#3C3C43]/65">
-                      Cash Movements ({sh.movements.length})
+                    <div className="text-[10px] font-semibold text-[#3C3C43]/65 flex items-center gap-1.5">
+                      Cash Movements
+                      <CountBubble count={sh.movements.length} />
                     </div>
                     {sh.movements.map((m) => (
                       <div key={m.id} className="flex justify-between text-[11px] text-[#3C3C43]/80">
@@ -291,8 +294,9 @@ export function ZReportDocumentView({
       {/* Top Selling Items */}
       {report.topItems.length > 0 && (
         <div className="space-y-1.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#3C3C43]/70">
-            Top Selling Dishes ({report.topItems.length})
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#3C3C43]/70 flex items-center gap-1.5">
+            Top Selling Dishes
+            <CountBubble count={report.topItems.length} />
           </h3>
           <div className="rounded-xl border border-black/8 divide-y divide-black/6 text-xs">
             {report.topItems.map((it, i) => (

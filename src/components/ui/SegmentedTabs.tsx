@@ -1,6 +1,10 @@
+import { CountBubble } from './CountBubble';
+
 export interface SegmentedTabItem<T extends string> {
   id: T;
   label: string;
+  count?: number;
+  hideZero?: boolean;
 }
 
 interface SegmentedTabsProps<T extends string> {
@@ -26,13 +30,16 @@ export function SegmentedTabs<T extends string>({
           key={tab.id}
           type="button"
           onClick={() => onSelect(tab.id)}
-          className={`h-8 px-4 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+          className={`h-8 px-4 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
             activeTab === tab.id
               ? 'bg-white text-black shadow-xs'
               : 'text-[#545454] hover:text-black'
           }`}
         >
-          {tab.label}
+          <span>{tab.label}</span>
+          {tab.count !== undefined && (
+            <CountBubble count={tab.count} hideZero={tab.hideZero} />
+          )}
         </button>
       ))}
     </div>
