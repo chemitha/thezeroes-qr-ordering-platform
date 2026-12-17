@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -355,7 +356,24 @@ interface WsClientMeta {
 }
 
 const PORT = Number(process.env.PORT ?? 3000);
+const APP_VERSION = (() => {
+  try {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8');
+    return String((JSON.parse(raw) as { version?: string }).version ?? '1.0.0');
+  } catch {
+    return '1.0.0';
+  }
+})();
 const wsClients = new Set<WsClientMeta>();
+
+function broadcastToAll(event: WsEvent): void {
+  const encoded = JSON.stringify(event);
+  for (const client of wsClients) {
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(encoded);
+    }
+  }
+}
 
 function broadcastToRestaurant(restaurantId: string, event: WsEvent): void {
   const encoded = JSON.stringify(event);
@@ -718,6 +736,8 @@ export function createApiApp(): express.Express {
       dpoContact: 'privacy@thezeroes.lk',
     };
     res.json({
+      appVersion: APP_VERSION,
+      lastNotifiedVersion: cfg.lastNotifiedVersion ?? null,
       demoMode: cfg.demoMode !== false,
       demoEndedAt: cfg.demoEndedAt ?? null,
       business: {
@@ -8160,6 +8180,41 @@ ${compactItems}`;
   );
 
   // Super Admin (TheZeroes) Multi-Tenant Platform Endpoints
+  app.post(
+    '/api/super/notify-update',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      if (!db.platformConfig) {
+        db.platformConfig = {
+          demoMode: true,
+          businessName: 'TheZeroes Hospitality Systems',
+          businessAddress: 'Colombo, Sri Lanka',
+          supportEmail: 'support@thezeroes.lk',
+        };
+      }
+      if (db.platformConfig.lastNotifiedVersion === APP_VERSION) {
+        res.status(400).json({
+          error: `Update notification for v${APP_VERSION} has already been broadcast.`,
+        });
+        return;
+      }
+      const notifiedAt = new Date().toISOString();
+      db.platformConfig.lastNotifiedVersion = APP_VERSION;
+      saveDb(db);
+      broadcastToAll({
+        type: 'app:update_available',
+        payload: { version: APP_VERSION, notifiedAt },
+      });
+      res.json({
+        ok: true,
+        appVersion: APP_VERSION,
+        lastNotifiedVersion: APP_VERSION,
+        notifiedAt,
+      });
+    },
+  );
+
   app.get(
     '/api/super/overview',
     requireAuth(['super_admin']),

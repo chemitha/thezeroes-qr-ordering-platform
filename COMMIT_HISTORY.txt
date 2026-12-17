@@ -1,0 +1,219 @@
+﻿1b8597c | 2026-12-17 | Add append-only sync outbox, Store Wi-Fi QR download, and always-on host config
+45e6c3d | 2026-12-17 | Fix GuestMenuView banner/navbar overlap and add spinner to PIN Checking button
+ab617b3 | 2026-12-17 | Add PayHere Edit/Cancel secret lock, Bill Options popup, Thank You 5-star review, Post-Visit Hub, and Store Cover Banner
+4fa600d | 2026-12-17 | Auto-replace stale/fake Local Hub URL with detected real LAN IP
+0de6f06 | 2026-12-17 | Make internet-down banner dynamic via WS and browser offline events
+137264d | 2026-12-17 | Add server resource lock queue, idempotency guards, and button spinners
+8528344 | 2026-12-17 | Harden PayHere IPN urlencoded parser, amount verification, and return-URL sandbox UX
+14d1078 | 2026-12-17 | Add viewport-aware Tooltip component and RawBT thermal printer info tooltip
+f4e4763 | 2026-12-17 | Add localhost-only PayHere Sandbox online payment (hidden on Vercel)
+8a58d93 | 2026-12-17 | Fix dark mode hover contrast on Property Service Channels and #E5E5EA surfaces
+80d1500 | 2026-12-17 | Add Store Internet Down global top banner and Admin toggle for Local Hub
+2ad8fab | 2026-12-17 | Deduplicate pending cancel-request notifications and bump to top with sound
+b4e0dd3 | 2026-12-17 | Keep View / Print QR button single-line on lg screens
+7bf7318 | 2026-12-17 | Harden billing math, strip hubSyncKey for non-owners, and fix QA UI/thermal defects
+30b49da | 2026-12-17 | fix(local-hub): sync order status updates (LWW), feedbacks, game scores, and staff users between Local Hub and Cloud
+2b350bf | 2026-12-17 | feat(local-hub): merge cloud orders and table sessions during Cloud -> Local Hub pull sync
+c912320 | 2026-12-17 | feat(local-lan): remove fake default IP, auto-detect running PC LAN IPs as 1-tap chips, and add key rotation hint
+19bc730 | 2026-12-17 | feat(local-hub): auto-pull cloud menu, tables, and store open status on Local Hub startup & sync
+ffb39fa | 2026-12-17 | fix(local-hub): bypass Neon Postgres and use local data/db.json when running in Local LAN Hub mode
+0d869c7 | 2026-12-17 | fix(local-lan): fix .bat launcher crashing on & in store name, missing package.json check, and call npm
+10e73c3 | 2026-12-17 | security(local-lan): mask Hub Sync Key with Eye toggle and enforce private LAN URL validation
+430727e | 2026-12-17 | ui(local-lan): disable Save Local LAN Settings button until changes are made
+1307e91 | 2026-12-17 | feat(local-lan): add Local LAN Hub mode, cached Offline Store-WiFi page, Admin Wi-Fi permission prompt & Cloud Relay Sync
+7851803 | 2026-12-17 | feat(mobile-nav): expose Cashier POS, Notifications, and Security in mobile Admin hub so all sidebar items are 1-tap accessible
+a5129fc | 2026-12-17 | ui: replace inline (count) labels with reusable CountBubble component across all dashboards
+d8a21b4 | 2026-12-17 | ui(inventory): add close/cancel button to Quick-Create & Link Ingredient card
+807fc07 | 2026-12-17 | chore: trigger Vercel deployment for Grandma-friendly inventory UX (559f70b)
+559f70b | 2026-12-17 | feat(inventory): Grandma-friendly UX redesign, fix dark-mode/duplicate bugs, auto-restore on restock, oversell caps, Morning Prep Reset & WhatsApp shopping list
+d51eb20 | 2026-12-16 | fix(security): avoid leaking allowed role names on 401/403 secured report error
+1299e63 | 2026-12-16 | fix(security): remove role names from secured Z-Report 401/403 error messages
+b7a7d9d | 2026-12-16 | feat(pos-suite): Walk-In Counter POS, Hybrid Inventory & Recipes, Offline PWA + IndexedDB sync queue, and lightweight honeytokens
+c469b28 | 2026-12-16 | fix(admin): restrict menu category & item drag-to-reorder strictly to the 6-dot grip handle for mobile scrolling
+1f1604f | 2026-12-16 | fix(ui): fix IosSheet history.back() race condition closing chained step-up modals (Go Live)
+2b5ec49 | 2026-12-16 | feat(reports): add in-app Z-Report preview (A4 & Thermal) and secured /reports/z-report tab
+d819db4 | 2026-12-16 | feat(settings): add auto-saving Admin toggles for Waiter & Cashier bill settlement permissions
+28bad52 | 2026-12-16 | feat(cashier-pos): demo account pathways, itemized bill breakdown, instant settle, explicit payment method, movement undo, and auto-saved daily Z-Report archive
+b1720fa | 2026-12-16 | feat: add Waiter cancel-order requests, Admin Notifications drawer & tab, always-on Open My Workspace, and skeleton shimmer
+58f13c5 | 2026-12-16 | fix: prevent dark-mode border-[#F*] rule from overriding red border-[#FF3B30] on delayed orders
+1cb1a61 | 2026-12-16 | feat: add Counter POS Pack (CashierView /cashier, Cash/Card/Split settlement, fair Cash Drawer shifts, Z-Report & Orders export)
+13007a4 | 2026-12-16 | ui: update preparing order notice to 'Cancel? Kitchen is preparing this order.'
+e383e83 | 2026-12-16 | feat: add full Edit support (code, label, seats, room rate) for every Table & Room QR
+a956854 | 2026-12-16 | ui: replace all remaining raw select elements with CustomDropdown
+fed2fca | 2026-12-16 | feat: prompt passkey setup on every new login and every 3rd visit instead of every refresh
+3738437 | 2026-12-16 | feat: show Switch Account banner when signed in and advance Enter to next empty required field
+473e3cb | 2026-12-16 | fix: move passkey enrollment useEffect above early return to fix React error #310
+9259b01 | 2026-12-16 | ui: cap saved passkeys list height with max-h-72 overflow-y-auto
+b8fb3e4 | 2026-12-16 | feat: prompt Property Admins to enroll a Google/Device Passkey on load or right after store unlock
+08e81dd | 2026-12-16 | ui: rename SA Co-Super Admins tab to Team & Security and expose WebAuthn passkeys for all SA roles
+3ca251d | 2026-12-16 | fix: resolve Client Hub Manage sheet race, persist backups in Postgres for Vercel, remove redundant top Add Property button, and add CSV/JSON export
+541d712 | 2026-12-16 | feat(phase2): add Account-First Client Hub, Password Dice, Must-Copy Credential Handoff, and email-confirmed email change
+a91c73c | 2026-12-16 | feat(phase1): add Admin Security tab, required Contact Phone, and SA Notifications & Audit Log
+6531106 | 2026-12-15 | ui: label New Passkey Name input clearly and shorten search placeholder
+07e07cf | 2026-12-15 | feat: add passkey banner close button, device auto-naming/search, and step-up guard for register/delete
+e486d49 | 2026-12-15 | feat: make WebAuthn passkey primary with recovery fallback and add task-scoped step-up to Admin
+e60f1ac | 2026-12-15 | feat: auto-save thermal printer toggle and add WebAuthn Google/device passkeys for Super Admin
+04165d3 | 2026-12-15 | Fix printer toggle reset bug, disable unchanged Save buttons, and add per-tab sessionStorage tab memory across all 5 roles
+02ceefa | 2026-12-15 | Add optional Service Charge, VAT, Room Rates, and multi-mode Thermal Printer (ESC/POS, RawBT, Bridge, 80mm)
+7c6530a | 2026-12-15 | Add Dish Modifiers & Add-ons builder in Admin and PATCH /api/tenant/menu-items/:id
+c84dbbb | 2026-12-15 | Enforce KDS cancel scope (Received/Preparing only) and separate Admin vs Kitchen cancel messaging
+c9602c2 | 2026-12-15 | Update .env.example with safe placeholders for Super Admin auth and Resend
+edf6eb9 | 2026-12-15 | Add guest self-cancel for Received orders with confirmation sheet and Preparing waiter fallback
+ed27253 | 2026-12-15 | Keep Ready to Serve card title and service label single-line
+a6acd70 | 2026-12-15 | Sort WaiterScreen Ready to Serve and Kitchen Pipeline orders in FIFO order
+91cb388 | 2026-12-15 | Prevent closing table with unserved orders, open bill modal on click, and highlight delayed ready orders
+ab84e73 | 2026-12-15 | Remove 'Like Uber' reference from GuestMenuView PIN copy
+1d2d12d | 2026-12-14 | Add dynamic FPS measurement and adaptive animation scaling to IosSheet
+f627f8f | 2026-12-14 | Remove negative horizontal margin causing x-overflow in Data & Grievance Requests
+8a33e3c | 2026-12-14 | Fix In Kitchen Pipeline text overflow and order number wrap in WaiterScreen
+cb1a0b2 | 2026-12-14 | Remove remaining-attempts count leak from Super Admin auth error messages
+556f559 | 2026-12-14 | Add unified role skeletons and Telegram-style in-app QR scanner for Live Prod
+35bc7e5 | 2026-12-14 | Add multi-select checkboxes to Daily Backups for batch JSON download
+f9cbf74 | 2026-12-14 | Await SA block alert email on serverless and add rate-limited Resend Unlock Email button
+b660a47 | 2026-12-14 | Replace 5m idle lock with server-verified passkey step-up on sensitive actions and add KPI skeletons
+2df8a36 | 2026-12-14 | Add proper padding and sm:max-w-* sizing to SuperAdminConsole IosSheets
+e89c0af | 2026-12-14 | Fix PasswordInput eye hover in dark mode and ThemeSwitch moon icon contrast
+beca2ed | 2026-12-14 | Clear wrong credentials, move Super Admin passkey prompt to IosSheet, and clarify 15m/5m idle copy
+6b0eb4e | 2026-12-14 | Fix Light/Dark theme mismatch on Data & Grievance Requests card and sheet
+6c7a303 | 2026-12-14 | Add Pending/Resolved tabs, scroll cap, and detail sheet for Data & Grievance Requests
+fa82916 | 2026-12-14 | Harden Super Admin passkey with timingSafeEqual and scrypt hash support
+6cfb013 | 2026-12-14 | Add 60s passkey warning pill and 5-minute idle lock to SuperAdminConsole
+62ac9f7 | 2026-12-14 | Harden Super Admin auth with passkey gate, lockouts, and dev alerts
+343de72 | 2026-12-14 | Add expandable per-property checkboxes and equal-width buttons to Go Live modal, and restore demo tenants cleanly on Demo Mode re-enable
+e382e61 | 2026-12-14 | Remove count from Scoreboard tab pill; count stays in Scoreboard header
+d3e9c31 | 2026-12-14 | Use full-card frosted overlay on mini scoreboard and translucent white/gray pill style for Restart & Tap hints
+4c09bd8 | 2026-12-14 | Add match-end Tap to Restart overlays and periodic 2s/18s scoreboard tap hint per guest session
+bfb8d54 | 2026-12-14 | Upgrade Table Games: dopamine-trap Tic-Tac-Toe AI + SVG X/O, loss deductions, Memory peek, ms-accurate Reflex, mini rank bar + podium auto-scroll
+21f0ec8 | 2026-12-14 | Use centered popup dialog for Player Nickname over Table Games sheet so mobile buttons are never clipped
+231af96 | 2026-12-14 | Move Player Nickname prompt into nested popup over Table Games, shorten copy, and fix mobile Start Playing button height
+4c74df4 | 2026-12-14 | Fix games scoreboard in Sandbox & real tables, and add required Nickname Gate with Dice Roll & Play as Guest
+45cf5f7 | 2026-12-14 | Stack Get Table PIN above Skip PIN on mobile and shorten PIN card helper text
+0ca8ab1 | 2026-12-14 | Isolate per-tab themes in Sandbox and replace bulky banner with visual welcome sheet + Don't show me again
+27d0f16 | 2026-12-14 | Stop futile /ws reconnect loop on serverless hosts after 2 failed handshakes
+73ab9f6 | 2026-12-14 | Require emailed reset link for Change Password and gate dashboard before initial password change
+c42f916 | 2026-12-14 | Match Sandbox UI behavior with real views: GradualBlur scroller, min-h-full, scrollTo, and hide embedded back buttons
+61f4eeb | 2026-12-14 | Fix fixed top/bottom bars scrolling inside Sandbox by separating transformed frame from scroll container
+0b2c5e5 | 2026-12-14 | Add UniversalProfileMenu (staff & guest modes), self-service change-password API, and wire across all 6 surfaces
+4f9aeeb | 2026-12-14 | Persist staff/admin session across reloads and tabs, verify via /api/auth/me, and alias /super-admin
+08d6b31 | 2026-12-14 | Contain fixed headers and sheets inside Sandbox viewport below browser tab bar
+a350f2d | 2026-12-14 | Fix Vercel 500 ESM import crash (orderLogic.js) and add 1.5s Neon TTL/dedup cache
+be8faad | 2026-12-14 | Hide Back to Portal button in production guest menu and show Back to Admin in preview errors
+04f7848 | 2026-12-14 | Add Admin Sandbox Preview workspace with browser tabs, background wake-up, cross-device Phone QR, and strict staff/analytics isolation
+7eb5f97 | 2026-12-14 | Fix packed OpeningHoursPicker layout, remove Wi-Fi auto-fill, add Wi-Fi fields to unlock modal
+be00a70 | 2026-12-14 | Replace free-text Opening Hours with OpeningHoursPicker clock selector and 24h toggle
+e68b92c | 2026-12-14 | Honor JWT restaurantId in requireAuth for multi-property owners
+4c04fe0 | 2026-12-14 | Invalidate unlockToken after onboarding and make password optional for existing owners
+550d67f | 2026-12-14 | Bind unlockToken to specific restaurantId for multi-store activation
+2d5e5fe | 2026-12-14 | Use signed unlockToken links, fix multi-property login fallback, and fix GSI first-load render
+06d6b5e | 2026-12-14 | Sync owner.email when editing property contactEmail in Super Admin
+9b3ed09 | 2026-12-14 | Move Delete into Property Details sheet, add Resend Unlock Email, and show Locked badge only when not unlocked
+fb431c5 | 2026-12-14 | Await and report Resend activation email delivery status when creating properties
+c1ddaba | 2026-12-14 | Allow same owner email across multiple properties with Admin property switcher
+e188db3 | 2026-12-14 | Fix Edit Property sheet closing immediately by unifying details & edit into one IosSheet
+7cb052a | 2026-12-14 | Add permanent property Delete with GitHub-style slug confirmation and optional Contact Phone without auto-fill
+abb77b9 | 2026-12-14 | Lock newly provisioned stores until Owner sets password and confirms Property Profile & Hours
+53a9a70 | 2026-12-14 | Stop auto-creating starter tables/rooms when provisioning new stores
+8a82c8e | 2026-12-14 | Add Admin Wi-Fi SSID/password settings, hide Wi-Fi when empty, rename Table Hub, and use LayoutGrid icon
+a6d4236 | 2026-12-14 | Guard platformStatus.business in App and LegalPages so legal routes never blank out
+e9df26d | 2026-12-14 | Reorder Guest Hub items and require verified table PIN/order before calling waiter or requesting bill
+8fcca80 | 2026-12-14 | Add Super Admin Demo-to-Live switch and Sri Lanka 2027 PDPA/CAA compliance suite
+497970f | 2026-12-14 | Add confirmation drawers for suspend/remove/deactivate, SuperAdmin mobile bottom navbar, right-aligned add button, and sticky headers
+a44f594 | 2026-12-14 | Clear SuperAdmin state and unmount tables/controls when account is unavailable
+47b85d4 | 2026-12-14 | Enable Google Sign-In on all role login pages and smooth Restored modal jelly animation
+09d00ce | 2026-12-14 | Show green Restored confirmation and banner when suspended Co-Super Admin is restored
+102af95 | 2026-12-14 | Refine Account Unavailable modal UI with full-width Understood button
+bb8a1f4 | 2026-12-14 | Add blocking modal and fast check when Co-Super Admin is suspended or removed
+0afb657 | 2026-12-14 | Auto-refresh SuperAdminConsole on focus/pending to hide Resend without reload
+50c83cd | 2026-12-14 | Fix local Neon Postgres hydration so server restarts keep DB state
+24f6fd4 | 2026-12-13 | Fix Vercel read-only backup FS crash, ESM analytics import, and log API 500s
+81dc247 | 2026-12-13 | Add Resend email verification, forgot/reset password, Google auth, and staff/co-admin removal
+d1dd3c2 | 2026-12-13 | Require explicit Property Service Mode selection and replace scrypt text with lock-#-s SVG icon
+2a0b46e | 2026-12-13 | Reset uncommitted Custom date range UI state when closing/reopening sheet
+ad37e54 | 2026-12-13 | Remove 'YouTube Studio standard' label from Last 28 days preset
+a5b8720 | 2026-12-13 | Fix Analytics dark mode chart ticks, category bar color, and Service Channel Split cards
+7c22948 | 2026-12-13 | Unify Custom date range inside preset list with checkmark and inline date inputs
+c26eb67 | 2026-12-13 | Fix collapsed StudioSidebar overlap, click-empty-space col-resize expand, and footer icons
+be2472c | 2026-12-13 | Fix Menu Categories drag-to-reorder overlap by using vertical Reorder.Group
+4b93bab | 2026-12-13 | Show Store Closed finishing-orders banner in KDS, Waiter, and Admin
+fb66157 | 2026-12-13 | Add PasswordInput eye toggle across all forms and 10-attempt login lockout
+8fa62be | 2026-12-13 | Add End Trial / Grant Full Access in Super Admin and reusable StatusBanner component
+b90237c | 2026-12-13 | Open Super Admin property details by clicking row and edit from inside details
+554c453 | 2026-12-13 | Add Co-Super Admin role with restrictions, plus Super Admin property Details & Edit sheets
+adec7dd | 2026-12-13 | Add smooth direction-aware open/close animation to CustomDropdown
+02c35cf | 2026-12-13 | Add context-aware CustomDropdown component and replace all native selects
+9da45cf | 2026-12-13 | Update Super Admin UI to Studio/iOS design with ThemeSwitch and KpiCards
+2f4758a | 2026-12-13 | Dismiss KDS Channel Colors popover on outside click, Escape, blur, or scroll
+34d5ac4 | 2026-12-13 | Fix dark mode gradient fade, chart hover cursor, status banner & mobile navbar tint
+cd02ee3 | 2026-12-13 | Format KDS elapsed time in mins/hours/days and show clean order timestamps in Admin Orders
+3d8cb87 | 2026-12-13 | Per-container & per-session theme isolation, KDS header pills, colorblind channel picker & Ready button contrast
+6db38b2 | 2026-12-13 | Add high-contrast distance-readable Light theme to Kitchen KDS
+3ea581d | 2026-12-13 | Waiter calls UI parity, global custom scrollbar, and theme switch in Waiter, KDS & Guest top bar
+2b57dc5 | 2026-12-13 | Admin Studio redesign, dark mode, Table Games in Hub & Admin, cropper & API HTML guard
+708d0cb | 2026-12-13 | Use distinct Purple (#9333EA) for Hotel Room Trays vs Blue for Dining Tables in KDS
+1fdec7d | 2026-12-13 | Extract global reusable UI primitives and useTabBackNavigation hook
+503de84 | 2026-12-13 | Keep current tab when closing an IosSheet popup instead of jumping to Menu
+b260a82 | 2026-12-13 | Add GradualBlur component for top and mobile bottom navbars
+0d50fc5 | 2026-12-13 | Soften inline bold+underline warning color to match paragraph tone
+9847cfb | 2026-12-13 | Return to Menu tab first on Back with minimal single-entry tab history
+d7403c3 | 2026-12-13 | Remove extra caution box and bold+underline key warning words inline
+29215e2 | 2026-12-13 | Close open IosSheet modals step-by-step on browser/mobile Back
+248a5cb | 2026-12-13 | Add subtle sharing caution note in Table Code sheet
+daa4875 | 2026-12-13 | Fade in frosted white navbar background over first 48px of scroll
+22c0726 | 2026-12-13 | Pin top hero navbar fixed on scroll, unstick tab switcher, and shorten Sinhala label
+b4d21db | 2026-12-12 | Place table verification banner above sticky desktop tab switcher
+2a3dd1d | 2026-12-12 | Use compact 16-char HMAC invite token (?j=) for short share links
+3fdb634 | 2026-12-12 | Keep table verification banner static outside tab-switch AnimatePresence
+4397a51 | 2026-12-12 | Fetch fresh inviteToken before sharing if missing from cached session
+de5ba48 | 2026-12-12 | Restore contrast on sticky desktop tab switcher container
+83ddaba | 2026-12-12 | Use single balanced Share Invite Link button in Table Code sheet
+660ca02 | 2026-12-12 | Modernize tablemate PIN join card to match iOS/Uber compact design
+21dccb0 | 2026-12-12 | Make entire verified table code banner clickable to open share sheet
+e7ee987 | 2026-12-12 | Fix mobile Grand Total card alignment with clean stacked header and bottom total/action row
+436e0f4 | 2026-12-12 | Add Copy Code + Share Link with HMAC-signed ?join auto-verify and URL cleanup
+af40e11 | 2026-12-12 | Refine ServiceBellIcon stroke weight to match adjacent Lucide icons
+e9c1bd8 | 2026-12-12 | Make verified table code bar compact with checkmark, right-side digit tiles, and huge-number explainer sheet
+e51c468 | 2026-12-12 | Compact left-aligned Uber PIN bar with checkmark and huge-number explainer sheet
+335f7db | 2026-12-12 | Eliminate drag-close snapback and open flicker with single-layer useLayoutEffect sheet animation
+ea75317 | 2026-12-12 | Unify IosSheet backdrop and slide curves using Apple UISheet easing
+582bc95 | 2026-12-12 | Separate open/close slide spring from drag MotionValue in IosSheet
+504e797 | 2026-12-12 | Enable Instagram-style overlay drag on mobile drawers and fix slide-up/down animation
+f99f022 | 2026-12-12 | Remove outer bottom bar blur and tune frosted backdrop blur on nav and pill buttons
+aa14e49 | 2026-12-12 | Add asymptotic 0%-to-100% pull-up friction curve to IosSheet drawers
+19c8df5 | 2026-12-12 | Add mobile navbar blur, sticky desktop navbar, and counter service bell icon
+b187e36 | 2026-12-12 | Add detached circular Service Bell drawer trigger next to Cart in mobile bottom bar
+d9499f3 | 2026-12-12 | Fix staff push auto-subscribe stability and enforce view-only cross-role controls
+564916e | 2026-12-12 | Fix multi-role & owner push subscriptions for Kitchen/Waiter and upgrade notification copy
+d55d782 | 2026-12-12 | Fix 100-query Neon Postgres bottleneck blocking POST responses
+ade941b | 2026-12-12 | Make push registration non-blocking and cap server push dispatch timeout
+96eb299 | 2026-12-12 | Fix push permission hang on SW activation and show green checkmark before sending order
+cc18230 | 2026-12-12 | Shorten notification gate dialog copy to crisp iOS microcopy
+553fd0a | 2026-12-12 | Add KDS rush-level counter escalation, counter pop, and new-order ripple overlay
+6ca6d7a | 2026-12-12 | Make KDS timers tick in real time and sort tickets oldest-first (FIFO)
+a8964c2 | 2026-12-12 | Clean mobile hero bar, add order notification gate, and add Service tab push toggle
+74e06da | 2026-12-12 | Add quick Service Bell sheet and Orders Grand Total Request Bill button
+be0fdf5 | 2026-12-11 | Dynamically import web-push in serverless runtime to prevent ESM boot crash
+9de29fc | 2026-12-11 | Add real VAPID Web Push notifications for Guest, Waiter, Kitchen, and Admin
+0e2bcdf | 2026-12-11 | Fix Node ESM .js import extensions and deterministic serverless session secret for Vercel
+5625f46 | 2026-12-11 | Add Neon Postgres database layer and fix Vercel serverless cold start
+d60be08 | 2026-12-11 | Polish KDS pill buttons, drawer pull-up skirt, mobile overflow, and sticky admin sidebar
+4845b5b | 2026-12-11 | Add real-time customer rejection alert and automatic waiter dispatch
+68a823e | 2026-12-11 | Redesign Kitchen KDS for high-contrast rush readability and aligned buttons
+f190d3c | 2026-12-11 | feat: add Grand Total for customer & waiter active tables, and optimize WaiterScreen for mobile
+82df8bf | 2026-12-11 | fix(sheet): prevent upward drag gap and snap back cleanly if pull-down doesn't close
+1692444 | 2026-12-11 | fix(ai-chat): compact DB catalog, token/context/rate limits, safe fallback, scroll-to-bottom & word-wrap
+1e74fe8 | 2026-12-11 | feat(chat): add internal Motion animations, 404 fallback, and auto-expanding multi-line input
+ec6af93 | 2026-12-11 | feat: add Fly-to-Cart orb animation and shadcn-chatbot-kit AI Menu Assistant (AI_API_KEY)
+7c5d7c7 | 2026-12-11 | fix(ui): remove page shrink, lock background scroll, blur-in/out on desktop, pull-down anywhere on mobile sheets
+e3efe9f | 2026-12-11 | feat(motion): add iOS spring sheets with grab-to-close, tab pills, toast & route animations
+9821c92 | 2026-12-11 | fix: ensure safe-bottom preserves 16px base padding when safe-area-inset-bottom is 0
+c61c209 | 2026-12-11 | style: polish Dish Detail sheet backdrop, image height, and option pills
+5822cdc | 2026-12-11 | style: replace boxy Add to Order bar and nested Ingredients box with flat pills & black capsule CTA
+007aa93 | 2026-12-11 | style: match Uber Eats/PickMe/Candour UI with DM Sans, full-bleed hero, centered logo & white canvas
+fd91163 | 2026-12-11 | chore: add .npmrc legacy-peer-deps for Vercel build
+b8eadd1 | 2026-12-11 | feat: Uber-style 4-digit PIN, PickMe/Uber Eats menu UI, optional Meal-Kit ingredients & Table Hub
+0d5685c | 2026-12-11 | fix: remove conditional useMemo hook after early returns in GuestMenuView
+261ef73 | 2026-12-11 | feat(ui): redesign entire app with Apple Liquid Glass, concentricity, and floating mobile nav
+8f8322e | 2026-12-11 | fix: add react-is dependency for recharts and log localhost URL
+11cef1a | 2026-12-11 | fix: invoke node entrypoints in package.json scripts for paths with &
+88ab991 | 2026-12-11 | style: align guest and waiter UI with iOS HIG tokens and sheets
+cb2eda9 | 2026-12-11 | feat: add waiter-verified table one-time codes and Vercel config

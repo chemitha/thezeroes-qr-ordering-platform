@@ -19,12 +19,14 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Store,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
   formatLkr,
   formatServiceModeLabel,
@@ -184,6 +186,46 @@ export function SuperAdminConsole({
     }
   }, [tab]);
   const [demoSheetOpen, setDemoSheetOpen] = useState(false);
+  const [notifyUpdateBusy, setNotifyUpdateBusy] = useState(false);
+  const currentAppVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.7.0';
+  const lastNotifiedVersion = data?.platformConfig?.lastNotifiedVersion ?? '';
+  const hasUnnotifiedVersion = Boolean(currentAppVersion && currentAppVersion !== lastNotifiedVersion);
+
+  const handleBroadcastUpdate = async () => {
+    if (notifyUpdateBusy || !hasUnnotifiedVersion) return;
+    setNotifyUpdateBusy(true);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        appVersion: string;
+        lastNotifiedVersion: string;
+      }>('/api/super/notify-update', {
+        method: 'POST',
+        token: session.token,
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              platformConfig: {
+                ...(prev.platformConfig ?? {
+                  demoMode: true,
+                  businessName: 'TheZeroes Hospitality Systems',
+                  businessAddress: 'Colombo, Sri Lanka',
+                  supportEmail: 'support@thezeroes.lk',
+                }),
+                lastNotifiedVersion: res.lastNotifiedVersion,
+              },
+            }
+          : prev,
+      );
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to broadcast update.');
+    } finally {
+      setNotifyUpdateBusy(false);
+    }
+  };
   const [deactivateDemoData, setDeactivateDemoData] = useState(true);
   const [demoTenantsExpanded, setDemoTenantsExpanded] = useState(false);
   const [selectedDeactivateIds, setSelectedDeactivateIds] = useState<string[]>([
@@ -1499,6 +1541,32 @@ export function SuperAdminConsole({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={!hasUnnotifiedVersion || notifyUpdateBusy}
+            onClick={() => void handleBroadcastUpdate()}
+            title={
+              hasUnnotifiedVersion
+                ? `Broadcast v${currentAppVersion} update notification to all connected users`
+                : `Already notified users for v${currentAppVersion}`
+            }
+            className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              hasUnnotifiedVersion
+                ? 'bg-[#007AFF] hover:bg-[#0066D6] text-white cursor-pointer ios-press'
+                : 'bg-[#F2F2F7] text-[#3C3C43]/60 cursor-not-allowed'
+            }`}
+          >
+            {notifyUpdateBusy ? (
+              <ButtonSpinner />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              {hasUnnotifiedVersion
+                ? `Notify Update v${currentAppVersion}`
+                : `v${currentAppVersion} Notified ✓`}
+            </span>
+          </button>
           {!isCoSuper && (
             <button
               type="button"

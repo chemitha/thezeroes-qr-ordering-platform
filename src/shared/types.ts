@@ -514,7 +514,8 @@ export type WsEvent =
   | { type: 'feedback:deleted'; payload: { feedbackId: string; restaurantId: string } }
   | { type: 'game:score'; payload: { entry: GameScoreEntry } }
   | { type: 'staff:verified'; payload: { user: StaffUser } }
-  | { type: 'admin_notification:created'; payload: { notification: AdminNotification } };
+  | { type: 'admin_notification:created'; payload: { notification: AdminNotification } }
+  | { type: 'app:update_available'; payload: { version: string; notifiedAt: string } };
 
 export type AdminNotificationKind = 'cancel_request' | 'order_event' | 'security_alert' | 'low_stock';
 
@@ -566,6 +567,7 @@ export interface PlatformConfig {
   supportEmail: string;
   supportPhone?: string;
   dpoContact?: string;
+  lastNotifiedVersion?: string;
 }
 
 export type PrivacyRequestType = 'export' | 'delete' | 'correction' | 'grievance';

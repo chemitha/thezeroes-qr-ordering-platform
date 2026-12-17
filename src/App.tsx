@@ -29,6 +29,7 @@ import { ThemeSwitch } from './components/ui/ThemeSwitch';
 import { PasswordInput } from './components/ui/PasswordInput';
 import { LegalPages, type LegalPageSlug } from './components/LegalPages';
 import { CookieNoticeBanner } from './components/CookieNoticeBanner';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 
 const SESSION_STORAGE_KEY = 'tz_staff_session';
 
@@ -979,6 +980,7 @@ export default function App() {
         </AnimatePresence>
       )}
       <CookieNoticeBanner onNavigate={navigate} />
+      <AppUpdateBanner />
     </>
   );
 }
