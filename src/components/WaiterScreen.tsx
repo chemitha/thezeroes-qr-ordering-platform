@@ -292,6 +292,7 @@ export function WaiterScreen({
 
   const markServed = async (orderId: string) => {
     setBusyId(orderId);
+    setErrorMsg(null);
     try {
       const result = await offlineAwareRequest<{ order: Order }>(
         `/api/tenant/orders/${encodeURIComponent(orderId)}/status`,
@@ -314,6 +315,7 @@ export function WaiterScreen({
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to mark served.');
+      void loadData();
     } finally {
       setBusyId(null);
     }
@@ -723,8 +725,15 @@ export function WaiterScreen({
 
       {errorMsg && (
         <div className="max-w-7xl mx-auto w-full px-5 pt-4">
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-            {errorMsg}
+          <div className="px-4 py-3 rounded-2xl bg-[#FF3B30]/10 dark:bg-[#FF453A]/15 border border-[#FF3B30]/25 dark:border-[#FF453A]/35 text-sm text-[#C62828] dark:text-[#FF9F9A] flex items-center justify-between gap-3">
+            <span>{errorMsg}</span>
+            <button
+              type="button"
+              onClick={() => setErrorMsg(null)}
+              className="text-xs font-semibold opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
           </div>
         </div>
       )}

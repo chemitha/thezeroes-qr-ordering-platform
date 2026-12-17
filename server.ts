@@ -4630,6 +4630,11 @@ ${compactItems}`;
         return;
       }
 
+      if (order.status === status) {
+        res.json({ order });
+        return;
+      }
+
       if (!canTransitionOrderStatus(order.status, status)) {
         res.status(400).json({
           error: `Cannot transition order from "${order.status}" to "${status}".`,
