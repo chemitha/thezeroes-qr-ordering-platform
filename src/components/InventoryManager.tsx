@@ -1235,7 +1235,22 @@ export function InventoryManager({
                 onSubmit={handleQuickCreateAndLinkIngredient}
                 className="rounded-2xl bg-[#F2F2F7] p-3.5 space-y-2.5"
               >
-                <div className="text-[11px] font-bold text-black">Quick-Create &amp; Link Ingredient</div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-bold text-black">
+                    Quick-Create &amp; Link Ingredient
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickIngOpen(false);
+                      setQuickIngName('');
+                    }}
+                    aria-label="Cancel quick-create ingredient"
+                    className="w-6 h-6 rounded-full bg-black/8 hover:bg-black/15 flex items-center justify-center text-[#3C3C43] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 <div className="grid grid-cols-3 gap-2">
                   <input
                     type="text"
