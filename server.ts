@@ -6055,21 +6055,51 @@ ${compactItems}`;
       }
       const actor = db.users.find((u) => u.id === req.authUser?.userId);
       const locTitle = formatLocationTitle(order.locationType, order.tableNumber);
-      const notif = recordAdminNotification(db, {
-        restaurantId,
-        kind: 'cancel_request',
-        severity: 'critical',
-        title: `Cancel Request · ${order.orderNumber} (${locTitle})`,
-        message: `${actor?.name ?? 'Staff'} (${req.authUser?.role ?? 'waiter'}) requested to cancel ${order.orderNumber} for ${locTitle} (Status: ${order.status}, LKR ${order.subtotal.toLocaleString()}). Reason: ${reason}`,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        tableNumber: order.tableNumber,
-        locationType: order.locationType,
-        requestedReason: reason,
-        actorName: actor?.name ?? 'Staff',
-        actorRole: actor?.role ?? req.authUser!.role,
-        actionRequired: true,
-      });
+      const actorName = actor?.name ?? 'Staff';
+      const actorRole = actor?.role ?? req.authUser!.role;
+      const nowIso = new Date().toISOString();
+      const messageText = `${actorName} (${actorRole}) requested to cancel ${order.orderNumber} for ${locTitle} (Status: ${order.status}, LKR ${order.subtotal.toLocaleString()}). Reason: ${reason}`;
+
+      if (!Array.isArray(db.adminNotifications)) db.adminNotifications = [];
+      const existingIdx = db.adminNotifications.findIndex(
+        (n) =>
+          n.restaurantId === restaurantId &&
+          n.kind === 'cancel_request' &&
+          n.orderId === order.id &&
+          !n.resolved,
+      );
+
+      let notif: AdminNotification;
+      if (existingIdx >= 0) {
+        const [existing] = db.adminNotifications.splice(existingIdx, 1);
+        notif = {
+          ...existing,
+          title: `Cancel Request · ${order.orderNumber} (${locTitle})`,
+          message: messageText,
+          requestedReason: reason,
+          actorName,
+          actorRole,
+          read: false,
+          createdAt: nowIso,
+        };
+        db.adminNotifications.unshift(notif);
+      } else {
+        notif = recordAdminNotification(db, {
+          restaurantId,
+          kind: 'cancel_request',
+          severity: 'critical',
+          title: `Cancel Request · ${order.orderNumber} (${locTitle})`,
+          message: messageText,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          tableNumber: order.tableNumber,
+          locationType: order.locationType,
+          requestedReason: reason,
+          actorName,
+          actorRole,
+          actionRequired: true,
+        });
+      }
       saveDb(db);
       broadcastToRestaurant(restaurantId, {
         type: 'admin_notification:created',

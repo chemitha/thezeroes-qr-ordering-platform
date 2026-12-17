@@ -40,6 +40,7 @@ import {
   X,
 } from 'lucide-react';
 import { resolveSmartFeaturedItemIds } from '../shared/analytics';
+import { playWaiterChime } from '../utils/sound';
 import {
   canOwnerSwitchServiceMode,
   formatElapsedDuration,
@@ -1256,9 +1257,12 @@ export function RestaurantAdmin({
       setData((prev) => {
         if (!prev) return prev;
         const existing = prev.adminNotifications ?? [];
-        if (existing.some((n) => n.id === notif.id)) return prev;
-        return { ...prev, adminNotifications: [notif, ...existing] };
+        return {
+          ...prev,
+          adminNotifications: [notif, ...existing.filter((n) => n.id !== notif.id)],
+        };
       });
+      playWaiterChime();
       setStatusNotice({ message: `${notif.title}: ${notif.message}` });
     }
   }, []);
