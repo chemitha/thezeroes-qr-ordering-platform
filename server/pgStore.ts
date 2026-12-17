@@ -6,6 +6,22 @@ type SqlClient = ReturnType<typeof neon>;
 let sqlClient: SqlClient | null = null;
 let schemaReady = false;
 let pendingWrite: Promise<void> = Promise.resolve();
+let lastWriteAt: string | null = null;
+let lastWriteError: string | null = null;
+
+export function getPgStatus(): {
+  mode: 'postgres' | 'local-json';
+  schemaReady: boolean;
+  lastWriteAt: string | null;
+  lastError: string | null;
+} {
+  return {
+    mode: isPgConfigured() ? 'postgres' : 'local-json',
+    schemaReady,
+    lastWriteAt,
+    lastError: lastWriteError,
+  };
+}
 
 function getSql(): SqlClient | null {
   const url = process.env.DATABASE_URL?.trim();
@@ -279,6 +295,8 @@ export async function writePgState(state: DatabaseState, opts?: { syncTables?: b
     ON CONFLICT (id)
     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
   `;
+  lastWriteAt = new Date().toISOString();
+  lastWriteError = null;
   if (opts?.syncTables) {
     await syncNormalizedTables(sql, state);
   } else {
@@ -291,6 +309,7 @@ export function enqueuePgWrite(state: DatabaseState): Promise<void> {
   pendingWrite = pendingWrite
     .then(() => writePgState(state))
     .catch((err) => {
+      lastWriteError = err instanceof Error ? err.message : String(err);
       console.error('Neon Postgres write failed:', err);
     });
   return pendingWrite;

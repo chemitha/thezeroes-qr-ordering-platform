@@ -12,6 +12,8 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
 import QRCode from 'qrcode';
 import { WebSocket, WebSocketServer } from 'ws';
 import { resolveSmartFeaturedItemIds } from './src/shared/analytics.js';
@@ -85,6 +87,7 @@ import type {
 } from './src/shared/types.js';
 import {
   hashPassword,
+  isSessionSecretExplicitlyConfigured,
   signAdminPreviewToken,
   signTableAccessToken,
   signTableInviteToken,
@@ -95,6 +98,7 @@ import {
   verifyTableAccessToken,
   verifyToken,
 } from './server/auth.js';
+import { getPgStatus } from './server/pgStore.js';
 import {
   dispatchPushNotifications,
   getVapidPublicKey,
@@ -703,9 +707,87 @@ export function createApiApp(): express.Express {
   }
 
   const app = express();
-  app.set('trust proxy', true);
+  app.set('trust proxy', 1);
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      frameguard: { action: 'sameorigin' },
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+      referrerPolicy: { policy: 'same-origin' },
+    })
+  );
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+  const deviceOrIpKey = (req: Request): string => {
+    const baseIp = ipKeyGenerator(req.ip || '127.0.0.1');
+    const rawDevice =
+      (typeof req.body?.guestDeviceId === 'string' && req.body.guestDeviceId) ||
+      (typeof req.headers['x-guest-device-id'] === 'string' && req.headers['x-guest-device-id']) ||
+      '';
+    const cleanDevice = rawDevice.trim().slice(0, 64);
+    return cleanDevice ? `${baseIp}:${cleanDevice}` : baseIp;
+  };
+
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 25,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many authentication attempts. Please wait a few minutes and try again.' },
+  });
+
+  const pinVerifyLimiter = rateLimit({
+    windowMs: 5 * 60 * 1000,
+    limit: 30,
+    keyGenerator: deviceOrIpKey,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many PIN verification attempts. Please wait a moment and try again.' },
+  });
+
+  const publicWriteLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    keyGenerator: deviceOrIpKey,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please slow down and try again.' },
+  });
+
+  app.use(
+    [
+      '/api/auth/login',
+      '/api/auth/google',
+      '/api/auth/forgot-password',
+      '/api/auth/reset-password',
+      '/api/auth/verify-email',
+      '/api/auth/passkey/auth-options',
+      '/api/auth/passkey/auth-verify',
+      '/api/auth/sa-resend-unlock',
+    ],
+    authLimiter
+  );
+
+  app.use(
+    [
+      '/api/public/table-access/verify',
+      '/api/public/table-access/verify-invite',
+      '/api/public/table-access/request',
+    ],
+    pinVerifyLimiter
+  );
+
+  app.use(
+    [
+      '/api/public/orders',
+      '/api/public/table-requests',
+      '/api/public/feedback',
+      '/api/public/ai-menu-chat',
+      '/api/public/privacy-request',
+    ],
+    publicWriteLimiter
+  );
 
   app.use('/api', async (req, res, next) => {
     try {
@@ -743,7 +825,19 @@ export function createApiApp(): express.Express {
 
   // Health & Public Platform Status endpoints
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'thezeroes-saas', time: new Date().toISOString() });
+    const dbStatus = getPgStatus();
+    res.json({
+      ok: true,
+      service: 'thezeroes-saas',
+      time: new Date().toISOString(),
+      dbMode: dbStatus.mode,
+      dbSchemaReady: dbStatus.schemaReady,
+      security: {
+        helmet: true,
+        rateLimiting: true,
+        sessionSecretConfigured: isSessionSecretExplicitlyConfigured(),
+      },
+    });
   });
 
   app.get('/api/public/platform-status', (_req, res) => {
@@ -929,22 +1023,54 @@ export function createApiApp(): express.Express {
     }));
 
     const isCounterLoc = normalizeLocationType(table.locationType, table.number) === 'counter';
-    const activeOrders = db.orders
+    const activeSessionForTable = findActiveSessionForLocation(
+      db,
+      restaurant.id,
+      table.id,
+      guestDeviceId,
+    );
+    const activeSessionStartMs = activeSessionForTable
+      ? Date.parse(activeSessionForTable.createdAt)
+      : null;
+    const latestClosedSession = db.tableSessions
       .filter(
-        (o) =>
-          o.restaurantId === restaurant.id &&
-          o.tableId === table.id &&
-          o.status !== 'cancelled' &&
-          (!isCounterLoc || (guestDeviceId.length >= 6 && o.guestDeviceId === guestDeviceId)),
+        (s) =>
+          s.restaurantId === restaurant.id &&
+          s.tableId === table.id &&
+          s.status === 'closed' &&
+          (!isCounterLoc || (guestDeviceId.length >= 6 && s.ownerDeviceId === guestDeviceId)),
       )
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-      .slice(0, 12);
+      .sort(
+        (a, b) =>
+          Date.parse(b.closedAt ?? b.createdAt) - Date.parse(a.closedAt ?? a.createdAt),
+      )[0];
+    const lastClosedMs = latestClosedSession
+      ? Date.parse(latestClosedSession.closedAt ?? latestClosedSession.createdAt)
+      : 0;
+
+    const activeOrders =
+      activeSessionStartMs !== null
+        ? db.orders
+            .filter(
+              (o) =>
+                o.restaurantId === restaurant.id &&
+                o.tableId === table.id &&
+                o.status !== 'cancelled' &&
+                Date.parse(o.createdAt) >= activeSessionStartMs &&
+                (!isCounterLoc || (guestDeviceId.length >= 6 && o.guestDeviceId === guestDeviceId)),
+            )
+            .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+            .slice(0, 12)
+        : [];
 
     const openRequests = db.tableRequests.filter(
       (r) =>
         r.restaurantId === restaurant.id &&
         r.tableId === table.id &&
         r.status === 'open' &&
+        (activeSessionStartMs !== null
+          ? Date.parse(r.createdAt) >= activeSessionStartMs
+          : Date.parse(r.createdAt) > lastClosedMs) &&
         (!isCounterLoc || !guestDeviceId || !r.guestDeviceId || r.guestDeviceId === guestDeviceId),
     );
 
@@ -5124,13 +5250,15 @@ ${compactItems}`;
         settledAt: nowIso,
       };
 
-      // Acknowledge any open bill requests for this table when settling/closing
+      // Acknowledge any open bill/waiter requests for this table when settling/closing
+      const isCounterClose = normalizeLocationType(session.locationType, session.tableNumber) === 'counter';
       for (const reqItem of db.tableRequests) {
         if (
           reqItem.restaurantId === restaurantId &&
           reqItem.tableId === session.tableId &&
-          reqItem.type === 'request_bill' &&
-          reqItem.status === 'open'
+          (reqItem.type === 'request_bill' || reqItem.type === 'call_waiter') &&
+          reqItem.status === 'open' &&
+          (!isCounterClose || !session.ownerDeviceId || !reqItem.guestDeviceId || reqItem.guestDeviceId === session.ownerDeviceId)
         ) {
           reqItem.status = 'acknowledged';
           reqItem.acknowledgedAt = nowIso;

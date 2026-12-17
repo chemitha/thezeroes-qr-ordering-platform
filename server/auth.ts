@@ -2,10 +2,22 @@ import crypto from 'node:crypto';
 import type { UserRole } from '../src/shared/types.js';
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+let warnedMissingSessionSecret = false;
+
+export function isSessionSecretExplicitlyConfigured(): boolean {
+  const configured = process.env.SESSION_SECRET?.trim();
+  return Boolean(configured && configured.length >= 16);
+}
 
 function getSessionSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
+  if (!warnedMissingSessionSecret && (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1')) {
+    warnedMissingSessionSecret = true;
+    console.warn(
+      '[security] SESSION_SECRET is not set (or <16 chars). Set SESSION_SECRET in production instead of relying on fallback derivation.'
+    );
+  }
   const dbSeed = process.env.DATABASE_URL?.trim();
   if (dbSeed) {
     return crypto.createHash('sha256').update(`thezeroes-session:${dbSeed}`).digest('hex');

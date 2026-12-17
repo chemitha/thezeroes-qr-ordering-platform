@@ -235,7 +235,7 @@ export function IosSheet({
             }
             overlayDraggedRef.current = false;
           }}
-          className={`fixed inset-0 z-40 ${
+          className={`fixed inset-0 !m-0 z-50 ${
             animTier === 'high' && isDesktop
               ? 'bg-black/45 backdrop-blur-[4px]'
               : animTier === 'high'

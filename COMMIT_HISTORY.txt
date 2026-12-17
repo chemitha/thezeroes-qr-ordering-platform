@@ -1,4 +1,5 @@
-﻿1b8597c | 2026-12-17 | Add append-only sync outbox, Store Wi-Fi QR download, and always-on host config
+﻿v1.9.4 | 2026-12-18 | Add Helmet headers, scoped rate limiters, DB/session diagnostics, fix closed-session order leak & IosSheet top gap
+1b8597c | 2026-12-17 | Add append-only sync outbox, Store Wi-Fi QR download, and always-on host config
 45e6c3d | 2026-12-17 | Fix GuestMenuView banner/navbar overlap and add spinner to PIN Checking button
 ab617b3 | 2026-12-17 | Add PayHere Edit/Cancel secret lock, Bill Options popup, Thank You 5-star review, Post-Visit Hub, and Store Cover Banner
 4fa600d | 2026-12-17 | Auto-replace stale/fake Local Hub URL with detected real LAN IP
