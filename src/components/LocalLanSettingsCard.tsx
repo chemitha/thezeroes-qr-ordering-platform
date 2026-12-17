@@ -156,10 +156,11 @@ export function LocalLanSettingsCard({
   const downloadLauncher = (platform: 'win' | 'unix') => {
     const cloudOrigin = window.location.origin;
     const key = restaurant.localLanConfig?.hubSyncKey ?? 'GENERATE_KEY_FIRST';
+    const safeName = restaurant.name.replace(/[&|<>^"%`]/g, '').trim() || 'Store';
     const content =
       platform === 'win'
-        ? `@echo off\r\necho Starting TheZeroes Local LAN Hub for ${restaurant.name}...\r\nset LOCAL_HUB_MODE=true\r\nset CLOUD_ORIGIN=${cloudOrigin}\r\nset HUB_SYNC_KEY=${key}\r\nnpm run local-hub\r\npause\r\n`
-        : `#!/usr/bin/env bash\necho "Starting TheZeroes Local LAN Hub for ${restaurant.name}..."\nexport LOCAL_HUB_MODE=true\nexport CLOUD_ORIGIN="${cloudOrigin}"\nexport HUB_SYNC_KEY="${key}"\nnpm run local-hub\n`;
+        ? `@echo off\r\ncd /d "%~dp0"\r\necho Starting TheZeroes Local LAN Hub for ${safeName}...\r\nif not exist "package.json" (\r\n  echo.\r\n  echo [!] Move this file into your TheZeroes project folder ^(where package.json is^) and double-click it again.\r\n  echo.\r\n  pause\r\n  exit /b 1\r\n)\r\nset "LOCAL_HUB_MODE=true"\r\nset "CLOUD_ORIGIN=${cloudOrigin}"\r\nset "HUB_SYNC_KEY=${key}"\r\ncall npm run local-hub\r\necho.\r\npause\r\n`
+        : `#!/usr/bin/env bash\ncd "$(dirname "$0")" || exit 1\necho "Starting TheZeroes Local LAN Hub for ${safeName}..."\nif [ ! -f "package.json" ]; then\n  echo ""\n  echo "[!] Move this file into your TheZeroes project folder (where package.json is) and run it again."\n  echo ""\n  read -r -p "Press Enter to close..."\n  exit 1\nfi\nexport LOCAL_HUB_MODE=true\nexport CLOUD_ORIGIN="${cloudOrigin}"\nexport HUB_SYNC_KEY="${key}"\nnpm run local-hub\n`;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
