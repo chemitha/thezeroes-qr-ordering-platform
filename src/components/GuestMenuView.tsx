@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { GUEST_COPY } from '../shared/i18n';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
+import { isLocalhostBrowser } from '../utils/localHostGate';
 import {
   calculateCartCount,
   calculateFinalBill,
@@ -114,6 +115,7 @@ interface PublicMenuResponse {
       applyServiceChargeToRooms?: boolean;
     };
     localLanConfig?: import('../shared/types').RestaurantLocalLanConfig;
+    onlinePaymentConfig?: { enabled: boolean; sandbox?: boolean };
   };
   table: {
     id: string;
@@ -2024,19 +2026,66 @@ export function GuestMenuView({
                         <div className="text-[24px] sm:text-[26px] font-bold tracking-tight tabular-nums leading-none">
                           {formatLkr(guestBill.grandTotal)}
                         </div>
-                        <button
-                          type="button"
-                          disabled={actionBusy !== null || billRequested}
-                          onClick={() => handleTableRequest('request_bill')}
-                          className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 shrink-0 ios-press ${
-                            billRequested
-                              ? 'bg-[#34C759] text-black'
-                              : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
-                          }`}
-                        >
-                          <Receipt className="w-3.5 h-3.5" />
-                          {billRequested ? 'Bill Requested ✓' : t.requestBill}
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isLocalhostBrowser() &&
+                            data.restaurant.onlinePaymentConfig?.enabled &&
+                            guestBill.grandTotal > 0 && (
+                              <button
+                                type="button"
+                                disabled={actionBusy !== null}
+                                onClick={async () => {
+                                  if (!data?.table) return;
+                                  try {
+                                    const res = await apiRequest<{
+                                      actionUrl: string;
+                                      fields: Record<string, string>;
+                                    }>('/api/public/payhere/checkout', {
+                                      method: 'POST',
+                                      body: {
+                                        slug: data.restaurant.slug,
+                                        tableToken: data.table.qrCodeToken ?? tableCode,
+                                        guestDeviceId,
+                                      },
+                                    });
+                                    const form = document.createElement('form');
+                                    form.method = 'POST';
+                                    form.action = res.actionUrl;
+                                    for (const [k, v] of Object.entries(res.fields)) {
+                                      const input = document.createElement('input');
+                                      input.type = 'hidden';
+                                      input.name = k;
+                                      input.value = v;
+                                      form.appendChild(input);
+                                    }
+                                    document.body.appendChild(form);
+                                    form.submit();
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to start PayHere checkout.',
+                                    );
+                                  }
+                                }}
+                                className="h-10 px-4 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 shrink-0 ios-press"
+                              >
+                                Pay Online
+                              </button>
+                            )}
+                          <button
+                            type="button"
+                            disabled={actionBusy !== null || billRequested}
+                            onClick={() => handleTableRequest('request_bill')}
+                            className={`h-10 px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-80 shrink-0 ios-press ${
+                              billRequested
+                                ? 'bg-[#34C759] text-black'
+                                : 'bg-[#0A84FF] hover:bg-[#3399FF] text-white'
+                            }`}
+                          >
+                            <Receipt className="w-3.5 h-3.5" />
+                            {billRequested ? 'Bill Requested ✓' : t.requestBill}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );

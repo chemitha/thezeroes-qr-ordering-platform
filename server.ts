@@ -134,6 +134,61 @@ function getSuperAdminPasskey(): string {
   return process.env.SUPER_ADMIN_PASSKEY?.trim() || '739104';
 }
 
+function isLocalhostRequest(req: Request): boolean {
+  if (process.env.VERCEL) return false;
+  const h = (req.hostname || '').toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1';
+}
+
+function getPaymentAesKey(): Buffer {
+  const raw =
+    process.env.PAYMENT_ENCRYPTION_KEY?.trim() ||
+    process.env.SESSION_SECRET?.trim() ||
+    'thezeroes-dev-payment-key-32bytes!';
+  return crypto.createHash('sha256').update(raw).digest();
+}
+
+function encryptPaymentSecret(plain: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getPaymentAesKey(), iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function decryptPaymentSecret(stored: string | undefined): string {
+  if (!stored) return '';
+  if (!stored.startsWith('enc:')) return stored;
+  const parts = stored.split(':');
+  if (parts.length !== 4) return '';
+  try {
+    const iv = Buffer.from(parts[1], 'hex');
+    const tag = Buffer.from(parts[2], 'hex');
+    const enc = Buffer.from(parts[3], 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getPaymentAesKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeRestaurantForRole(restaurant: Restaurant, role?: UserRole): Restaurant {
+  const next: Restaurant = { ...restaurant };
+  if (role !== 'restaurant_owner' && next.localLanConfig) {
+    next.localLanConfig = { ...next.localLanConfig, hubSyncKey: undefined };
+  }
+  if (next.onlinePaymentConfig) {
+    next.onlinePaymentConfig = {
+      enabled: Boolean(next.onlinePaymentConfig.enabled),
+      merchantId: next.onlinePaymentConfig.merchantId ?? '',
+      sandbox: next.onlinePaymentConfig.sandbox !== false,
+      hasMerchantSecret: Boolean(next.onlinePaymentConfig.merchantSecret),
+    };
+  }
+  return next;
+}
+
 function verifySuperAdminPasskey(candidate: string): boolean {
   const trimmed = candidate.trim();
   if (!trimmed) return false;
@@ -849,6 +904,14 @@ export function createApiApp(): express.Express {
                         restaurant.localLanConfig.wifiPassword ?? restaurant.wifiPassword ?? '',
                     }
                   : {}),
+              },
+            }
+          : {}),
+        ...(isLocalhostRequest(req) && restaurant.onlinePaymentConfig?.enabled
+          ? {
+              onlinePaymentConfig: {
+                enabled: true,
+                sandbox: restaurant.onlinePaymentConfig.sandbox !== false,
               },
             }
           : {}),
@@ -4037,16 +4100,7 @@ ${compactItems}`;
               .slice(0, 150)
           : [];
 
-      const safeRestaurant =
-        role === 'restaurant_owner' || !restaurant.localLanConfig
-          ? restaurant
-          : {
-              ...restaurant,
-              localLanConfig: {
-                ...restaurant.localLanConfig,
-                hubSyncKey: undefined,
-              },
-            };
+      const safeRestaurant = sanitizeRestaurantForRole(restaurant, role);
 
       res.json({
         restaurant: safeRestaurant,
@@ -7145,6 +7199,33 @@ ${compactItems}`;
           detectedLanUrls: prevLc?.detectedLanUrls,
         };
       }
+      if (patch.onlinePaymentConfig && typeof patch.onlinePaymentConfig === 'object') {
+        if (!isLocalhostRequest(req)) {
+          res.status(403).json({
+            error: 'Online payment configuration is only available on localhost until a custom domain is configured.',
+          });
+          return;
+        }
+        const opc = patch.onlinePaymentConfig as {
+          enabled?: boolean;
+          merchantId?: string;
+          merchantSecret?: string;
+          sandbox?: boolean;
+        };
+        const prevOpc = restaurant.onlinePaymentConfig;
+        const nextSecretRaw = typeof opc.merchantSecret === 'string' ? opc.merchantSecret.trim() : '';
+        restaurant.onlinePaymentConfig = {
+          enabled: Boolean(opc.enabled),
+          merchantId:
+            typeof opc.merchantId === 'string'
+              ? opc.merchantId.trim().slice(0, 64)
+              : (prevOpc?.merchantId ?? ''),
+          merchantSecret: nextSecretRaw
+            ? encryptPaymentSecret(nextSecretRaw)
+            : prevOpc?.merchantSecret,
+          sandbox: opc.sandbox !== undefined ? Boolean(opc.sandbox) : (prevOpc?.sandbox ?? true),
+        };
+      }
       if (typeof patch.activeServiceMode === 'string') {
         if (!canOwnerSwitchServiceMode(restaurant.provisionedServiceMode)) {
           res.status(403).json({
@@ -7159,11 +7240,12 @@ ${compactItems}`;
       }
 
       saveDb(db);
+      const clientRestaurant = sanitizeRestaurantForRole(restaurant, req.authUser?.role);
       broadcastToRestaurant(restaurantId, {
         type: 'restaurant:updated',
-        payload: { restaurant },
+        payload: { restaurant: clientRestaurant },
       });
-      res.json({ restaurant });
+      res.json({ restaurant: clientRestaurant });
     },
   );
 
@@ -7191,6 +7273,181 @@ ${compactItems}`;
       res.json({ hubSyncKey: newKey, restaurant });
     },
   );
+
+  // PayHere Sandbox Checkout Hash Generator (Localhost Only until custom domain is configured)
+  app.post('/api/public/payhere/checkout', (req, res) => {
+    if (!isLocalhostRequest(req)) {
+      res.status(403).json({
+        error: 'Online payment is disabled on hosted preview URLs until a custom domain is configured.',
+      });
+      return;
+    }
+    const { slug, tableToken, guestDeviceId } = (req.body ?? {}) as {
+      slug?: string;
+      tableToken?: string;
+      guestDeviceId?: string;
+    };
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    const table = restaurant
+      ? db.tables.find((t) => t.restaurantId === restaurant.id && t.qrCodeToken === tableToken)
+      : undefined;
+    if (!restaurant || !table) {
+      res.status(404).json({ error: 'Table not found.' });
+      return;
+    }
+    const opc = restaurant.onlinePaymentConfig;
+    const merchantSecret = decryptPaymentSecret(opc?.merchantSecret);
+    if (!opc?.enabled || !opc.merchantId || !merchantSecret) {
+      res.status(400).json({
+        error: 'PayHere Sandbox Merchant ID & Secret must be configured in Admin Settings first.',
+      });
+      return;
+    }
+    const session = db.tableSessions.find(
+      (s) =>
+        s.restaurantId === restaurant.id &&
+        s.tableId === table.id &&
+        s.status === 'active' &&
+        !s.isSandbox,
+    );
+    if (!session) {
+      res.status(400).json({ error: 'No active bill session found for this table.' });
+      return;
+    }
+    if (guestDeviceId && !session.verifiedDeviceIds.includes(guestDeviceId)) {
+      res.status(403).json({ error: 'Please verify your table PIN before paying.' });
+      return;
+    }
+
+    const sessionOrders = db.orders.filter(
+      (o) =>
+        o.restaurantId === restaurant.id &&
+        o.tableId === table.id &&
+        !o.isSandbox &&
+        o.status !== 'cancelled' &&
+        Date.parse(o.createdAt) >= Date.parse(session.createdAt) - 5 * 60 * 1000,
+    );
+    const foodSubtotal = sessionOrders.reduce((s, o) => s + o.subtotal, 0);
+    const bill = calculateFinalBill({
+      foodSubtotal,
+      isRoom: normalizeLocationType(table.locationType, table.number) === 'room',
+      roomRateLkr: table.roomRateLkr ?? 0,
+      roomRateUnit: table.roomRateUnit ?? 'per_night',
+      nights: session.nights ?? 1,
+      serviceChargePercent: session.waiveServiceCharge
+        ? 0
+        : (restaurant.billingConfig?.serviceChargePercent ?? 0),
+      vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+      applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
+    });
+    if (bill.grandTotal <= 0) {
+      res.status(400).json({ error: 'Nothing to pay yet.' });
+      return;
+    }
+
+    const amountFormatted = bill.grandTotal.toFixed(2);
+    const currency = 'LKR';
+    const orderId = session.id;
+    const secretMd5 = crypto
+      .createHash('md5')
+      .update(merchantSecret)
+      .digest('hex')
+      .toUpperCase();
+    const hash = crypto
+      .createHash('md5')
+      .update(`${opc.merchantId}${orderId}${amountFormatted}${currency}${secretMd5}`)
+      .digest('hex')
+      .toUpperCase();
+
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const menuUrl = `${origin}/menu/${restaurant.slug}/${table.qrCodeToken}`;
+    const locLabel = formatLocationTitle(table.locationType, table.number);
+
+    res.json({
+      actionUrl:
+        opc.sandbox === false
+          ? 'https://www.payhere.lk/pay/checkout'
+          : 'https://sandbox.payhere.lk/pay/checkout',
+      fields: {
+        merchant_id: opc.merchantId,
+        return_url: `${menuUrl}?paid=1`,
+        cancel_url: `${menuUrl}?cancelled=1`,
+        notify_url: `${origin}/api/public/payhere/notify`,
+        order_id: orderId,
+        items: `${restaurant.name} - ${locLabel}`,
+        currency,
+        amount: amountFormatted,
+        first_name: 'Guest',
+        last_name: locLabel,
+        email: restaurant.contactEmail || 'guest@thezeroes.local',
+        phone: restaurant.contactPhone || '0770000000',
+        address: restaurant.address || 'Colombo',
+        city: 'Colombo',
+        country: 'Sri Lanka',
+        hash,
+      },
+    });
+  });
+
+  // PayHere IPN Webhook (Localhost Only)
+  app.post('/api/public/payhere/notify', (req, res) => {
+    if (!isLocalhostRequest(req)) {
+      res.status(403).end();
+      return;
+    }
+    const {
+      merchant_id,
+      order_id,
+      payhere_amount,
+      payhere_currency,
+      status_code,
+      md5sig,
+    } = (req.body ?? {}) as Record<string, string | undefined>;
+    const db = loadDb();
+    const session = db.tableSessions.find((s) => s.id === order_id);
+    const restaurant = session
+      ? db.restaurants.find((r) => r.id === session.restaurantId)
+      : undefined;
+    const opc = restaurant?.onlinePaymentConfig;
+    const secret = decryptPaymentSecret(opc?.merchantSecret);
+    if (!session || !restaurant || !opc?.merchantId || !secret) {
+      res.status(404).end();
+      return;
+    }
+    const secretMd5 = crypto.createHash('md5').update(secret).digest('hex').toUpperCase();
+    const localSig = crypto
+      .createHash('md5')
+      .update(
+        `${merchant_id ?? ''}${order_id ?? ''}${payhere_amount ?? ''}${payhere_currency ?? ''}${status_code ?? ''}${secretMd5}`,
+      )
+      .digest('hex')
+      .toUpperCase();
+    if (!md5sig || localSig !== md5sig.toUpperCase()) {
+      res.status(400).end();
+      return;
+    }
+    if (status_code === '2' && session.status !== 'closed') {
+      const amt = Math.round(Number(payhere_amount) || 0);
+      const nowIso = new Date().toISOString();
+      session.status = 'closed';
+      session.closedAt = nowIso;
+      session.settlement = {
+        method: 'card',
+        cashAmountLkr: 0,
+        cardAmountLkr: amt,
+        totalAmountLkr: amt,
+        settledByName: 'PayHere Online (Sandbox)',
+        settledAt: nowIso,
+      };
+      saveDb(db);
+      broadcastToRestaurant(restaurant.id, {
+        type: 'table_session:closed',
+        payload: { sessionId: session.id, tableId: session.tableId, tableNumber: session.tableNumber },
+      });
+    }
+    res.status(200).send('OK');
+  });
 
   // Helper: authenticate Local Hub Relay Sync via x-hub-sync-key or Owner/Cashier JWT
   const resolveSyncRestaurant = (

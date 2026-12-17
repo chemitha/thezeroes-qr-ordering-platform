@@ -44,6 +44,14 @@ export interface RestaurantLocalLanConfig {
   detectedLanUrls?: string[];
 }
 
+export interface RestaurantOnlinePaymentConfig {
+  enabled: boolean;
+  merchantId?: string;
+  merchantSecret?: string;
+  sandbox?: boolean;
+  hasMerchantSecret?: boolean;
+}
+
 export interface Restaurant {
   id: string;
   slug: string;
@@ -73,6 +81,7 @@ export interface Restaurant {
   billingConfig?: RestaurantBillingConfig;
   printerConfig?: RestaurantPrinterConfig;
   localLanConfig?: RestaurantLocalLanConfig;
+  onlinePaymentConfig?: RestaurantOnlinePaymentConfig;
   pendingDeactivation?: {
     requestedAt: string;
     requestedByEmail: string;

@@ -90,6 +90,8 @@ import { IosSheet } from './IosSheet';
 import { CountBubble } from './ui/CountBubble';
 import { InventoryManager } from './InventoryManager';
 import { LocalLanSettingsCard } from './LocalLanSettingsCard';
+import { LocalPayHereSettingsCard } from './LocalPayHereSettingsCard';
+import { isLocalhostBrowser } from '../utils/localHostGate';
 import { ZReportPreviewModal } from './ReportPreview';
 import { PushToggleButton } from './PushToggleButton';
 import { InPlaceAuthModal } from './InPlaceAuthModal';
@@ -4530,6 +4532,19 @@ export function RestaurantAdmin({
                   </div>
                 )}
               </form>
+
+              {/* Online Payment (PayHere Sandbox - Localhost Only) */}
+              {isLocalhostBrowser() && (
+                <LocalPayHereSettingsCard
+                  restaurant={data.restaurant}
+                  token={session.token}
+                  onUpdated={(nextRest, msg) => {
+                    setData((prev) => (prev ? { ...prev, restaurant: nextRest } : prev));
+                    setStatusNotice({ message: msg });
+                  }}
+                  onError={(msg) => setStatusNotice({ message: msg })}
+                />
+              )}
 
               {/* Offline Mode & Local LAN Hub */}
               <LocalLanSettingsCard
