@@ -34,7 +34,16 @@ export function LocalPayHereSettingsCard({
     setSandbox(cfg?.sandbox !== false);
   }, [restaurant]);
 
+  const hasSavedCreds = Boolean(opc?.merchantId?.trim() && opc?.hasMerchantSecret);
+
   const saveConfig = async (overrides?: { enabled?: boolean; sandbox?: boolean }) => {
+    const nextEnabled = overrides?.enabled ?? enabled;
+    const nextMerchantId = merchantId.trim();
+    const hasSecretNow = Boolean(opc?.hasMerchantSecret || merchantSecret.trim());
+    if (nextEnabled && (!nextMerchantId || !hasSecretNow)) {
+      onError('Enter both PayHere Merchant ID and Merchant Secret before enabling.');
+      return;
+    }
     setBusy(true);
     try {
       const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
@@ -42,8 +51,8 @@ export function LocalPayHereSettingsCard({
         token,
         body: {
           onlinePaymentConfig: {
-            enabled: overrides?.enabled ?? enabled,
-            merchantId: merchantId.trim(),
+            enabled: nextEnabled,
+            merchantId: nextMerchantId,
             ...(merchantSecret.trim() ? { merchantSecret: merchantSecret.trim() } : {}),
             sandbox: overrides?.sandbox ?? sandbox,
           },
@@ -64,6 +73,7 @@ export function LocalPayHereSettingsCard({
   };
 
   const isDirty =
+    enabled !== Boolean(opc?.enabled) ||
     merchantId.trim() !== (opc?.merchantId ?? '').trim() ||
     merchantSecret.trim().length > 0 ||
     sandbox !== (opc?.sandbox !== false);
@@ -99,7 +109,9 @@ export function LocalPayHereSettingsCard({
           onToggle={() => {
             const next = !enabled;
             setEnabled(next);
-            void saveConfig({ enabled: next });
+            if (!next || hasSavedCreds) {
+              void saveConfig({ enabled: next });
+            }
           }}
         />
       </div>

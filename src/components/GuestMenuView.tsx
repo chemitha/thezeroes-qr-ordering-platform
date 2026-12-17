@@ -246,6 +246,23 @@ export function GuestMenuView({
   }, [slug, tableCode, activeTab]);
   const [gamesSheetOpen, setGamesSheetOpen] = useState(false);
   const [toastChip, setToastChip] = useState<string | null>(null);
+  const [payhereBanner, setPayhereBanner] = useState<'paid' | 'cancelled' | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('paid') === '1') return 'paid';
+    if (params.get('cancelled') === '1') return 'cancelled';
+    return null;
+  });
+  const [payhereCompleting, setPayhereCompleting] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !payhereBanner) return;
+    setActiveTab('orders');
+    const url = new URL(window.location.href);
+    url.searchParams.delete('paid');
+    url.searchParams.delete('cancelled');
+    window.history.replaceState({}, '', url.toString());
+  }, [payhereBanner, setActiveTab]);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -1990,7 +2007,82 @@ export function GuestMenuView({
                   const hasExtras =
                     guestBill.roomCharge > 0 || guestBill.serviceCharge > 0 || guestBill.vat > 0;
                   return (
-                    <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 sm:gap-4 ios-shadow-card">
+                    <>
+                      {payhereBanner === 'cancelled' && (
+                        <div className="rounded-2xl bg-amber-500/12 border border-amber-500/30 p-3.5 flex items-center justify-between gap-3 text-xs text-black">
+                          <span>
+                            <strong>Payment Cancelled:</strong> Your table bill is still open. You
+                            can retry <strong>Pay Online</strong> or tap <strong>Request Bill</strong>.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPayhereBanner(null)}
+                            aria-label="Dismiss payment notice"
+                            className="w-7 h-7 rounded-full bg-black/8 flex items-center justify-center shrink-0 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      {payhereBanner === 'paid' && (
+                        <div className="rounded-2xl bg-[#34C759]/15 border border-[#34C759]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-black">
+                          <div>
+                            <div className="font-bold text-[#15803D]">
+                              Returned from PayHere Sandbox
+                            </div>
+                            <p className="text-[#3C3C43]/80 mt-0.5">
+                              {data.tableSession?.hasActiveSession && isLocalhostBrowser()
+                                ? 'Since localhost cannot receive PayHere cloud IPN webhooks, tap Complete Settlement to close this sandbox table session.'
+                                : 'Thank you! Your payment has been recorded.'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {data.tableSession?.hasActiveSession && isLocalhostBrowser() && (
+                              <button
+                                type="button"
+                                disabled={payhereCompleting}
+                                onClick={async () => {
+                                  if (!data?.table) return;
+                                  setPayhereCompleting(true);
+                                  try {
+                                    await apiRequest('/api/public/payhere/sandbox-complete', {
+                                      method: 'POST',
+                                      body: {
+                                        slug: data.restaurant.slug,
+                                        tableToken: data.table.qrCodeToken ?? tableCode,
+                                        guestDeviceId,
+                                      },
+                                    });
+                                    setPayhereBanner(null);
+                                    setToastChip('Sandbox payment settled & table closed ✓');
+                                    void loadMenu();
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Could not complete sandbox settlement.',
+                                    );
+                                  } finally {
+                                    setPayhereCompleting(false);
+                                  }
+                                }}
+                                className="h-9 px-4 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold cursor-pointer disabled:opacity-60"
+                              >
+                                {payhereCompleting ? 'Settling...' : 'Complete Settlement'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setPayhereBanner(null)}
+                              aria-label="Dismiss payment notice"
+                              className="w-7 h-7 rounded-full bg-black/8 flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <div className="rounded-[20px] bg-black text-white p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 sm:gap-4 ios-shadow-card">
                       <div>
                         <div className="text-xs font-semibold uppercase tracking-wider text-white/65">
                           {locationText} Final Bill
@@ -2088,6 +2180,7 @@ export function GuestMenuView({
                         </div>
                       </div>
                     </div>
+                    </>
                   );
                 })()}
 

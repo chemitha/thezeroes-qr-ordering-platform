@@ -622,6 +622,7 @@ export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   app.use('/api', async (req, res, next) => {
     try {
@@ -907,7 +908,10 @@ export function createApiApp(): express.Express {
               },
             }
           : {}),
-        ...(isLocalhostRequest(req) && restaurant.onlinePaymentConfig?.enabled
+        ...(isLocalhostRequest(req) &&
+        restaurant.onlinePaymentConfig?.enabled &&
+        restaurant.onlinePaymentConfig?.merchantId &&
+        restaurant.onlinePaymentConfig?.merchantSecret
           ? {
               onlinePaymentConfig: {
                 enabled: true,
@@ -7415,6 +7419,10 @@ ${compactItems}`;
       res.status(404).end();
       return;
     }
+    if (merchant_id !== opc.merchantId || (payhere_currency && payhere_currency !== 'LKR')) {
+      res.status(400).end();
+      return;
+    }
     const secretMd5 = crypto.createHash('md5').update(secret).digest('hex').toUpperCase();
     const localSig = crypto
       .createHash('md5')
@@ -7428,18 +7436,59 @@ ${compactItems}`;
       return;
     }
     if (status_code === '2' && session.status !== 'closed') {
-      const amt = Math.round(Number(payhere_amount) || 0);
+      const tableRecord = db.tables.find((t) => t.id === session.tableId);
+      const sessionOrders = db.orders.filter(
+        (o) =>
+          o.restaurantId === restaurant.id &&
+          o.tableId === session.tableId &&
+          !o.isSandbox &&
+          o.status !== 'cancelled' &&
+          Date.parse(o.createdAt) >= Date.parse(session.createdAt) - 5 * 60 * 1000,
+      );
+      const foodSubtotal = sessionOrders.reduce((s, o) => s + o.subtotal, 0);
+      const computedBill = calculateFinalBill({
+        foodSubtotal,
+        isRoom: normalizeLocationType(session.locationType, session.tableNumber) === 'room',
+        roomRateLkr: tableRecord?.roomRateLkr ?? 0,
+        roomRateUnit: tableRecord?.roomRateUnit ?? 'per_night',
+        nights: session.nights ?? 1,
+        serviceChargePercent: session.waiveServiceCharge
+          ? 0
+          : (restaurant.billingConfig?.serviceChargePercent ?? 0),
+        vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+        applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
+      });
+      const paidAmt = Math.round(Number(payhere_amount) || 0);
+      if (Math.abs(paidAmt - computedBill.grandTotal) > 1) {
+        res.status(400).end();
+        return;
+      }
       const nowIso = new Date().toISOString();
       session.status = 'closed';
       session.closedAt = nowIso;
       session.settlement = {
         method: 'card',
         cashAmountLkr: 0,
-        cardAmountLkr: amt,
-        totalAmountLkr: amt,
+        cardAmountLkr: computedBill.grandTotal,
+        totalAmountLkr: computedBill.grandTotal,
         settledByName: 'PayHere Online (Sandbox)',
         settledAt: nowIso,
       };
+      for (const reqItem of db.tableRequests) {
+        if (
+          reqItem.restaurantId === restaurant.id &&
+          reqItem.tableId === session.tableId &&
+          reqItem.type === 'request_bill' &&
+          reqItem.status === 'open'
+        ) {
+          reqItem.status = 'acknowledged';
+          reqItem.acknowledgedAt = nowIso;
+          broadcastToRestaurant(restaurant.id, {
+            type: 'table_request:resolved',
+            payload: { request: reqItem },
+          });
+        }
+      }
       saveDb(db);
       broadcastToRestaurant(restaurant.id, {
         type: 'table_session:closed',
@@ -7447,6 +7496,101 @@ ${compactItems}`;
       });
     }
     res.status(200).send('OK');
+  });
+
+  // Localhost Sandbox Return-URL Settlement Helper (because PayHere cloud IPN cannot reach localhost)
+  app.post('/api/public/payhere/sandbox-complete', (req, res) => {
+    if (!isLocalhostRequest(req)) {
+      res.status(403).json({ error: 'Localhost sandbox only.' });
+      return;
+    }
+    const { slug, tableToken, guestDeviceId } = (req.body ?? {}) as {
+      slug?: string;
+      tableToken?: string;
+      guestDeviceId?: string;
+    };
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug);
+    const table = restaurant
+      ? db.tables.find((t) => t.restaurantId === restaurant.id && t.qrCodeToken === tableToken)
+      : undefined;
+    if (!restaurant || !table) {
+      res.status(404).json({ error: 'Table not found.' });
+      return;
+    }
+    const opc = restaurant.onlinePaymentConfig;
+    if (!opc?.enabled || opc.sandbox === false || !opc.merchantId || !opc.merchantSecret) {
+      res.status(400).json({ error: 'PayHere Sandbox is not active for this property.' });
+      return;
+    }
+    const session = db.tableSessions.find(
+      (s) =>
+        s.restaurantId === restaurant.id &&
+        s.tableId === table.id &&
+        s.status === 'active' &&
+        !s.isSandbox,
+    );
+    if (!session) {
+      res.json({ ok: true, alreadyClosed: true });
+      return;
+    }
+    if (guestDeviceId && !session.verifiedDeviceIds.includes(guestDeviceId)) {
+      res.status(403).json({ error: 'Device not verified for this table session.' });
+      return;
+    }
+    const sessionOrders = db.orders.filter(
+      (o) =>
+        o.restaurantId === restaurant.id &&
+        o.tableId === table.id &&
+        !o.isSandbox &&
+        o.status !== 'cancelled' &&
+        Date.parse(o.createdAt) >= Date.parse(session.createdAt) - 5 * 60 * 1000,
+    );
+    const foodSubtotal = sessionOrders.reduce((s, o) => s + o.subtotal, 0);
+    const computedBill = calculateFinalBill({
+      foodSubtotal,
+      isRoom: normalizeLocationType(table.locationType, table.number) === 'room',
+      roomRateLkr: table.roomRateLkr ?? 0,
+      roomRateUnit: table.roomRateUnit ?? 'per_night',
+      nights: session.nights ?? 1,
+      serviceChargePercent: session.waiveServiceCharge
+        ? 0
+        : (restaurant.billingConfig?.serviceChargePercent ?? 0),
+      vatPercent: restaurant.billingConfig?.vatPercent ?? 0,
+      applyServiceChargeToRooms: Boolean(restaurant.billingConfig?.applyServiceChargeToRooms),
+    });
+    const nowIso = new Date().toISOString();
+    session.status = 'closed';
+    session.closedAt = nowIso;
+    session.settlement = {
+      method: 'card',
+      cashAmountLkr: 0,
+      cardAmountLkr: computedBill.grandTotal,
+      totalAmountLkr: computedBill.grandTotal,
+      settledByName: 'PayHere Online (Sandbox)',
+      settledAt: nowIso,
+    };
+    for (const reqItem of db.tableRequests) {
+      if (
+        reqItem.restaurantId === restaurant.id &&
+        reqItem.tableId === session.tableId &&
+        reqItem.type === 'request_bill' &&
+        reqItem.status === 'open'
+      ) {
+        reqItem.status = 'acknowledged';
+        reqItem.acknowledgedAt = nowIso;
+        broadcastToRestaurant(restaurant.id, {
+          type: 'table_request:resolved',
+          payload: { request: reqItem },
+        });
+      }
+    }
+    saveDb(db);
+    broadcastToRestaurant(restaurant.id, {
+      type: 'table_session:closed',
+      payload: { sessionId: session.id, tableId: session.tableId, tableNumber: session.tableNumber },
+    });
+    res.json({ ok: true, settlement: session.settlement });
   });
 
   // Helper: authenticate Local Hub Relay Sync via x-hub-sync-key or Owner/Cashier JWT
