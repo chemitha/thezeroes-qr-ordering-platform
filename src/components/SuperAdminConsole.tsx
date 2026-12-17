@@ -1533,7 +1533,7 @@ export function SuperAdminConsole({
               <div className="text-[15px] font-bold tracking-[-0.01em] text-black truncate">
                 TheZeroes · Super Admin
               </div>
-              <div className="text-[11px] text-[#3C3C43]/70 hidden sm:block">
+              <div className="text-[11px] text-[#3C3C43]/70 hidden md:block truncate">
                 Platform Tenants, Backups &amp; Diagnostics
               </div>
             </div>
@@ -1541,43 +1541,22 @@ export function SuperAdminConsole({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={!hasUnnotifiedVersion || notifyUpdateBusy}
-            onClick={() => void handleBroadcastUpdate()}
-            title={
-              hasUnnotifiedVersion
-                ? `Broadcast v${currentAppVersion} update notification to all connected users`
-                : `Already notified users for v${currentAppVersion}`
-            }
-            className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-              hasUnnotifiedVersion
-                ? 'bg-[#007AFF] hover:bg-[#0066D6] text-white cursor-pointer ios-press'
-                : 'bg-[#F2F2F7] text-[#3C3C43]/60 cursor-not-allowed'
-            }`}
-          >
-            {notifyUpdateBusy ? (
-              <ButtonSpinner />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>
-              {hasUnnotifiedVersion
-                ? `Notify Update v${currentAppVersion}`
-                : `v${currentAppVersion} Notified ✓`}
-            </span>
-          </button>
           {!isCoSuper && (
             <button
               type="button"
               onClick={() => setDemoSheetOpen(true)}
-              className={`h-8 px-3 rounded-full text-xs font-semibold cursor-pointer ios-press whitespace-nowrap ${
+              className={`h-8 px-2.5 sm:px-3 rounded-full text-xs font-semibold cursor-pointer ios-press whitespace-nowrap ${
                 data?.platformConfig?.demoMode === false
                   ? 'bg-[#34C759]/15 text-[#15803D] hover:bg-[#34C759]/25'
                   : 'bg-[#FF9500]/15 text-[#FF9500] hover:bg-[#FF9500]/25'
               }`}
             >
-              {data?.platformConfig?.demoMode === false ? 'Live Production' : 'Demo Mode · End'}
+              <span className="hidden sm:inline">
+                {data?.platformConfig?.demoMode === false ? 'Live Production' : 'Demo Mode · End'}
+              </span>
+              <span className="sm:hidden">
+                {data?.platformConfig?.demoMode === false ? 'Live' : 'Demo'}
+              </span>
             </button>
           )}
           {onToggleTheme && (
@@ -1694,6 +1673,51 @@ export function SuperAdminConsole({
             />
           </div>
         )}
+
+        {/* Platform Version & App Update Broadcast Bar */}
+        <div className="bg-white border border-black/8 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-black flex items-center gap-2 flex-wrap">
+                <span>Platform Build v{currentAppVersion}</span>
+                {lastNotifiedVersion && (
+                  <span className="text-[11px] font-medium text-[#3C3C43]/70">
+                    &middot; Last Notified: v{lastNotifiedVersion}
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-[#3C3C43]/65 truncate">
+                {hasUnnotifiedVersion
+                  ? 'New build detected — notify connected Web, Desktop & Mobile users to refresh.'
+                  : 'All users have been notified for this version.'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!hasUnnotifiedVersion || notifyUpdateBusy}
+            onClick={() => void handleBroadcastUpdate()}
+            className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              hasUnnotifiedVersion
+                ? 'bg-[#007AFF] hover:bg-[#0066D6] text-white cursor-pointer ios-press'
+                : 'bg-[#F2F2F7] text-[#3C3C43]/60 cursor-not-allowed'
+            }`}
+          >
+            {notifyUpdateBusy ? (
+              <ButtonSpinner />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              {hasUnnotifiedVersion
+                ? `Notify Update v${currentAppVersion}`
+                : `v${currentAppVersion} Notified ✓`}
+            </span>
+          </button>
+        </div>
 
         {/* Navigation Tabs + Primary Action */}
         <div className="flex flex-wrap items-center justify-between gap-3">
