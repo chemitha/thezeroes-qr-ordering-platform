@@ -787,11 +787,11 @@ export function WaiterScreen({
                   >
                     <div>
                       <div className="space-y-1 mb-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="text-2xl font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xl sm:text-2xl font-extrabold text-slate-950 tabular-nums min-w-0 truncate">
                             {locationTitle}
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
                             {order.isSandbox && (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#007AFF] text-white">
                                 TEST
