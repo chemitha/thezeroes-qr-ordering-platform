@@ -1274,7 +1274,9 @@ export function RestaurantAdmin({
     }
   }, []);
 
-  useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent);
+  useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent, () => {
+    void loadWorkspace();
+  });
 
   const handleRunUndo = async () => {
     if (!statusNotice?.onUndo || undoBusy) return;

@@ -530,6 +530,9 @@ export function GuestMenuView({
   useRestaurantSocket(
     { mode: 'guest', restaurantSlug: slug, isSandbox: isSandboxPreview },
     handleWsEvent,
+    () => {
+      void loadMenu();
+    },
   );
 
   const openItemModal = (item: MenuItem) => {

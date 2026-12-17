@@ -252,22 +252,28 @@ export function CashierView({
     return () => window.clearInterval(timer);
   }, [loadAll]);
 
-  useRestaurantSocket({ mode: 'staff', token: session.token }, (event) => {
-    if (event.type === 'restaurant:updated') {
-      setRestaurant(event.payload.restaurant);
+  useRestaurantSocket(
+    { mode: 'staff', token: session.token },
+    (event) => {
+      if (event.type === 'restaurant:updated') {
+        setRestaurant(event.payload.restaurant);
+        void loadAll();
+      } else if (
+        event.type === 'order:created' ||
+        event.type === 'order:updated' ||
+        event.type === 'table_session:closed' ||
+        event.type === 'table_session:updated' ||
+        event.type === 'table_access:requested' ||
+        event.type === 'table_access:approved' ||
+        event.type === 'table_access:denied'
+      ) {
+        void loadAll();
+      }
+    },
+    () => {
       void loadAll();
-    } else if (
-      event.type === 'order:created' ||
-      event.type === 'order:updated' ||
-      event.type === 'table_session:closed' ||
-      event.type === 'table_session:updated' ||
-      event.type === 'table_access:requested' ||
-      event.type === 'table_access:approved' ||
-      event.type === 'table_access:denied'
-    ) {
-      void loadAll();
-    }
-  });
+    },
+  );
 
   const computeSessionBill = (ts: TableSession) => {
     const tbl = tables.find((t) => t.id === ts.tableId);

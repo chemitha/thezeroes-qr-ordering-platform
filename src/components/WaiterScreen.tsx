@@ -288,7 +288,9 @@ export function WaiterScreen({
     [soundEnabled, currentUser.role, currentUser.serviceScope, activeMode, loadData],
   );
 
-  useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent);
+  useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent, () => {
+    void loadData();
+  });
 
   const markServed = async (orderId: string) => {
     setBusyId(orderId);

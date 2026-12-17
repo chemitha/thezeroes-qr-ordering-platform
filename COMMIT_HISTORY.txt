@@ -1,4 +1,5 @@
-﻿v1.9.5 | 2026-12-18 | Make order status transitions idempotent and style WaiterScreen error banner for dark mode
+﻿v1.9.6 | 2026-12-18 | Add adaptive live-sync polling & visibility/online fallback to useRestaurantSocket across Guest, KDS, Waiter, Cashier & Admin
+v1.9.5 | 2026-12-18 | Make order status transitions idempotent and style WaiterScreen error banner for dark mode
 v1.9.4 | 2026-12-18 | Add Helmet headers, scoped rate limiters, DB/session diagnostics, fix closed-session order leak & IosSheet top gap
 1b8597c | 2026-12-17 | Add append-only sync outbox, Store Wi-Fi QR download, and always-on host config
 45e6c3d | 2026-12-17 | Fix GuestMenuView banner/navbar overlap and add spinner to PIN Checking button

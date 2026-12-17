@@ -66,9 +66,13 @@ export function useRestaurantSocket(
     | { mode: 'staff'; token: string }
     | null,
   onEvent: (event: WsEvent) => void,
+  onFallbackSync?: () => void,
+  pollIntervalMs = 3500,
 ): void {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
+  const onFallbackSyncRef = useRef(onFallbackSync);
+  onFallbackSyncRef.current = onFallbackSync;
 
   const modeKey =
     subscription?.mode === 'guest'
@@ -83,8 +87,17 @@ export function useRestaurantSocket(
     let closed = false;
     let ws: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
     let attempt = 0;
     let everOpened = false;
+    let wsOpen = false;
+
+    const triggerFallbackSync = () => {
+      if (closed || wsOpen) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      onFallbackSyncRef.current?.();
+    };
 
     const connect = () => {
       if (closed) return;
@@ -94,6 +107,7 @@ export function useRestaurantSocket(
 
       ws.onopen = () => {
         everOpened = true;
+        wsOpen = true;
         attempt = 0;
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
         if (subscription.mode === 'guest') {
@@ -124,6 +138,7 @@ export function useRestaurantSocket(
       };
 
       ws.onclose = () => {
+        wsOpen = false;
         if (closed) return;
         // On serverless hosts (e.g. Vercel) /ws is unavailable; stop retrying after 2 failed handshakes
         if (!everOpened && attempt >= 2) {
@@ -137,10 +152,36 @@ export function useRestaurantSocket(
 
     connect();
 
+    if (onFallbackSyncRef.current) {
+      pollTimer = setInterval(triggerFallbackSync, Math.max(2000, pollIntervalMs));
+    }
+
+    const handleVisibilityOrOnline = () => {
+      if (closed) return;
+      if (!wsOpen) {
+        onFallbackSyncRef.current?.();
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleVisibilityOrOnline);
+    }
+
     return () => {
       closed = true;
+      wsOpen = false;
       if (retryTimer) clearTimeout(retryTimer);
+      if (pollTimer) clearInterval(pollTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleVisibilityOrOnline);
+      }
       if (ws) ws.close();
     };
-  }, [modeKey]);
+  }, [modeKey, pollIntervalMs]);
 }

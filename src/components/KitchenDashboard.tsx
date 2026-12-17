@@ -270,7 +270,9 @@ export function KitchenDashboard({
     [soundEnabled, currentUser.role, currentUser.serviceScope, activeMode, loadWorkspace],
   );
 
-  useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent);
+  useRestaurantSocket({ mode: 'staff', token: session.token }, handleWsEvent, () => {
+    void loadWorkspace();
+  });
 
   const executeOrderStatus = async (
     orderId: string,
