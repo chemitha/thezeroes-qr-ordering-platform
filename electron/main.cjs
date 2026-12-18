@@ -133,6 +133,7 @@ function createWindow(startupError) {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#0B0B0F',
+    autoHideMenuBar: true,
     title: 'TheZeroes Counter POS',
     icon: getAppIcon(),
     webPreferences: {
@@ -222,6 +223,7 @@ function initAutoUpdater() {
 }
 
 app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
   let startupError = null;
   try {
     await startLocalServer();

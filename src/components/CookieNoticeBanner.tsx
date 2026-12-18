@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Cookie } from 'lucide-react';
+import { isNativeAppShell } from '../utils/appShell';
 
 interface CookieNoticeBannerProps {
   onNavigate: (path: string) => void;
@@ -16,7 +17,7 @@ export function CookieNoticeBanner({ onNavigate }: CookieNoticeBannerProps) {
     }
   });
 
-  if (dismissed) return null;
+  if (dismissed || isNativeAppShell()) return null;
 
   const handleAcknowledge = () => {
     try {
