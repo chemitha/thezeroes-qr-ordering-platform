@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ButtonSpinner } from './ui/ButtonSpinner';
 import { LocalSyncGuardModal } from './LocalSyncGuardModal';
+import { LocalSyncStatusBadge } from './LocalSyncStatusBadge';
 import {
   Archive,
   ArrowDownLeft,
@@ -552,6 +553,11 @@ export function CashierView({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <LocalSyncStatusBadge
+            guard={localSyncGuard}
+            token={session.token}
+            onSynced={loadAll}
+          />
           <OfflineSyncPill />
           {onToggleTheme && <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />}
           <UniversalProfileMenu

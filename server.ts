@@ -8358,6 +8358,39 @@ ${compactItems}`;
     },
   );
 
+  app.post(
+    '/api/local-hub/sync-now',
+    requireAuth(['restaurant_owner', 'kitchen', 'waiter', 'cashier']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const cloudOrigin = (db.cloudHubUrl || process.env.CLOUD_ORIGIN || '')
+        .trim()
+        .replace(/\/+$/, '');
+      const hubSyncKey = (
+        process.env.HUB_SYNC_KEY ||
+        restaurant?.localLanConfig?.hubSyncKey ||
+        ''
+      ).trim();
+      if (!cloudOrigin || !hubSyncKey) {
+        res.status(400).json({ error: 'Cloud Relay URL and Sync Key are not configured yet.' });
+        return;
+      }
+      try {
+        const result = await pullRestaurantFromCloud(cloudOrigin, hubSyncKey);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Cloud sync failed.';
+        const latestDb = loadDb();
+        latestDb.lastCloudSyncError = msg;
+        saveDb(latestDb);
+        res.status(502).json({ error: msg });
+      }
+    },
+  );
+
   app.delete(
     '/api/tenant/games/leaderboard',
     requireAuth(['restaurant_owner']),

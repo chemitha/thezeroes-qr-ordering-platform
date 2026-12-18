@@ -94,6 +94,7 @@ import { InventoryManager } from './InventoryManager';
 import { LocalLanSettingsCard } from './LocalLanSettingsCard';
 import { LocalPayHereSettingsCard } from './LocalPayHereSettingsCard';
 import { LocalSyncGuardModal } from './LocalSyncGuardModal';
+import { LocalSyncStatusBadge } from './LocalSyncStatusBadge';
 import { isLocalhostBrowser } from '../utils/localHostGate';
 import { ZReportPreviewModal } from './ReportPreview';
 import { PushToggleButton } from './PushToggleButton';
@@ -2769,6 +2770,11 @@ export function RestaurantAdmin({
               <span className="xl:hidden">Preview</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </button>
+            <LocalSyncStatusBadge
+              guard={data.localSyncGuard}
+              token={session.token}
+              onSynced={loadWorkspace}
+            />
             <button
               type="button"
               onClick={() => setAdminNotifDrawerOpen(true)}

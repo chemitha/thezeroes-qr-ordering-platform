@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
 import { LocalSyncGuardModal } from './LocalSyncGuardModal';
+import { LocalSyncStatusBadge } from './LocalSyncStatusBadge';
 import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
   calculateFinalBill,
@@ -646,6 +647,11 @@ export function WaiterScreen({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <LocalSyncStatusBadge
+            guard={localSyncGuard}
+            token={session.token}
+            onSynced={loadData}
+          />
           <OfflineSyncPill />
           {onToggleTheme && (
             <ThemeSwitch compact theme={theme} onToggle={onToggleTheme} />

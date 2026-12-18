@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
 import { LocalSyncGuardModal } from './LocalSyncGuardModal';
+import { LocalSyncStatusBadge } from './LocalSyncStatusBadge';
 import {
   canStaffAccessLocation,
   formatElapsedDuration,
@@ -490,6 +491,11 @@ export function KitchenDashboard({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <LocalSyncStatusBadge
+            guard={localSyncGuard}
+            token={session.token}
+            onSynced={loadWorkspace}
+          />
           <OfflineSyncPill />
           {onToggleTheme && (
             <ThemeSwitch
