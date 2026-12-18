@@ -62,6 +62,12 @@ async function startLocalServer() {
   });
 }
 
+function getAppIcon() {
+  const iconPath = path.join(__dirname, '..', 'public', 'icon-512.png');
+  const img = nativeImage.createFromPath(iconPath);
+  return img.isEmpty() ? undefined : img;
+}
+
 function createWindow(startupError) {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -70,6 +76,7 @@ function createWindow(startupError) {
     minHeight: 640,
     backgroundColor: '#0B0B0F',
     title: 'TheZeroes Counter POS',
+    icon: getAppIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -108,7 +115,8 @@ function createWindow(startupError) {
 
 function setupTray() {
   try {
-    const icon = nativeImage.createEmpty();
+    const appIcon = getAppIcon();
+    const icon = appIcon ? appIcon.resize({ width: 16, height: 16 }) : nativeImage.createEmpty();
     tray = new Tray(icon);
     tray.setToolTip('TheZeroes Counter POS & Local Hub');
     tray.setContextMenu(
