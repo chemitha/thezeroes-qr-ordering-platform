@@ -154,7 +154,7 @@ function createWindow(startupError) {
       )}`,
     );
   } else {
-    mainWindow.loadURL(`${getHubUrl()}/cashier`);
+    mainWindow.loadURL(`${getHubUrl()}/login`);
   }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (!url.startsWith(getHubUrl())) {
