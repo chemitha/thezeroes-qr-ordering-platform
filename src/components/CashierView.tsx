@@ -115,6 +115,7 @@ export function CashierView({
       return 'bills';
     }
   });
+  const didMountCashierTabSyncRef = useRef(false);
   const [pickupBusyId, setPickupBusyId] = useState<string | null>(null);
   const [openShift, setOpenShift] = useState<CashShiftRecord | null>(null);
   const [liveSummary, setLiveSummary] = useState<{
@@ -260,6 +261,14 @@ export function CashierView({
     const timer = window.setInterval(() => void loadAll(), 15000);
     return () => window.clearInterval(timer);
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!didMountCashierTabSyncRef.current) {
+      didMountCashierTabSyncRef.current = true;
+      return;
+    }
+    void loadAll();
+  }, [cashierTab, loadAll]);
 
   useRestaurantSocket(
     { mode: 'staff', token: session.token },

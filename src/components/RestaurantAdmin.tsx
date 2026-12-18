@@ -1115,6 +1115,15 @@ export function RestaurantAdmin({
     }
   }, [session.token, handleApiError, newItemCatId]);
 
+  const didMountSectionSyncRef = useRef(false);
+  useEffect(() => {
+    if (!didMountSectionSyncRef.current) {
+      didMountSectionSyncRef.current = true;
+      return;
+    }
+    void loadWorkspace();
+  }, [section, loadWorkspace]);
+
   useEffect(() => {
     if (
       loadedRestaurantIdRef.current &&

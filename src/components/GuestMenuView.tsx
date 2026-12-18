@@ -461,6 +461,17 @@ export function GuestMenuView({
     loadMenu();
   }, [loadMenu]);
 
+  const didMountGuestTabSyncRef = useRef(false);
+  useEffect(() => {
+    if (!didMountGuestTabSyncRef.current) {
+      didMountGuestTabSyncRef.current = true;
+      return;
+    }
+    if (activeTab === 'orders' || activeTab === 'service') {
+      void loadMenu();
+    }
+  }, [activeTab, loadMenu]);
+
   // One-tap room unlock from signed ?invite= check-in QR (strips token from URL immediately)
   useEffect(() => {
     if (isSandboxPreview) return;
