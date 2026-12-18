@@ -20,6 +20,7 @@ import {
 import { formatLkr } from '../shared/orderLogic';
 import type { ReservationFieldConfig, RoomReservation } from '../shared/types';
 import { apiRequest } from '../utils/api';
+import { IosSheet } from './IosSheet';
 
 interface RoomOption {
   id: string;
@@ -139,6 +140,30 @@ export function ReservationsPanel({
 
   // Accidental-close Discard prompt (for Create & Check-In modals)
   const [discardPrompt, setDiscardPrompt] = useState<'create' | 'checkin' | null>(null);
+
+  // Caution action confirmation prompt (Cancel / Check Out / Delete)
+  const [cautionPrompt, setCautionPrompt] = useState<{
+    action: 'cancel' | 'checkout' | 'delete';
+    reservation: RoomReservation;
+  } | null>(null);
+  const [cautionBusy, setCautionBusy] = useState(false);
+
+  const runCautionAction = async () => {
+    if (!cautionPrompt) return;
+    const { action, reservation } = cautionPrompt;
+    try {
+      setCautionBusy(true);
+      if (action === 'cancel') await handleCancel(reservation);
+      else if (action === 'checkout') await handleCheckout(reservation);
+      else if (action === 'delete') await handleDelete(reservation);
+      if (drawerReservation?.id === reservation.id) {
+        setDrawerReservation(null);
+      }
+      setCautionPrompt(null);
+    } finally {
+      setCautionBusy(false);
+    }
+  };
 
   const isCreateDirty =
     formName.trim().length > 0 ||
@@ -650,7 +675,7 @@ export function ReservationsPanel({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleCancel(r)}
+                              onClick={() => setCautionPrompt({ action: 'cancel', reservation: r })}
                               className="h-7 px-2 rounded-full bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-300 hover:bg-red-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                               title="Cancel reservation"
                             >
@@ -661,7 +686,7 @@ export function ReservationsPanel({
                         {r.status === 'checked_in' && (
                           <button
                             type="button"
-                            onClick={() => handleCheckout(r)}
+                            onClick={() => setCautionPrompt({ action: 'checkout', reservation: r })}
                             className="h-7 px-2.5 rounded-full bg-slate-800 dark:bg-white text-white dark:text-slate-950 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <LogOut className="w-3 h-3" />
@@ -671,7 +696,7 @@ export function ReservationsPanel({
                         {(r.status === 'checked_out' || r.status === 'cancelled') && (
                           <button
                             type="button"
-                            onClick={() => handleDelete(r)}
+                            onClick={() => setCautionPrompt({ action: 'delete', reservation: r })}
                             className="h-7 px-2 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 hover:text-red-600 cursor-pointer"
                             title="Archive / remove"
                           >
@@ -688,29 +713,27 @@ export function ReservationsPanel({
         )}
       </div>
 
-      {/* Create Reservation Modal */}
-      {createOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={requestCloseCreate}
-        >
-          <form
-            onSubmit={handleCreate}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-950 dark:text-white">
-                New Room Reservation
-              </h3>
-              <button
-                type="button"
-                onClick={requestCloseCreate}
-                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* Create Reservation Sheet */}
+      <IosSheet
+        open={createOpen}
+        onClose={requestCloseCreate}
+        ariaLabel="New Room Reservation"
+        maxWidthClass="sm:max-w-lg"
+      >
+        <form onSubmit={handleCreate} className="p-5 safe-bottom space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-bold text-slate-950 dark:text-white">
+              New Room Reservation
+            </h3>
+            <button
+              type="button"
+              onClick={requestCloseCreate}
+              aria-label="Close"
+              className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
@@ -837,30 +860,34 @@ export function ReservationsPanel({
               </span>
             </label>
 
-            <div className="flex justify-end gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={requestCloseCreate}
-                className="h-10 px-4 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                className="h-10 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting || !pdpaAccepted}
-                className="h-10 px-5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-40"
+                className="h-10 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-40"
               >
                 {submitting ? 'Creating…' : 'Create & Generate Pass'}
               </button>
             </div>
-          </form>
-        </div>
-      )}
+        </form>
+      </IosSheet>
 
-      {/* One-Time Pass Created Modal */}
-      {createdPass && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-5 text-center space-y-4 shadow-2xl">
+      {/* One-Time Pass Created Sheet */}
+      <IosSheet
+        open={Boolean(createdPass)}
+        onClose={() => setCreatedPass(null)}
+        ariaLabel="One-Time Check-In Pass"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {createdPass && (
+          <div className="p-5 safe-bottom text-center space-y-4">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                 <QrCode className="w-4 h-4" />
@@ -869,6 +896,7 @@ export function ReservationsPanel({
               <button
                 type="button"
                 onClick={() => setCreatedPass(null)}
+                aria-label="Close"
                 className="w-7 h-7 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4 text-slate-700 dark:text-slate-200" />
@@ -929,20 +957,18 @@ export function ReservationsPanel({
               </a>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </IosSheet>
 
-      {/* Verify & Check-In Modal */}
-      {checkInTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={requestCloseCheckIn}
-        >
-          <form
-            onSubmit={handleCheckIn}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-2xl"
-          >
+      {/* Verify & Check-In Sheet */}
+      <IosSheet
+        open={Boolean(checkInTarget)}
+        onClose={requestCloseCheckIn}
+        ariaLabel="Verify and Check In"
+        maxWidthClass="sm:max-w-md"
+      >
+        {checkInTarget && (
+          <form onSubmit={handleCheckIn} className="p-5 safe-bottom space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-950 dark:text-white">
                 Verify &amp; Check In · Room {checkInTarget.roomNumber}
@@ -950,6 +976,7 @@ export function ReservationsPanel({
               <button
                 type="button"
                 onClick={requestCloseCheckIn}
+                aria-label="Close"
                 className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4 text-slate-700 dark:text-slate-200" />
@@ -985,31 +1012,36 @@ export function ReservationsPanel({
               <span>I have verified the guest&apos;s physical NIC / Passport</span>
             </label>
 
-            <div className="flex justify-end gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={requestCloseCheckIn}
-                className="h-10 px-4 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                className="h-10 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={checkInBusy || !verifiedIdManually || !verifyInput.trim()}
-                className="h-10 px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                className="h-10 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
                 <KeyRound className="w-3.5 h-3.5" />
-                {checkInBusy ? 'Activating…' : 'Activate Room & Issue PIN'}
+                {checkInBusy ? 'Activating…' : 'Activate Room'}
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </IosSheet>
 
-      {/* Check-In Success Modal */}
-      {checkInSuccess && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-6 text-center space-y-4 shadow-2xl">
+      {/* Check-In Success Sheet */}
+      <IosSheet
+        open={Boolean(checkInSuccess)}
+        onClose={() => setCheckInSuccess(null)}
+        ariaLabel="Room Activated"
+        maxWidthClass="sm:max-w-sm"
+      >
+        {checkInSuccess && (
+          <div className="p-6 safe-bottom text-center space-y-4">
             <CheckCircle2 className="w-10 h-10 mx-auto text-emerald-500" />
             <div>
               <h3 className="text-base font-bold text-slate-950 dark:text-white">
@@ -1060,8 +1092,8 @@ export function ReservationsPanel({
               Done
             </button>
           </div>
-        </div>
-      )}
+        )}
+      </IosSheet>
 
       {/* Reservation Detail Slide-Over Drawer */}
       {drawerReservation && (
@@ -1246,10 +1278,9 @@ export function ReservationsPanel({
               ) : drawerReservation.status === 'checked_in' ? (
                 <button
                   type="button"
-                  onClick={async () => {
-                    await handleCheckout(drawerReservation);
-                    setDrawerReservation(null);
-                  }}
+                  onClick={() =>
+                    setCautionPrompt({ action: 'checkout', reservation: drawerReservation })
+                  }
                   className="h-10 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -1269,37 +1300,97 @@ export function ReservationsPanel({
         </div>
       )}
 
-      {/* Discard / Cancel Confirmation Prompt (Equal Buttons) */}
-      {discardPrompt && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-5 text-center space-y-4 shadow-2xl">
+      {/* Discard / Cancel Confirmation Sheet (Equal Buttons) */}
+      <IosSheet
+        open={Boolean(discardPrompt)}
+        onClose={() => setDiscardPrompt(null)}
+        ariaLabel="Discard unsaved changes"
+        maxWidthClass="sm:max-w-xs"
+      >
+        <div className="p-5 safe-bottom text-center space-y-4">
+          <div>
+            <h4 className="text-sm font-bold text-slate-950 dark:text-white">
+              Discard unsaved changes?
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Everything you entered will be lost if you close now.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDiscardPrompt(null)}
+              className="h-10 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-900 dark:text-white text-xs font-semibold cursor-pointer"
+            >
+              Keep Editing
+            </button>
+            <button
+              type="button"
+              onClick={confirmDiscard}
+              className="h-10 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      </IosSheet>
+
+      {/* Caution Action Confirmation Sheet (Cancel / Check Out / Delete) */}
+      <IosSheet
+        open={Boolean(cautionPrompt)}
+        onClose={() => !cautionBusy && setCautionPrompt(null)}
+        ariaLabel="Confirm action"
+        maxWidthClass="sm:max-w-xs"
+      >
+        {cautionPrompt && (
+          <div className="p-5 safe-bottom text-center space-y-4">
             <div>
               <h4 className="text-sm font-bold text-slate-950 dark:text-white">
-                Discard unsaved changes?
+                {cautionPrompt.action === 'cancel'
+                  ? `Cancel Room ${cautionPrompt.reservation.roomNumber} reservation?`
+                  : cautionPrompt.action === 'checkout'
+                    ? `Check out Room ${cautionPrompt.reservation.roomNumber}?`
+                    : `Remove archived record?`}
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Everything you entered will be lost if you close now.
+                {cautionPrompt.action === 'cancel'
+                  ? `${cautionPrompt.reservation.guestName}'s one-time check-in QR will be invalidated immediately.`
+                  : cautionPrompt.action === 'checkout'
+                    ? `${cautionPrompt.reservation.guestName} will be marked as checked out.`
+                    : `This removes ${cautionPrompt.reservation.guestName}'s reservation record from the register.`}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setDiscardPrompt(null)}
-                className="h-10 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-900 dark:text-white text-xs font-semibold cursor-pointer"
+                disabled={cautionBusy}
+                onClick={() => setCautionPrompt(null)}
+                className="h-10 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-900 dark:text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                Keep Editing
+                Keep
               </button>
               <button
                 type="button"
-                onClick={confirmDiscard}
-                className="h-10 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                disabled={cautionBusy}
+                onClick={() => void runCautionAction()}
+                className={`h-10 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                  cautionPrompt.action === 'checkout'
+                    ? 'bg-slate-900 dark:bg-white dark:text-slate-950 hover:opacity-90'
+                    : 'bg-red-600 hover:bg-red-700'
+                }`}
               >
-                Discard
+                {cautionBusy
+                  ? 'Working…'
+                  : cautionPrompt.action === 'cancel'
+                    ? 'Cancel Booking'
+                    : cautionPrompt.action === 'checkout'
+                      ? 'Check Out'
+                      : 'Remove'}
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </IosSheet>
     </div>
   );
 }
