@@ -37,7 +37,37 @@ function waitForServer(timeoutMs = 20000) {
   });
 }
 
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
+function isServerAlreadyRunning() {
+  return new Promise((resolve) => {
+    const req = http.get(`${HUB_URL}/api/health`, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('error', () => resolve(false));
+    req.setTimeout(500, () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
 async function startLocalServer() {
+  if (await isServerAlreadyRunning()) {
+    return;
+  }
   const rootDir = path.resolve(__dirname, '..');
   if (app.isPackaged) {
     const userDataDir = app.getPath('userData');
