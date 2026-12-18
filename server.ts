@@ -426,6 +426,61 @@ function stripReservationSecrets(r: RoomReservation): Omit<RoomReservation, 'pas
   return safe;
 }
 
+const ROOM_INVITE_TTL_SECONDS = 900; // 15 minutes
+function getRoomInviteSecret(): string {
+  return process.env.SESSION_SECRET || 'thezeroes-reservation-hmac-fallback';
+}
+
+function signRoomInviteToken(payload: {
+  sessionId: string;
+  restaurantId: string;
+  tableId: string;
+  ttlSeconds?: number;
+}): string {
+  const body = Buffer.from(
+    JSON.stringify({
+      sid: payload.sessionId,
+      rid: payload.restaurantId,
+      tid: payload.tableId,
+      exp: Date.now() + (payload.ttlSeconds ?? ROOM_INVITE_TTL_SECONDS) * 1000,
+    }),
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getRoomInviteSecret())
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyRoomInviteToken(
+  token: string,
+): { sessionId: string; restaurantId: string; tableId: string } | null {
+  const parts = String(token ?? '').trim().split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
+  const expected = crypto
+    .createHmac('sha256', getRoomInviteSecret())
+    .update(body)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
+      sid?: string;
+      rid?: string;
+      tid?: string;
+      exp?: number;
+    };
+    if (!parsed.sid || !parsed.rid || !parsed.tid || !parsed.exp) return null;
+    if (Date.now() > parsed.exp) return null;
+    return { sessionId: parsed.sid, restaurantId: parsed.rid, tableId: parsed.tid };
+  } catch {
+    return null;
+  }
+}
+
 interface ParsedIcalEvent {
   uid: string;
   summary: string;
@@ -8082,7 +8137,7 @@ ${compactItems}`;
   app.post(
     '/api/tenant/reservations/:id/checkin',
     requireAuth(['restaurant_owner', 'cashier']),
-    (req: AuthedRequest, res) => {
+    async (req: AuthedRequest, res) => {
       const restaurantId = getAuthedRestaurantId(req, res);
       if (!restaurantId) return;
       const db = loadDb();
@@ -8165,13 +8220,93 @@ ${compactItems}`;
         type: 'table_session:updated',
         payload: { session },
       });
+
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const room = db.tables.find((t) => t.id === target.tableId && t.restaurantId === restaurantId);
+      let roomAccessUrl: string | undefined;
+      let roomAccessQrDataUrl: string | undefined;
+      if (restaurant && room?.qrCodeToken) {
+        const inviteToken = signRoomInviteToken({
+          sessionId: session.id,
+          restaurantId,
+          tableId: room.id,
+          ttlSeconds: ROOM_INVITE_TTL_SECONDS,
+        });
+        const baseOrigin = resolvePublicAppOrigin(req, db);
+        roomAccessUrl = `${baseOrigin}/menu/${restaurant.slug}/${room.qrCodeToken}?invite=${encodeURIComponent(inviteToken)}`;
+        roomAccessQrDataUrl = await QRCode.toDataURL(roomAccessUrl, {
+          width: 260,
+          margin: 2,
+          color: { dark: '#0F172A', light: '#FFFFFF' },
+        });
+      }
+
       res.json({
         reservation: stripReservationSecrets(target),
         session,
         pinCode: session.code,
+        roomAccessUrl,
+        roomAccessQrDataUrl,
+        inviteExpiresInSeconds: ROOM_INVITE_TTL_SECONDS,
       });
     },
   );
+
+  // One-tap room unlock via short-lived HMAC-signed ?invite= token (no raw PIN in URL)
+  app.post('/api/public/verify-room-invite', pinVerifyLimiter, async (req, res) => {
+    const { slug, tableCode, guestDeviceId, inviteToken } = req.body as {
+      slug?: string;
+      tableCode?: string;
+      guestDeviceId?: string;
+      inviteToken?: string;
+    };
+    const devId = typeof guestDeviceId === 'string' ? guestDeviceId.trim().slice(0, 80) : '';
+    if (!slug || !tableCode || !devId || !inviteToken) {
+      res.status(400).json({ error: 'Missing invite verification fields.' });
+      return;
+    }
+    const claims = verifyRoomInviteToken(inviteToken);
+    if (!claims) {
+      res.status(403).json({ error: 'This quick-access QR link has expired or is invalid. Please enter your 4-digit room PIN.' });
+      return;
+    }
+    const db = loadDb();
+    const restaurant = db.restaurants.find((r) => r.slug === slug && r.id === claims.restaurantId);
+    const table = restaurant
+      ? db.tables.find(
+          (t) =>
+            t.id === claims.tableId &&
+            t.restaurantId === restaurant.id &&
+            matchesQrLocationToken(t, tableCode),
+        )
+      : undefined;
+    const session = restaurant && table
+      ? db.tableSessions.find(
+          (s) =>
+            s.id === claims.sessionId &&
+            s.restaurantId === restaurant.id &&
+            s.tableId === table.id &&
+            s.status === 'active',
+        )
+      : undefined;
+    if (!restaurant || !table || !session) {
+      res.status(404).json({ error: 'Active room session not found for this quick-access QR.' });
+      return;
+    }
+    if (!Array.isArray(session.verifiedDeviceIds)) {
+      session.verifiedDeviceIds = [];
+    }
+    if (!session.verifiedDeviceIds.includes(devId)) {
+      session.verifiedDeviceIds.push(devId);
+      saveDb(db);
+      await flushDb();
+      broadcastToRestaurant(restaurant.id, {
+        type: 'table_session:updated',
+        payload: { session },
+      });
+    }
+    res.json({ verified: true, sessionId: session.id, tableNumber: table.number });
+  });
 
   app.post(
     '/api/tenant/reservations/:id/checkout',

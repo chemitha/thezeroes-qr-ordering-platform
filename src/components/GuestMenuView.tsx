@@ -461,6 +461,35 @@ export function GuestMenuView({
     loadMenu();
   }, [loadMenu]);
 
+  // One-tap room unlock from signed ?invite= check-in QR (strips token from URL immediately)
+  useEffect(() => {
+    if (isSandboxPreview) return;
+    const params = new URLSearchParams(window.location.search);
+    const inviteToken = params.get('invite');
+    if (!inviteToken) return;
+    params.delete('invite');
+    const qs = params.toString();
+    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', cleanUrl);
+    let cancelled = false;
+    (async () => {
+      try {
+        await apiRequest('/api/public/verify-room-invite', {
+          method: 'POST',
+          body: { slug, tableCode, guestDeviceId, inviteToken },
+        });
+        if (!cancelled) {
+          await loadMenu();
+        }
+      } catch {
+        // Invalid or expired invite falls back cleanly to normal PIN prompt
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, tableCode, guestDeviceId, isSandboxPreview, loadMenu]);
+
   const handleWsEvent = useCallback(
     (event: WsEvent) => {
       if (!data) return;

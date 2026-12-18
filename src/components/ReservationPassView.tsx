@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BedDouble, CheckCircle2, Clock, MapPin, ShieldCheck, XCircle } from 'lucide-react';
+import { BedDouble, Check, CheckCircle2, Clock, Copy, MapPin, ShieldCheck, XCircle } from 'lucide-react';
 import { formatLkr } from '../shared/orderLogic';
 import type { ReservationStatus } from '../shared/types';
 import { apiRequest } from '../utils/api';
@@ -22,6 +22,18 @@ export function ReservationPassView({ token }: { token: string }) {
   const [data, setData] = useState<PublicReservationPass | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyCode = async () => {
+    if (!data?.passCode) return;
+    try {
+      await navigator.clipboard.writeText(data.passCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -145,8 +157,28 @@ export function ReservationPassView({ token }: { token: string }) {
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Backup Check-In Code
                 </div>
-                <div className="mt-0.5 font-mono text-2xl font-bold tracking-[0.22em] text-slate-950 dark:text-white">
-                  {data.passCode}
+                <div className="mt-1 flex items-center justify-center gap-2">
+                  <span className="font-mono text-2xl font-bold tracking-[0.22em] text-slate-950 dark:text-white">
+                    {data.passCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    aria-label="Copy backup check-in code"
+                    className="h-8 px-2.5 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        Copy
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
 

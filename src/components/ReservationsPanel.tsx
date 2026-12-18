@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   LogOut,
   Printer,
@@ -42,6 +44,9 @@ interface CreatedPassModalState {
 interface CheckInSuccessState {
   reservation: RoomReservation;
   pinCode: string;
+  roomAccessUrl?: string;
+  roomAccessQrDataUrl?: string;
+  inviteExpiresInSeconds?: number;
 }
 
 const STATUS_BADGE: Record<RoomReservation['status'], string> = {
@@ -117,6 +122,7 @@ export function ReservationsPanel({
   const [verifiedIdManually, setVerifiedIdManually] = useState(false);
   const [checkInBusy, setCheckInBusy] = useState(false);
   const [checkInSuccess, setCheckInSuccess] = useState<CheckInSuccessState | null>(null);
+  const [revealedCodes, setRevealedCodes] = useState<Record<string, boolean>>({});
 
   const loadReservations = useCallback(async () => {
     try {
@@ -211,7 +217,13 @@ export function ReservationsPanel({
     try {
       setCheckInBusy(true);
       setError('');
-      const res = await apiRequest<{ reservation: RoomReservation; pinCode: string }>(
+      const res = await apiRequest<{
+        reservation: RoomReservation;
+        pinCode: string;
+        roomAccessUrl?: string;
+        roomAccessQrDataUrl?: string;
+        inviteExpiresInSeconds?: number;
+      }>(
         `/api/tenant/reservations/${checkInTarget.id}/checkin`,
         {
           method: 'POST',
@@ -225,7 +237,13 @@ export function ReservationsPanel({
       setCheckInTarget(null);
       setVerifyInput('');
       setVerifiedIdManually(false);
-      setCheckInSuccess({ reservation: res.reservation, pinCode: res.pinCode });
+      setCheckInSuccess({
+        reservation: res.reservation,
+        pinCode: res.pinCode,
+        roomAccessUrl: res.roomAccessUrl,
+        roomAccessQrDataUrl: res.roomAccessQrDataUrl,
+        inviteExpiresInSeconds: res.inviteExpiresInSeconds,
+      });
       await loadReservations();
       onChanged?.();
     } catch (err) {
@@ -487,8 +505,31 @@ export function ReservationsPanel({
                     <td className="py-3 px-4 font-mono tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
                       {formatLkr(r.advancePaidLkr)}
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold tracking-wider text-slate-800 dark:text-slate-200">
-                      {r.passCode}
+                    <td className="py-3 px-4 font-mono font-bold tracking-wider text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>
+                          {revealedCodes[r.id]
+                            ? r.passCode
+                            : `•••${r.passCode.slice(-3)}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRevealedCodes((prev) => ({
+                              ...prev,
+                              [r.id]: !prev[r.id],
+                            }))
+                          }
+                          aria-label={revealedCodes[r.id] ? 'Hide backup code' : 'Reveal backup code'}
+                          className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                          {revealedCodes[r.id] ? (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${STATUS_BADGE[r.status]}`}>
@@ -751,8 +792,19 @@ export function ReservationsPanel({
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 6-Character Backup Code
               </div>
-              <div className="mt-0.5 font-mono text-xl font-bold tracking-[0.2em] text-slate-950 dark:text-white">
-                {createdPass.reservation.passCode}
+              <div className="mt-1 flex items-center justify-center gap-2">
+                <span className="font-mono text-xl font-bold tracking-[0.2em] text-slate-950 dark:text-white">
+                  {createdPass.reservation.passCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(createdPass.reservation.passCode, 'Backup code')}
+                  aria-label="Copy backup code"
+                  className="h-7 px-2 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" />
+                  Copy
+                </button>
               </div>
             </div>
 
@@ -860,11 +912,40 @@ export function ReservationsPanel({
                 Room {checkInSuccess.reservation.roomNumber} Activated
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Share this 4-digit Room Service PIN with {checkInSuccess.reservation.guestName}
+                {checkInSuccess.roomAccessQrDataUrl
+                  ? 'Have the guest scan once for instant access (no PIN typing) or share the 4-digit PIN below.'
+                  : `Share this 4-digit Room Service PIN with ${checkInSuccess.reservation.guestName}`}
               </p>
             </div>
-            <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 py-4">
-              <div className="font-mono text-4xl font-bold tracking-[0.25em] text-emerald-700 dark:text-emerald-300">
+            {checkInSuccess.roomAccessQrDataUrl && (
+              <div className="space-y-2">
+                <div className="mx-auto w-fit rounded-2xl bg-white p-3 border border-slate-200 shadow-xs">
+                  <img
+                    src={checkInSuccess.roomAccessQrDataUrl}
+                    alt="Quick room access QR"
+                    className="w-44 h-44"
+                  />
+                </div>
+                <div className="flex items-center justify-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>Signed one-tap link · expires in {Math.round((checkInSuccess.inviteExpiresInSeconds ?? 900) / 60)} min</span>
+                  {checkInSuccess.roomAccessUrl && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(checkInSuccess.roomAccessUrl!, 'Quick room link')}
+                      className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3 h-3" />
+                      Copy
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 py-3.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700/80 dark:text-emerald-300/80 mb-0.5">
+                Fallback Room Service PIN
+              </div>
+              <div className="font-mono text-3xl font-bold tracking-[0.25em] text-emerald-700 dark:text-emerald-300">
                 {checkInSuccess.pinCode}
               </div>
             </div>
