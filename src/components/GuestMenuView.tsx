@@ -266,6 +266,12 @@ export function GuestMenuView({
   const [billOptionsOpen, setBillOptionsOpen] = useState(false);
   const [postPaymentStage, setPostPaymentStage] = useState<'thank_you' | 'farewell_hub' | null>(null);
   const [settledReceipt, setSettledReceipt] = useState<SettledReceiptSnapshot | null>(null);
+  const prevVerifiedSessionRef = useRef<{
+    sessionId: string;
+    restaurant: PublicMenuResponse['restaurant'];
+    table: PublicMenuResponse['table'];
+    orders: Order[];
+  } | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !payhereBanner) return;
@@ -393,6 +399,53 @@ export function GuestMenuView({
         `/api/public/menu/${encodeURIComponent(slug)}/${encodeURIComponent(tableCode)}?${params.toString()}`,
         isSandboxPreview && sandboxAuthToken ? { token: sandboxAuthToken } : undefined,
       );
+      if (res.tableSession.verified && res.tableSession.sessionId) {
+        const nonCancelled = res.orders.filter((o) => o.status !== 'cancelled');
+        if (nonCancelled.length > 0) {
+          prevVerifiedSessionRef.current = {
+            sessionId: res.tableSession.sessionId,
+            restaurant: res.restaurant,
+            table: res.table,
+            orders: nonCancelled,
+          };
+        }
+      } else if (
+        !res.tableSession.hasActiveSession &&
+        prevVerifiedSessionRef.current &&
+        !embeddedInSandbox
+      ) {
+        const prev = prevVerifiedSessionRef.current;
+        prevVerifiedSessionRef.current = null;
+        const isRm = normalizeLocationType(prev.table.locationType, prev.table.number) === 'room';
+        const foodSub = prev.orders.reduce((s, o) => s + o.subtotal, 0);
+        const snapBill = calculateFinalBill({
+          foodSubtotal: foodSub,
+          isRoom: isRm,
+          roomRateLkr: prev.table.roomRateLkr ?? 0,
+          roomRateUnit: prev.table.roomRateUnit ?? 'per_night',
+          nights: 1,
+          serviceChargePercent: prev.restaurant.billingConfig?.serviceChargePercent ?? 0,
+          vatPercent: prev.restaurant.billingConfig?.vatPercent ?? 0,
+          applyServiceChargeToRooms:
+            prev.restaurant.billingConfig?.applyServiceChargeToRooms !== false,
+        });
+        setSettledReceipt({
+          restaurantName: prev.restaurant.name,
+          address: prev.restaurant.address,
+          locationLabel: isRm ? `Room ${prev.table.number}` : `Table ${prev.table.number}`,
+          bill: snapBill,
+          items: prev.orders.flatMap((o) =>
+            o.items.map((it) => ({
+              name: it.name,
+              quantity: it.quantity,
+              lineTotal: it.lineTotal,
+            })),
+          ),
+          settledAt: new Date().toISOString(),
+        });
+        setBillOptionsOpen(false);
+        setPostPaymentStage('thank_you');
+      }
       setData(res);
       saveOfflineLanProfile(res.restaurant);
       setError(null);

@@ -1690,6 +1690,7 @@ export function loadDb(): DatabaseState {
 export function saveDb(state: DatabaseState): void {
   cachedState = state;
   if (isPgConfigured()) {
+    lastPgRefreshMs = Date.now();
     void enqueuePgWrite(state);
     return;
   }
