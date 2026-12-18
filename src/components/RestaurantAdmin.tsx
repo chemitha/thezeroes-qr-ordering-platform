@@ -3178,7 +3178,7 @@ export function RestaurantAdmin({
                                 </span>
                                 <IosSwitch
                                   checked={!item.soldOut}
-                                  onToggle={() => void handleToggleSoldOut(item)}
+                                  onToggle={() => handleToggleSoldOut(item)}
                                   ariaLabel={`Toggle availability for ${item.name}`}
                                 />
                                 <button
@@ -4521,7 +4521,7 @@ export function RestaurantAdmin({
                       onToggle={() => {
                         const nextVal = data.restaurant.billingConfig?.allowWaiterBillSettle === false;
                         setBillingBusy(true);
-                        void apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                        return apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
                           method: 'PATCH',
                           token: session.token,
                           body: { billingConfig: { allowWaiterBillSettle: nextVal } },
@@ -4555,7 +4555,7 @@ export function RestaurantAdmin({
                       onToggle={() => {
                         const nextVal = data.restaurant.billingConfig?.allowCashierBillSettle === false;
                         setBillingBusy(true);
-                        void apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                        return apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
                           method: 'PATCH',
                           token: session.token,
                           body: { billingConfig: { allowCashierBillSettle: nextVal } },
@@ -4592,14 +4592,14 @@ export function RestaurantAdmin({
                   </div>
                   <IosSwitch
                     checked={printerForm.enabled}
-                    disabled={printerBusy}
+                    loading={printerBusy}
                     ariaLabel="Enable Thermal Printer Integration"
                     onToggle={() => {
                       const nextEnabled = !printerForm.enabled;
                       const nextConfig = { ...printerForm, enabled: nextEnabled };
                       setPrinterForm(nextConfig);
                       setPrinterBusy(true);
-                      void apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                      return apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
                         method: 'PATCH',
                         token: session.token,
                         body: { printerConfig: nextConfig },
@@ -4876,9 +4876,9 @@ export function RestaurantAdmin({
                     </span>
                     <IosSwitch
                       checked={data.restaurant.gamesEnabled !== false}
-                      disabled={gamesBusy}
+                      loading={gamesBusy}
                       ariaLabel="Toggle Table Games in Guest Menu"
-                      onToggle={() => void handleToggleGames(data.restaurant.gamesEnabled === false)}
+                      onToggle={() => handleToggleGames(data.restaurant.gamesEnabled === false)}
                     />
                   </div>
                 </div>
