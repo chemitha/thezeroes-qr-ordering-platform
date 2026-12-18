@@ -10136,12 +10136,13 @@ ${compactItems}`;
   return app;
 }
 
-async function startServer(): Promise<void> {
+export async function startServer(): Promise<void> {
   await initDb({ forceRefresh: true });
   const app = createApiApp();
 
   // Vite dev middleware or static dist serving
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd =
+    process.env.NODE_ENV === 'production' || Boolean(process.env.THEZEROES_DIST_DIR);
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -10150,7 +10151,9 @@ async function startServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
+    const distDir = process.env.THEZEROES_DIST_DIR
+      ? path.resolve(process.env.THEZEROES_DIST_DIR)
+      : path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -10388,7 +10391,7 @@ async function startServer(): Promise<void> {
   });
 }
 
-if (process.env.VERCEL !== '1') {
+if (process.env.VERCEL !== '1' && process.env.THEZEROES_EMBEDDED !== '1') {
   startServer().catch((err) => {
     console.error('Failed to start server:', err);
     process.exit(1);

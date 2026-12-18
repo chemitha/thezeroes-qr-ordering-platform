@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, Tray, shell, nativeImage } = require('electron');
 const path = require('node:path');
 const http = require('node:http');
+const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -36,8 +37,22 @@ function waitForServer(timeoutMs = 20000) {
   });
 }
 
-function startLocalServer() {
+async function startLocalServer() {
   const rootDir = path.resolve(__dirname, '..');
+  if (app.isPackaged) {
+    const userDataDir = app.getPath('userData');
+    process.chdir(userDataDir);
+    process.env.NODE_ENV = 'production';
+    process.env.LOCAL_HUB_MODE = 'true';
+    process.env.THEZEROES_EMBEDDED = '1';
+    process.env.THEZEROES_DIST_DIR = path.join(rootDir, 'dist');
+    process.env.PORT = String(PORT);
+    const serverBundle = path.join(rootDir, 'dist-server', 'server.mjs');
+    const mod = await import(pathToFileURL(serverBundle).href);
+    await mod.startServer();
+    return;
+  }
+
   const tsxCli = path.join(rootDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
   const serverEntry = path.join(rootDir, 'server.ts');
   serverProc = spawn(process.execPath, [tsxCli, serverEntry, '--local-hub'], {
@@ -47,12 +62,13 @@ function startLocalServer() {
   });
 }
 
-function createWindow() {
+function createWindow(startupError) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 960,
     minHeight: 640,
+    backgroundColor: '#0B0B0F',
     title: 'TheZeroes Counter POS',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -61,7 +77,19 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadURL(`${HUB_URL}/cashier`);
+  if (startupError) {
+    const msg = String(startupError instanceof Error ? startupError.message : startupError)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    mainWindow.loadURL(
+      `data:text/html;charset=utf-8,${encodeURIComponent(
+        `<!doctype html><html><body style="margin:0;background:#0b0b0f;color:#fff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px"><div style="max-width:520px;background:#1c1c1e;border:1px solid rgba(255,255,255,0.12);border-radius:16px;padding:24px"><h2 style="margin:0 0 8px;color:#ff453a">Local POS Server Error</h2><p style="margin:0 0 12px;color:#b4b4bd;font-size:14px">Could not start the embedded Counter POS server.</p><pre style="margin:0;padding:12px;background:#000;border-radius:10px;color:#ff9f9a;font-size:12px;white-space:pre-wrap">${msg}</pre></div></body></html>`,
+      )}`,
+    );
+  } else {
+    mainWindow.loadURL(`${HUB_URL}/cashier`);
+  }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (!url.startsWith(HUB_URL)) {
       shell.openExternal(url);
@@ -128,13 +156,15 @@ function initAutoUpdater() {
 }
 
 app.whenReady().then(async () => {
-  startLocalServer();
+  let startupError = null;
   try {
+    await startLocalServer();
     await waitForServer();
   } catch (err) {
     console.error(err);
+    startupError = err;
   }
-  createWindow();
+  createWindow(startupError);
   setupTray();
   initAutoUpdater();
 });
