@@ -166,12 +166,29 @@ export function LoginModal({
           }
         },
       });
-      googleBtnRef.current.innerHTML = '';
-      g.accounts.id.renderButton(googleBtnRef.current, {
-        theme: 'outline',
-        size: 'large',
-        width: '100%',
-        text: 'continue_with',
+      const renderGsiButton = () => {
+        if (!googleBtnRef.current || !g?.accounts?.id) return;
+        const isDark = document.documentElement.classList.contains('dark');
+        const targetWidth = Math.min(
+          400,
+          Math.max(240, Math.floor(googleBtnRef.current.clientWidth || 340)),
+        );
+        googleBtnRef.current.innerHTML = '';
+        g.accounts.id.renderButton(googleBtnRef.current, {
+          theme: isDark ? 'filled_black' : 'outline',
+          shape: 'pill',
+          size: 'large',
+          width: targetWidth,
+          text: 'continue_with',
+          logo_alignment: 'left',
+        });
+      };
+
+      renderGsiButton();
+      const observer = new MutationObserver(renderGsiButton);
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class'],
       });
       return true;
     };
