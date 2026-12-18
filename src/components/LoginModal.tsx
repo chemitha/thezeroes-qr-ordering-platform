@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, CheckCircle2, Lock, Mail } from 'lucide-react';
 import { ApiError, apiRequest } from '../utils/api';
+import { isNativeAppShell } from '../utils/appShell';
 import type { AuthSession } from '../shared/types';
 import { PasswordInput } from './ui/PasswordInput';
 import { WebAuthnPasskeyPrompt } from './ui/WebAuthnPasskeyPrompt';
@@ -340,14 +341,16 @@ export function LoginModal({
   return (
     <div className="min-h-screen bg-[#F2F2F7] flex flex-col justify-center px-5 sm:px-6 py-12">
       <div className="max-w-4xl w-full mx-auto">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-white ios-shadow-card text-xs font-semibold text-black hover:bg-white/80 mb-6 cursor-pointer ios-press"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Portal
-        </button>
+        {!isNativeAppShell() && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-white ios-shadow-card text-xs font-semibold text-black hover:bg-white/80 mb-6 cursor-pointer ios-press"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Portal
+          </button>
+        )}
 
         <div className={`bg-white rounded-[24px] ios-shadow-card overflow-hidden grid ${demoMode ? 'md:grid-cols-12' : 'max-w-lg mx-auto'}`}>
           <div className={`${demoMode ? 'md:col-span-7' : ''} p-8`}>
@@ -681,20 +684,9 @@ export function LoginModal({
               </form>
             )}
 
-            {!unlockTokenParam && (
+            {!unlockTokenParam && googleClientId && (
               <div className="mt-5 pt-4 border-t border-slate-200">
-                {googleClientId ? (
-                  <div ref={googleBtnRef} className="w-full flex justify-center" />
-                ) : (
-                  <div className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-center">
-                    <p className="text-xs font-medium text-slate-700">
-                      Google Sign-In ready
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Add <span className="font-mono">VITE_GOOGLE_CLIENT_ID</span> to <span className="font-mono">.env</span> to enable one-tap Google login for verified staff emails.
-                    </p>
-                  </div>
-                )}
+                <div ref={googleBtnRef} className="w-full flex justify-center" />
               </div>
             )}
 
