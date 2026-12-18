@@ -70,7 +70,10 @@ import type {
   OrderStatus,
   PaymentMethod,
   PublicTableSessionState,
+  ReservationFieldConfig,
+  ReservationStatus,
   Restaurant,
+  RoomReservation,
   SaNotificationKind,
   SelectedOption,
   ServiceLocationType,
@@ -392,6 +395,99 @@ function resolvePublicAppOrigin(req: Request, db: { platformConfig?: { publicApp
   const protocol =
     req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
   return `${protocol}://${host}`;
+}
+
+const PASS_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function generateReservationPassCode(): string {
+  let code = '';
+  const bytes = crypto.randomBytes(6);
+  for (let i = 0; i < 6; i += 1) {
+    code += PASS_CODE_CHARS[bytes[i] % PASS_CODE_CHARS.length];
+  }
+  return code;
+}
+
+function generateReservationPassToken(): string {
+  const nonce = crypto.randomBytes(20).toString('hex');
+  const sig = crypto
+    .createHmac('sha256', process.env.SESSION_SECRET || 'thezeroes-reservation-hmac-fallback')
+    .update(nonce)
+    .digest('hex')
+    .slice(0, 24);
+  return `${nonce}.${sig}`;
+}
+
+function hashReservationToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken.trim()).digest('hex');
+}
+
+function stripReservationSecrets(r: RoomReservation): Omit<RoomReservation, 'passTokenHash'> {
+  const { passTokenHash: _drop, ...safe } = r;
+  return safe;
+}
+
+interface ParsedIcalEvent {
+  uid: string;
+  summary: string;
+  dtStart: string;
+  dtEnd: string;
+}
+
+function parseIcalDate(raw: string): string {
+  const cleaned = raw.trim();
+  if (/^\d{8}$/.test(cleaned)) {
+    const y = cleaned.slice(0, 4);
+    const m = cleaned.slice(4, 6);
+    const d = cleaned.slice(6, 8);
+    return `${y}-${m}-${d}T14:00:00.000Z`;
+  }
+  if (/^\d{8}T\d{6}Z?$/i.test(cleaned)) {
+    const y = cleaned.slice(0, 4);
+    const m = cleaned.slice(4, 6);
+    const d = cleaned.slice(6, 8);
+    const hh = cleaned.slice(9, 11);
+    const mm = cleaned.slice(11, 13);
+    const ss = cleaned.slice(13, 15);
+    return `${y}-${m}-${d}T${hh}:${mm}:${ss}.000Z`;
+  }
+  const parsed = new Date(cleaned);
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+}
+
+function parseIcalEvents(icsText: string): ParsedIcalEvent[] {
+  const unfolded = icsText.replace(/\r?\n[ \t]/g, '');
+  const lines = unfolded.split(/\r?\n/);
+  const events: ParsedIcalEvent[] = [];
+  let current: Partial<ParsedIcalEvent> | null = null;
+  for (const line of lines) {
+    if (line === 'BEGIN:VEVENT') {
+      current = {};
+      continue;
+    }
+    if (line === 'END:VEVENT') {
+      if (current?.uid && current.dtStart && current.dtEnd) {
+        events.push({
+          uid: current.uid,
+          summary: current.summary || 'Booking.com Reservation',
+          dtStart: current.dtStart,
+          dtEnd: current.dtEnd,
+        });
+      }
+      current = null;
+      continue;
+    }
+    if (!current) continue;
+    const colonIdx = line.indexOf(':');
+    if (colonIdx <= 0) continue;
+    const keyPart = line.slice(0, colonIdx).toUpperCase();
+    const value = line.slice(colonIdx + 1).trim();
+    const baseKey = keyPart.split(';')[0];
+    if (baseKey === 'UID') current.uid = value.slice(0, 120);
+    else if (baseKey === 'SUMMARY') current.summary = value.replace(/\\,/g, ',').replace(/\\n/g, ' ').slice(0, 120);
+    else if (baseKey === 'DTSTART') current.dtStart = parseIcalDate(value);
+    else if (baseKey === 'DTEND') current.dtEnd = parseIcalDate(value);
+  }
+  return events;
 }
 
 function broadcastToAll(event: WsEvent): void {
@@ -7595,6 +7691,34 @@ ${compactItems}`;
       if (typeof patch.gamesEnabled === 'boolean') {
         restaurant.gamesEnabled = patch.gamesEnabled;
       }
+      if (typeof patch.reservationsEnabled === 'boolean') {
+        restaurant.reservationsEnabled = patch.reservationsEnabled;
+      }
+      if (patch.reservationConfig && typeof patch.reservationConfig === 'object') {
+        const rc = patch.reservationConfig as Partial<ReservationFieldConfig>;
+        const rawFields = Array.isArray(rc.customFields) ? rc.customFields : [];
+        const customFields = rawFields
+          .filter((f): f is string => typeof f === 'string')
+          .map((f) => f.trim().slice(0, 48))
+          .filter(Boolean)
+          .slice(0, 6);
+        restaurant.reservationConfig = {
+          requirePhone: rc.requirePhone !== false,
+          requireIdRef: rc.requireIdRef !== false,
+          customFields,
+        };
+      }
+      if (typeof patch.bookingIcalUrl === 'string') {
+        const trimmedIcal = patch.bookingIcalUrl.trim();
+        if (!trimmedIcal) {
+          restaurant.bookingIcalUrl = '';
+        } else if (/^https:\/\//i.test(trimmedIcal) && trimmedIcal.length <= 500) {
+          restaurant.bookingIcalUrl = trimmedIcal;
+        } else {
+          res.status(400).json({ error: 'Booking.com iCal URL must start with https://' });
+          return;
+        }
+      }
       if (patch.billingConfig && typeof patch.billingConfig === 'object') {
         const bc = patch.billingConfig;
         const prevBc = restaurant.billingConfig;
@@ -7747,6 +7871,477 @@ ${compactItems}`;
       res.json({ restaurant: clientRestaurant });
     },
   );
+
+  // Hotel Room Reservations & One-Time QR Check-In Pipeline
+  app.get(
+    '/api/tenant/reservations',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Restaurant not found.' });
+        return;
+      }
+      const rooms = db.tables.filter(
+        (t) =>
+          t.restaurantId === restaurantId &&
+          normalizeLocationType(t.locationType, t.number) === 'room',
+      );
+      const reservations = (db.reservations ?? [])
+        .filter((r) => r.restaurantId === restaurantId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .map(stripReservationSecrets);
+      res.json({
+        reservations,
+        rooms: rooms.map((t) => ({ id: t.id, tableNumber: t.number, label: t.label })),
+        reservationsEnabled: Boolean(restaurant.reservationsEnabled),
+        reservationConfig: restaurant.reservationConfig ?? {
+          requirePhone: true,
+          requireIdRef: true,
+          customFields: [],
+        },
+        bookingIcalUrl: restaurant.bookingIcalUrl ?? '',
+      });
+    },
+  );
+
+  app.post(
+    '/api/tenant/reservations',
+    requireAuth(['restaurant_owner', 'cashier']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Restaurant not found.' });
+        return;
+      }
+      const body = req.body as {
+        tableId?: string;
+        guestName?: string;
+        guestPhone?: string;
+        guestIdRef?: string;
+        customValues?: Record<string, string>;
+        checkInAt?: string;
+        checkOutAt?: string;
+        advancePaidLkr?: number;
+        notes?: string;
+        pdpaAccepted?: boolean;
+      };
+      const room = db.tables.find(
+        (t) =>
+          t.restaurantId === restaurantId &&
+          t.id === body.tableId &&
+          normalizeLocationType(t.locationType, t.number) === 'room',
+      );
+      if (!room) {
+        res.status(400).json({ error: 'Please select a valid hotel room.' });
+        return;
+      }
+      const guestName = typeof body.guestName === 'string' ? body.guestName.trim().slice(0, 100) : '';
+      if (guestName.length < 2) {
+        res.status(400).json({ error: 'Guest name is required.' });
+        return;
+      }
+      const cfg = restaurant.reservationConfig ?? {
+        requirePhone: true,
+        requireIdRef: true,
+        customFields: [],
+      };
+      const guestPhone = typeof body.guestPhone === 'string' ? body.guestPhone.trim().slice(0, 40) : '';
+      const guestIdRef = typeof body.guestIdRef === 'string' ? body.guestIdRef.trim().slice(0, 60) : '';
+      if (cfg.requirePhone && !guestPhone) {
+        res.status(400).json({ error: 'Guest phone number is required.' });
+        return;
+      }
+      if (cfg.requireIdRef && !guestIdRef) {
+        res.status(400).json({ error: 'Guest NIC / Passport reference is required.' });
+        return;
+      }
+      const checkInDate = body.checkInAt ? new Date(body.checkInAt) : new Date();
+      const checkOutDate = body.checkOutAt
+        ? new Date(body.checkOutAt)
+        : new Date(checkInDate.getTime() + 86_400_000);
+      if (Number.isNaN(checkInDate.getTime()) || Number.isNaN(checkOutDate.getTime()) || checkOutDate <= checkInDate) {
+        res.status(400).json({ error: 'Check-out must be after check-in.' });
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const rawToken = generateReservationPassToken();
+      const passCode = generateReservationPassCode();
+      const customValues: Record<string, string> = {};
+      if (body.customValues && typeof body.customValues === 'object') {
+        for (const field of cfg.customFields) {
+          const v = body.customValues[field];
+          if (typeof v === 'string' && v.trim()) {
+            customValues[field] = v.trim().slice(0, 120);
+          }
+        }
+      }
+      const reservation: RoomReservation = {
+        id: `res-${crypto.randomBytes(5).toString('hex')}`,
+        restaurantId,
+        tableId: room.id,
+        roomNumber: room.number,
+        source: 'manual',
+        guestName,
+        guestPhone: guestPhone || undefined,
+        guestIdRef: guestIdRef || undefined,
+        customValues: Object.keys(customValues).length > 0 ? customValues : undefined,
+        checkInAt: checkInDate.toISOString(),
+        checkOutAt: checkOutDate.toISOString(),
+        advancePaidLkr: Math.max(0, Math.round(Number(body.advancePaidLkr) || 0)),
+        notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 300) : undefined,
+        status: 'reserved',
+        passCode,
+        passTokenHash: hashReservationToken(rawToken),
+        pdpaAcceptedAt: body.pdpaAccepted ? nowIso : undefined,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      if (!Array.isArray(db.reservations)) db.reservations = [];
+      db.reservations.unshift(reservation);
+      saveDb(db);
+
+      const baseOrigin = resolvePublicAppOrigin(req, db);
+      const passUrl = `${baseOrigin}/reservation/${encodeURIComponent(rawToken)}`;
+      const qrDataUrl = await QRCode.toDataURL(passUrl, {
+        width: 300,
+        margin: 2,
+        color: { dark: '#0F172A', light: '#FFFFFF' },
+      });
+      res.status(201).json({
+        reservation: stripReservationSecrets(reservation),
+        passToken: rawToken,
+        passUrl,
+        qrDataUrl,
+      });
+    },
+  );
+
+  app.patch(
+    '/api/tenant/reservations/:id',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const target = (db.reservations ?? []).find(
+        (r) => r.id === req.params.id && r.restaurantId === restaurantId,
+      );
+      if (!target) {
+        res.status(404).json({ error: 'Reservation not found.' });
+        return;
+      }
+      const patch = req.body as Partial<{
+        guestName: string;
+        guestPhone: string;
+        guestIdRef: string;
+        checkInAt: string;
+        checkOutAt: string;
+        advancePaidLkr: number;
+        notes: string;
+        status: ReservationStatus;
+      }>;
+      if (typeof patch.guestName === 'string' && patch.guestName.trim().length >= 2) {
+        target.guestName = patch.guestName.trim().slice(0, 100);
+      }
+      if (typeof patch.guestPhone === 'string') {
+        target.guestPhone = patch.guestPhone.trim().slice(0, 40) || undefined;
+      }
+      if (typeof patch.guestIdRef === 'string') {
+        target.guestIdRef = patch.guestIdRef.trim().slice(0, 60) || undefined;
+      }
+      if (typeof patch.checkInAt === 'string') {
+        const d = new Date(patch.checkInAt);
+        if (!Number.isNaN(d.getTime())) target.checkInAt = d.toISOString();
+      }
+      if (typeof patch.checkOutAt === 'string') {
+        const d = new Date(patch.checkOutAt);
+        if (!Number.isNaN(d.getTime())) target.checkOutAt = d.toISOString();
+      }
+      if (patch.advancePaidLkr !== undefined) {
+        target.advancePaidLkr = Math.max(0, Math.round(Number(patch.advancePaidLkr) || 0));
+      }
+      if (typeof patch.notes === 'string') {
+        target.notes = patch.notes.trim().slice(0, 300) || undefined;
+      }
+      if (patch.status === 'cancelled' && target.status !== 'checked_out') {
+        target.status = 'cancelled';
+      }
+      target.updatedAt = new Date().toISOString();
+      saveDb(db);
+      res.json({ reservation: stripReservationSecrets(target) });
+    },
+  );
+
+  app.post(
+    '/api/tenant/reservations/:id/checkin',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const target = (db.reservations ?? []).find(
+        (r) => r.id === req.params.id && r.restaurantId === restaurantId,
+      );
+      if (!target) {
+        res.status(404).json({ error: 'Reservation not found.' });
+        return;
+      }
+      if (target.status === 'cancelled') {
+        res.status(409).json({ error: 'This reservation has been cancelled.' });
+        return;
+      }
+      if (target.passUsedAt || target.status === 'checked_in' || target.status === 'checked_out') {
+        res.status(409).json({ error: 'Already used: this reservation check-in pass was already redeemed.' });
+        return;
+      }
+      const { passTokenOrCode, verifiedIdManually } = req.body as {
+        passTokenOrCode?: string;
+        verifiedIdManually?: boolean;
+      };
+      if (!verifiedIdManually) {
+        res.status(400).json({ error: 'Please confirm physical NIC / Passport verification before check-in.' });
+        return;
+      }
+      const rawInput = typeof passTokenOrCode === 'string' ? passTokenOrCode.trim() : '';
+      if (!rawInput) {
+        res.status(400).json({ error: 'Enter the 6-character pass code or scan the reservation QR.' });
+        return;
+      }
+      const codeMatches = rawInput.toUpperCase() === target.passCode.toUpperCase();
+      let tokenMatches = false;
+      if (target.passTokenHash) {
+        let tokenCandidate = rawInput;
+        try {
+          if (rawInput.includes('/reservation/')) {
+            const parts = rawInput.split('/reservation/');
+            tokenCandidate = decodeURIComponent(parts[parts.length - 1].split(/[?#]/)[0]);
+          }
+        } catch {
+          tokenCandidate = rawInput;
+        }
+        tokenMatches = hashReservationToken(tokenCandidate) === target.passTokenHash;
+      }
+      if (!codeMatches && !tokenMatches) {
+        res.status(403).json({ error: 'Invalid check-in code or reservation QR token.' });
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
+      let session = db.tableSessions.find(
+        (s) => s.restaurantId === restaurantId && s.tableId === target.tableId && s.status === 'active',
+      );
+      if (!session) {
+        session = {
+          id: `tsess-${crypto.randomBytes(5).toString('hex')}`,
+          restaurantId,
+          tableId: target.tableId,
+          tableNumber: target.roomNumber,
+          locationType: 'room',
+          code: generateTablePinCode(),
+          status: 'active',
+          createdAt: nowIso,
+          approvedByUserId: currentStaff?.id,
+          approvedByName: currentStaff?.name ?? 'Cashier',
+          failedAttemptsByDevice: {},
+          lockedDeviceIds: [],
+          verifiedDeviceIds: [],
+        };
+        db.tableSessions.unshift(session);
+      }
+      target.status = 'checked_in';
+      target.passUsedAt = nowIso;
+      target.verifiedIdManually = true;
+      target.sessionId = session.id;
+      target.updatedAt = nowIso;
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'table_session:updated',
+        payload: { session },
+      });
+      res.json({
+        reservation: stripReservationSecrets(target),
+        session,
+        pinCode: session.code,
+      });
+    },
+  );
+
+  app.post(
+    '/api/tenant/reservations/:id/checkout',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const target = (db.reservations ?? []).find(
+        (r) => r.id === req.params.id && r.restaurantId === restaurantId,
+      );
+      if (!target) {
+        res.status(404).json({ error: 'Reservation not found.' });
+        return;
+      }
+      if (target.status !== 'checked_in') {
+        res.status(409).json({ error: 'Only checked-in reservations can be checked out.' });
+        return;
+      }
+      target.status = 'checked_out';
+      target.updatedAt = new Date().toISOString();
+      saveDb(db);
+      res.json({ reservation: stripReservationSecrets(target) });
+    },
+  );
+
+  app.delete(
+    '/api/tenant/reservations/:id',
+    requireAuth(['restaurant_owner', 'cashier']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const list = db.reservations ?? [];
+      const idx = list.findIndex((r) => r.id === req.params.id && r.restaurantId === restaurantId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Reservation not found.' });
+        return;
+      }
+      if (list[idx].status === 'checked_in') {
+        res.status(409).json({ error: 'Check out the guest before removing this record.' });
+        return;
+      }
+      list.splice(idx, 1);
+      db.reservations = list;
+      saveDb(db);
+      res.json({ ok: true });
+    },
+  );
+
+  app.post(
+    '/api/tenant/reservations/sync-ical',
+    requireAuth(['restaurant_owner', 'cashier']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      if (!restaurant) {
+        res.status(404).json({ error: 'Restaurant not found.' });
+        return;
+      }
+      const icalUrl = (restaurant.bookingIcalUrl ?? '').trim();
+      if (!icalUrl || !/^https:\/\//i.test(icalUrl)) {
+        res.status(400).json({ error: 'Configure a valid https:// Booking.com iCal URL in Admin Settings first.' });
+        return;
+      }
+      const rooms = db.tables.filter(
+        (t) =>
+          t.restaurantId === restaurantId &&
+          normalizeLocationType(t.locationType, t.number) === 'room',
+      );
+      if (rooms.length === 0) {
+        res.status(400).json({ error: 'Add at least one hotel room before syncing Booking.com dates.' });
+        return;
+      }
+      const defaultRoom =
+        rooms.find((r) => r.id === (req.body as { tableId?: string })?.tableId) ?? rooms[0];
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const resp = await fetch(icalUrl, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!resp.ok) {
+          res.status(502).json({ error: `iCal feed returned HTTP ${resp.status}.` });
+          return;
+        }
+        const text = await resp.text();
+        const events = parseIcalEvents(text);
+        if (!Array.isArray(db.reservations)) db.reservations = [];
+        let imported = 0;
+        const nowIso = new Date().toISOString();
+        for (const ev of events) {
+          const exists = db.reservations.some(
+            (r) => r.restaurantId === restaurantId && r.externalRef === ev.uid,
+          );
+          if (exists) continue;
+          const rawToken = generateReservationPassToken();
+          db.reservations.unshift({
+            id: `res-${crypto.randomBytes(5).toString('hex')}`,
+            restaurantId,
+            tableId: defaultRoom.id,
+            roomNumber: defaultRoom.number,
+            source: 'booking_ical',
+            externalRef: ev.uid,
+            guestName: ev.summary || 'Booking.com Guest',
+            checkInAt: ev.dtStart,
+            checkOutAt: ev.dtEnd,
+            advancePaidLkr: 0,
+            notes: 'Imported from Booking.com iCal feed',
+            status: 'reserved',
+            passCode: generateReservationPassCode(),
+            passTokenHash: hashReservationToken(rawToken),
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+          imported += 1;
+        }
+        if (imported > 0) saveDb(db);
+        res.json({ imported, totalEvents: events.length });
+      } catch (err) {
+        res.status(502).json({
+          error:
+            err instanceof Error && err.name === 'AbortError'
+              ? 'Booking.com iCal sync timed out after 5 seconds.'
+              : 'Could not fetch Booking.com iCal feed.',
+        });
+      }
+    },
+  );
+
+  // Public read-only Reservation Check-In Pass Viewer (never exposes static room QR or PIN before check-in)
+  app.get('/api/public/reservation-pass/:token', async (req, res) => {
+    const rawToken = String(req.params.token ?? '').trim();
+    if (!rawToken || rawToken.length < 16) {
+      res.status(404).json({ error: 'Reservation pass not found.' });
+      return;
+    }
+    const db = loadDb();
+    const tokenHash = hashReservationToken(rawToken);
+    const reservation = (db.reservations ?? []).find((r) => r.passTokenHash === tokenHash);
+    if (!reservation) {
+      res.status(404).json({ error: 'Reservation pass not found or expired.' });
+      return;
+    }
+    const restaurant = db.restaurants.find((r) => r.id === reservation.restaurantId);
+    const baseOrigin = resolvePublicAppOrigin(req, db);
+    const passUrl = `${baseOrigin}/reservation/${encodeURIComponent(rawToken)}`;
+    const qrDataUrl =
+      reservation.status === 'reserved'
+        ? await QRCode.toDataURL(passUrl, {
+            width: 280,
+            margin: 2,
+            color: { dark: '#0F172A', light: '#FFFFFF' },
+          })
+        : null;
+    res.json({
+      hotelName: restaurant?.name ?? 'Hotel',
+      hotelAddress: restaurant?.address ?? '',
+      roomNumber: reservation.roomNumber,
+      guestName: reservation.guestName,
+      checkInAt: reservation.checkInAt,
+      checkOutAt: reservation.checkOutAt,
+      advancePaidLkr: reservation.advancePaidLkr,
+      status: reservation.status,
+      passCode: reservation.passCode,
+      passUsedAt: reservation.passUsedAt ?? null,
+      qrDataUrl,
+    });
+  });
 
   // Rotate Local Hub Sync Key (Admin Only)
   app.post(

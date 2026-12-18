@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Banknote,
+  BedDouble,
   CheckCircle2,
   CreditCard,
   Download,
@@ -24,6 +25,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
+import { ReservationsPanel } from './ReservationsPanel';
 import {
   calculateFinalBill,
   formatLkr,
@@ -105,9 +107,10 @@ export function CashierView({
   const [counterRequests, setCounterRequests] = useState<TableAccessRequest[]>([]);
   const [counterPins, setCounterPins] = useState<Record<string, string>>({});
   const [pinBusyId, setPinBusyId] = useState<string | null>(null);
-  const [cashierTab, setCashierTab] = useState<'bills' | 'walkin'>(() => {
+  const [cashierTab, setCashierTab] = useState<'bills' | 'walkin' | 'reservations'>(() => {
     try {
-      return sessionStorage.getItem('tz_tab_cashier') === 'walkin' ? 'walkin' : 'bills';
+      const saved = sessionStorage.getItem('tz_tab_cashier');
+      return saved === 'walkin' || saved === 'reservations' ? saved : 'bills';
     } catch {
       return 'bills';
     }
@@ -611,6 +614,23 @@ export function CashierView({
               <ShoppingBag className="w-3.5 h-3.5" />
               Walk-In / Takeaway Order
             </button>
+            {restaurant?.reservationsEnabled && restaurant.activeServiceMode !== 'tables' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCashierTab('reservations');
+                  try {
+                    sessionStorage.setItem('tz_tab_cashier', 'reservations');
+                  } catch {}
+                }}
+                className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  cashierTab === 'reservations' ? 'bg-purple-600 text-white' : 'text-[#3C3C43] dark:text-slate-300'
+                }`}
+              >
+                <BedDouble className="w-3.5 h-3.5" />
+                Reservations
+              </button>
+            )}
           </div>
         </div>
 
@@ -680,6 +700,10 @@ export function CashierView({
 
         {loading ? (
           <CashierBoardSkeleton />
+        ) : cashierTab === 'reservations' &&
+          restaurant?.reservationsEnabled &&
+          restaurant.activeServiceMode !== 'tables' ? (
+          <ReservationsPanel authToken={session.token} onChanged={() => void loadAll()} />
         ) : cashierTab === 'walkin' ? (
           <CounterQuickOrder
             restaurant={restaurant}

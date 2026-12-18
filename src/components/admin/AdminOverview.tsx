@@ -30,6 +30,7 @@ export type AdminSectionId =
   | 'analytics'
   | 'menu'
   | 'tables'
+  | 'reservations'
   | 'orders'
   | 'suggestions'
   | 'notifications'

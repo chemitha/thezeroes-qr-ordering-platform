@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calendar, Check, ChevronDown, ChevronRight, X } from 'lucide-react';
+import { Calendar, Check, ChevronDown, ChevronRight, Download, X } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -27,8 +27,8 @@ import {
   type HourlyOrderPoint,
   type StatusBreakdownPoint,
 } from '../shared/analytics';
-import { formatLkr, normalizeServiceMode } from '../shared/orderLogic';
-import type { Category, MenuItem, Order, ServiceMode } from '../shared/types';
+import { calculateFinalBill, formatLkr, normalizeLocationType, normalizeServiceMode } from '../shared/orderLogic';
+import type { Category, MenuItem, Order, Restaurant, ServiceMode } from '../shared/types';
 import { IosSheet } from './IosSheet';
 import { SwipeableCarousel } from './ui/SwipeableCarousel';
 
@@ -36,6 +36,7 @@ interface AdminSalesAnalyticsProps {
   orders: Order[];
   menuItems: MenuItem[];
   categories: Category[];
+  billingConfig?: Restaurant['billingConfig'];
   activeServiceMode?: ServiceMode;
   onSwitchToOrders?: () => void;
   compact?: boolean;
@@ -158,6 +159,7 @@ export function AdminSalesAnalytics({
   orders,
   menuItems,
   categories,
+  billingConfig,
   activeServiceMode = 'tables_rooms',
   onSwitchToOrders,
   compact = false,
@@ -202,6 +204,74 @@ export function AdminSalesAnalytics({
   );
 
   const activeStatusSlices = analysis.statusBreakdown.filter((s) => s.count > 0);
+
+  const taxReport = useMemo(() => {
+    const scPct = Math.max(0, Number(billingConfig?.serviceChargePercent ?? 0));
+    const vatPct = Math.max(0, Number(billingConfig?.vatPercent ?? 0));
+    const applyScToRooms = billingConfig?.applyServiceChargeToRooms !== false;
+    const valid = scopedOrders.filter((o) => o.status !== 'cancelled');
+    const monthMap = new Map<
+      string,
+      { monthKey: string; label: string; orders: number; net: number; serviceCharge: number; vat: number; gross: number }
+    >();
+    let totalNet = 0;
+    let totalSc = 0;
+    let totalVat = 0;
+    let totalGross = 0;
+    for (const order of valid) {
+      const isRoom = normalizeLocationType(order.locationType, order.tableNumber) === 'room';
+      const bill = calculateFinalBill({
+        foodSubtotal: order.subtotal,
+        isRoom,
+        serviceChargePercent: scPct,
+        vatPercent: vatPct,
+        applyServiceChargeToRooms: applyScToRooms,
+      });
+      totalNet += bill.subtotal;
+      totalSc += bill.serviceCharge;
+      totalVat += bill.vat;
+      totalGross += bill.grandTotal;
+
+      const dt = new Date(order.createdAt);
+      const y = dt.getFullYear();
+      const m = dt.getMonth();
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+      const label = dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+      const existing = monthMap.get(key) ?? {
+        monthKey: key,
+        label,
+        orders: 0,
+        net: 0,
+        serviceCharge: 0,
+        vat: 0,
+        gross: 0,
+      };
+      existing.orders += 1;
+      existing.net += bill.subtotal;
+      existing.serviceCharge += bill.serviceCharge;
+      existing.vat += bill.vat;
+      existing.gross += bill.grandTotal;
+      monthMap.set(key, existing);
+    }
+    const months = Array.from(monthMap.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+    return { scPct, vatPct, ordersCount: valid.length, totalNet, totalSc, totalVat, totalGross, months };
+  }, [scopedOrders, billingConfig]);
+
+  const handleExportTaxCsv = () => {
+    const header = ['Month', 'Orders', 'Net Sales (LKR)', `Service Charge (${taxReport.scPct}%) (LKR)`, `VAT (${taxReport.vatPct}%) (LKR)`, 'Gross Total (LKR)'];
+    const rows = taxReport.months.map((m) => [m.label, m.orders, m.net, m.serviceCharge, m.vat, m.gross]);
+    rows.push(['TOTAL', taxReport.ordersCount, taxReport.totalNet, taxReport.totalSc, taxReport.totalVat, taxReport.totalGross]);
+    const csv = [header, ...rows]
+      .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `thezeroes-tax-report-${toLocalDateKey(new Date())}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <section aria-label="Sales and order analytics" className="space-y-6">
@@ -684,6 +754,95 @@ export function AdminSalesAnalytics({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Tax & Service Charge Breakdown */}
+      <div className="bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-950 dark:text-white">
+              Tax &amp; Service Charge Breakdown
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              Net revenue, Service Charge ({taxReport.scPct}%), and VAT ({taxReport.vatPct}%) separated for monthly tax reporting
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportTaxCsv}
+            disabled={taxReport.months.length === 0}
+            className="h-9 px-3.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 disabled:opacity-40 text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer ios-press"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export Tax CSV
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#2C2C2E] p-3.5">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Net Sales</div>
+            <div className="mt-1 font-mono text-base font-bold text-slate-950 dark:text-white tabular-nums">
+              {formatLkr(taxReport.totalNet)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-blue-200/70 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-500/10 p-3.5">
+            <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+              Service Charge ({taxReport.scPct}%)
+            </div>
+            <div className="mt-1 font-mono text-base font-bold text-blue-900 dark:text-blue-200 tabular-nums">
+              {formatLkr(taxReport.totalSc)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 p-3.5">
+            <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+              VAT Collected ({taxReport.vatPct}%)
+            </div>
+            <div className="mt-1 font-mono text-base font-bold text-amber-950 dark:text-amber-200 tabular-nums">
+              {formatLkr(taxReport.totalVat)}
+            </div>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 p-3.5">
+            <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+              Gross Total
+            </div>
+            <div className="mt-1 font-mono text-base font-bold text-emerald-950 dark:text-emerald-200 tabular-nums">
+              {formatLkr(taxReport.totalGross)}
+            </div>
+          </div>
+        </div>
+
+        {taxReport.months.length === 0 ? (
+          <div className="text-xs text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-white/10 rounded-xl p-6 text-center">
+            Monthly VAT and Service Charge totals will appear once valid orders are recorded.
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-[#2C2C2E] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-white/10">
+                <tr>
+                  <th className="py-2.5 px-3.5 font-semibold">Month</th>
+                  <th className="py-2.5 px-3.5 font-semibold text-right">Orders</th>
+                  <th className="py-2.5 px-3.5 font-semibold text-right">Net Sales</th>
+                  <th className="py-2.5 px-3.5 font-semibold text-right">Service Charge</th>
+                  <th className="py-2.5 px-3.5 font-semibold text-right">VAT</th>
+                  <th className="py-2.5 px-3.5 font-semibold text-right">Gross Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                {taxReport.months.map((m) => (
+                  <tr key={m.monthKey} className="hover:bg-slate-50/70 dark:hover:bg-white/5">
+                    <td className="py-2.5 px-3.5 font-semibold text-slate-900 dark:text-white">{m.label}</td>
+                    <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">{m.orders}</td>
+                    <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-slate-900 dark:text-white">{formatLkr(m.net)}</td>
+                    <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-blue-700 dark:text-blue-300">{formatLkr(m.serviceCharge)}</td>
+                    <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-amber-700 dark:text-amber-300">{formatLkr(m.vat)}</td>
+                    <td className="py-2.5 px-3.5 text-right font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatLkr(m.gross)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
         </>
       )}

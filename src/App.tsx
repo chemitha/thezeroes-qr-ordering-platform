@@ -13,6 +13,7 @@ import { KitchenDashboard } from './components/KitchenDashboard';
 import { LoginModal } from './components/LoginModal';
 import { PortalLanding } from './components/PortalLanding';
 import { RestaurantAdmin } from './components/RestaurantAdmin';
+import { ReservationPassView } from './components/ReservationPassView';
 import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { TelegramQrScanner } from './components/TelegramQrScanner';
 import { WaiterScreen } from './components/WaiterScreen';
@@ -457,8 +458,13 @@ export default function App() {
 
   // Guest QR Route: /menu/:slug/:tableCode
   const menuMatch = pathname.match(/^\/menu\/([^/]+)\/([^/]+)\/?$/);
+  // Public Room Reservation Pass Route: /reservation/:token
+  const reservationPassMatch = pathname.match(/^\/reservation\/([^/]+)\/?$/);
 
   const renderPage = () => {
+    if (reservationPassMatch) {
+      return <ReservationPassView token={decodeURIComponent(reservationPassMatch[1])} />;
+    }
     if (pathname === '/scan' || pathname === '/menu' || pathname === '/menu/') {
       return (
         <TelegramQrScanner

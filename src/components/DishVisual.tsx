@@ -20,6 +20,7 @@ export function DishVisual({ imageUrl, visualKey, name, className = '' }: DishVi
         onError={() => setImgFailed(true)}
         className={`object-cover w-full h-full ${className}`}
         loading="lazy"
+        decoding="async"
       />
     );
   }

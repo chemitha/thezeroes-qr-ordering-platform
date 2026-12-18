@@ -85,6 +85,7 @@ import type {
 import { ApiError, apiRequest, useRestaurantSocket } from '../utils/api';
 import { processImageToDataUrl } from '../utils/imageUpload';
 import { AdminSalesAnalytics } from './AdminSalesAnalytics';
+import { ReservationsPanel } from './ReservationsPanel';
 import { AdminGlobalSearch } from './admin/AdminGlobalSearch';
 import { AdminOverview, type AdminSectionId } from './admin/AdminOverview';
 import { AdminSuggestionsInbox } from './admin/AdminSuggestionsInbox';
@@ -2493,6 +2494,7 @@ export function RestaurantAdmin({
     analytics: 'Analytics',
     menu: 'Menu & Prices',
     tables: locationsNavLabel,
+    reservations: 'Reservations',
     orders: 'Order History',
     suggestions: 'Reviews & Feedback',
     notifications: 'Notifications',
@@ -2505,6 +2507,9 @@ export function RestaurantAdmin({
     { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'menu', label: 'Menu & Prices', icon: <UtensilsCrossed className="w-4 h-4" /> },
     { id: 'tables', label: locationsNavLabel, icon: <QrCode className="w-4 h-4" /> },
+    ...(activeMode !== 'tables' && data?.restaurant.reservationsEnabled
+      ? [{ id: 'reservations' as AdminSection, label: 'Reservations', icon: <BedDouble className="w-4 h-4" /> }]
+      : []),
     {
       id: 'orders',
       label: 'Orders',
@@ -2868,6 +2873,7 @@ export function RestaurantAdmin({
                   orders={liveOrders}
                   menuItems={data.menuItems}
                   categories={data.categories}
+                  billingConfig={data.restaurant.billingConfig}
                   activeServiceMode={activeMode}
                   onSwitchToOrders={() => navigateSection('orders')}
                   compact
@@ -2938,12 +2944,18 @@ export function RestaurantAdmin({
             </>
           )}
 
+          {/* RESERVATIONS */}
+          {section === 'reservations' && (
+            <ReservationsPanel authToken={session.token} onChanged={() => void loadWorkspace()} />
+          )}
+
           {/* ANALYTICS */}
           {section === 'analytics' && (
             <AdminSalesAnalytics
               orders={liveOrders}
               menuItems={data.menuItems}
               categories={data.categories}
+              billingConfig={data.restaurant.billingConfig}
               activeServiceMode={activeMode}
               onSwitchToOrders={() => navigateSection('orders')}
             />
@@ -4762,8 +4774,88 @@ export function RestaurantAdmin({
                 onError={(msg) => setStatusNotice({ message: msg })}
               />
 
-              {/* Table Games & Live Scoreboard Controls */}
-              <div className="bg-white border border-black/8 rounded-2xl p-6 space-y-4">
+              {/* Hotel Room Reservations & Check-In */}
+              <div className="bg-white dark:bg-[#1C1C1E] border border-black/8 dark:border-white/10 rounded-2xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="w-10 h-10 rounded-full bg-purple-100 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 flex items-center justify-center shrink-0">
+                      <BedDouble className="w-5 h-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-base font-bold text-black dark:text-white">
+                        Hotel Room Reservations &amp; Check-In
+                      </h2>
+                      <p className="text-xs text-[#3C3C43]/70 dark:text-slate-400">
+                        Enable one-time QR check-in passes, manual ID verification, PDPA 2027 guest register &amp; Booking.com iCal sync.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 self-start sm:self-auto">
+                    <span className="text-xs font-semibold text-[#3C3C43] dark:text-slate-300">
+                      {data.restaurant.reservationsEnabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                    <IosSwitch
+                      checked={Boolean(data.restaurant.reservationsEnabled)}
+                      ariaLabel="Toggle Hotel Room Reservations"
+                      onToggle={async () => {
+                        try {
+                          const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                            method: 'PATCH',
+                            token: session.token,
+                            body: { reservationsEnabled: !data.restaurant.reservationsEnabled },
+                          });
+                          setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+                          setStatusNotice({
+                            message: res.restaurant.reservationsEnabled
+                              ? 'Room Reservations enabled in Admin & Cashier.'
+                              : 'Room Reservations hidden.',
+                          });
+                        } catch (err) {
+                          handleApiError(err, 'Could not update Reservations setting.');
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+                {data.restaurant.reservationsEnabled && (
+                  <div className="pt-3 border-t border-black/6 dark:border-white/10 space-y-2">
+                    <label className="block text-xs font-semibold text-[#3C3C43] dark:text-slate-300">
+                      Booking.com iCal (.ics) Feed URL (optional)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        defaultValue={data.restaurant.bookingIcalUrl ?? ''}
+                        id="tz-booking-ical-url"
+                        placeholder="https://admin.booking.com/hotel/hoteladmin/ical.html?..."
+                        className="flex-1 h-9 px-3 rounded-xl bg-slate-50 dark:bg-[#2C2C2E] border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const el = document.getElementById('tz-booking-ical-url') as HTMLInputElement | null;
+                          try {
+                            const res = await apiRequest<{ restaurant: Restaurant }>('/api/tenant/settings', {
+                              method: 'PATCH',
+                              token: session.token,
+                              body: { bookingIcalUrl: el?.value ?? '' },
+                            });
+                            setData((prev) => (prev ? { ...prev, restaurant: res.restaurant } : prev));
+                            setStatusNotice({ message: 'Booking.com iCal URL saved.' });
+                          } catch (err) {
+                            handleApiError(err, 'Could not save Booking.com iCal URL.');
+                          }
+                        }}
+                        className="h-9 px-4 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-white dark:bg-[#1C1C1E] rounded-2xl border border-black/6 dark:border-white/10 p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span className="w-10 h-10 rounded-full bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">

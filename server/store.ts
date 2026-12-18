@@ -18,6 +18,7 @@ import type {
   PrivacyRequest,
   PushSubscriptionRecord,
   Restaurant,
+  RoomReservation,
   ServiceLocationType,
   StaffUser,
   SuperAdminNotification,
@@ -113,6 +114,7 @@ export interface DatabaseState {
   appliedSyncEventIds?: string[];
   ingredients?: InventoryIngredient[];
   inventoryLogs?: InventoryLogEntry[];
+  reservations?: RoomReservation[];
   isFreshLocalSeed?: boolean;
   offlineSeedAcknowledged?: boolean;
   cloudHubUrl?: string;
@@ -238,7 +240,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Double-shot highland espresso layered over chilled milk with pure Alba cinnamon.',
       descriptionSi: 'පිරිසිදු සිලෝන් කුරුඳු සුවඳ සමඟ ද්විත්ව එස්ප්‍රෙසෝ සහ සිසිල් කිරි.',
       price: 980,
-      imageUrl: '/src/assets/images/dish_ceylon_iced_latte_1796923876536.jpg',
+      imageUrl: '/images/dishes/dish_ceylon_iced_latte_1796923876536.webp',
       soldOut: false,
       prepMinutes: 5,
       optionGroups: [
@@ -298,7 +300,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Lacy fermented coconut-milk hopper baked to order with soft yolk and spiced caramelized onion sambol.',
       descriptionSi: 'පොල් කිරි මිශ්‍ර කර සෑදූ බිත්තර ආප්පය සහ රසවත් සීනි සම්බෝල.',
       price: 680,
-      imageUrl: '/src/assets/images/dish_hoppers_egg_1796924108253.jpg',
+      imageUrl: '/images/dishes/dish_hoppers_egg_1796924108253.webp',
       soldOut: false,
       prepMinutes: 8,
       optionGroups: [
@@ -323,7 +325,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Three warm grated-coconut flatbreads with fiery red chili sambol and a sunny-side egg.',
       descriptionSi: 'උණුසුම් පොල් රොටී 3ක්, ලුණු මිරිස් සහ බැදපු බිත්තරයක්.',
       price: 920,
-      imageUrl: '/src/assets/images/dish_pol_roti_brunch_1796924156435.jpg',
+      imageUrl: '/images/dishes/dish_pol_roti_brunch_1796924156435.webp',
       soldOut: false,
       prepMinutes: 10,
       optionGroups: [
@@ -348,7 +350,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Hand-chopped godamba roti wok-tossed with spiced roast chicken, leeks, curry leaves and gravy.',
       descriptionSi: 'රෝස්ට් කළ කුකුල් මස්, කරපිංචා සහ හොදි සමඟ රසවත් කොත්තු රොටී.',
       price: 1650,
-      imageUrl: '/src/assets/images/dish_kottu_roti_1796923873998.jpg',
+      imageUrl: '/images/dishes/dish_kottu_roti_1796923873998.webp',
       soldOut: false,
       prepMinutes: 14,
       optionGroups: [
@@ -387,7 +389,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Fresh local passionfruit pulp shaken with lime juice, garden mint and sparkling soda.',
       descriptionSi: 'නැවුම් වැල් දොඩම්, දෙහි සහ මින්චි කොළ මිශ්‍ර සිසිල් පානය.',
       price: 750,
-      imageUrl: '/src/assets/images/dish_passion_mojito_1796923882628.jpg',
+      imageUrl: '/images/dishes/dish_passion_mojito_1796923882628.webp',
       soldOut: false,
       prepMinutes: 4,
       optionGroups: [],
@@ -401,7 +403,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Silky steamed coconut custard sweetened with pure kithul jaggery and topped with roasted cashews.',
       descriptionSi: 'කිතුල් හකුරු, කරදමුංගු සහ බැදපු කජු සහිත සාම්ප්‍රදායික වටලප්පන්.',
       price: 690,
-      imageUrl: '/src/assets/images/dish_wattalapam_cake_1796923887130.jpg',
+      imageUrl: '/images/dishes/dish_wattalapam_cake_1796923887130.webp',
       soldOut: false,
       prepMinutes: 3,
       optionGroups: [],
@@ -416,7 +418,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Slow-braised pepper chicken tossed with flaky godamba roti and aromatic curry leaves.',
       descriptionSi: 'ගම්මිරිස් සහ කරපිංචා සුවඳින් යුත් උඩරට කුකුල් මස් කොත්තු.',
       price: 1580,
-      imageUrl: '/src/assets/images/dish_kottu_roti_1796923873998.jpg',
+      imageUrl: '/images/dishes/dish_kottu_roti_1796923873998.webp',
       soldOut: false,
       prepMinutes: 15,
       optionGroups: [],
@@ -430,7 +432,7 @@ function createInitialSeedState(): DatabaseState {
       description: 'Single-origin Kandy arabica chilled with cinnamon syrup and condensed milk.',
       descriptionSi: 'මහනුවර කෝපි සහ කුරුඳු රසැති සිසිල් කෝපි පානය.',
       price: 890,
-      imageUrl: '/src/assets/images/dish_ceylon_iced_latte_1796923876536.jpg',
+      imageUrl: '/images/dishes/dish_ceylon_iced_latte_1796923876536.webp',
       soldOut: false,
       prepMinutes: 5,
       optionGroups: [],

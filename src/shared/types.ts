@@ -79,6 +79,9 @@ export interface Restaurant {
   wifiPassword?: string;
   googleReviewUrl?: string;
   gamesEnabled?: boolean;
+  reservationsEnabled?: boolean;
+  reservationConfig?: ReservationFieldConfig;
+  bookingIcalUrl?: string;
   billingConfig?: RestaurantBillingConfig;
   printerConfig?: RestaurantPrinterConfig;
   localLanConfig?: RestaurantLocalLanConfig;
@@ -610,4 +613,38 @@ export interface SyncOutboxEvent {
   payload: Record<string, unknown>;
   createdAt: string;
   syncedAt?: string;
+}
+
+export type ReservationStatus = 'reserved' | 'checked_in' | 'checked_out' | 'cancelled';
+
+export interface ReservationFieldConfig {
+  requirePhone: boolean;
+  requireIdRef: boolean;
+  customFields: string[];
+}
+
+export interface RoomReservation {
+  id: string;
+  restaurantId: string;
+  tableId: string;
+  roomNumber: string;
+  source: 'manual' | 'booking_ical';
+  externalRef?: string;
+  guestName: string;
+  guestPhone?: string;
+  guestIdRef?: string;
+  customValues?: Record<string, string>;
+  checkInAt: string;
+  checkOutAt: string;
+  advancePaidLkr: number;
+  notes?: string;
+  status: ReservationStatus;
+  passCode: string;
+  passTokenHash?: string;
+  passUsedAt?: string;
+  verifiedIdManually?: boolean;
+  sessionId?: string;
+  pdpaAcceptedAt?: string;
+  createdAt: string;
+  updatedAt: string;
 }
