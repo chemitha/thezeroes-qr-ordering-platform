@@ -19,6 +19,7 @@ export function useTabBackNavigation<T extends string>(
         if (nextTab === homeTab) {
           if (pushedRef.current) {
             pushedRef.current = false;
+            setActiveTab(homeTab);
             window.history.back();
             return;
           }
