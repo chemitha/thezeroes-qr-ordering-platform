@@ -1609,6 +1609,7 @@ function loadLocalOrSeedState(): DatabaseState {
 }
 
 let lastPgRefreshMs = 0;
+let pgHydrated = false;
 let inflightPgInit: Promise<DatabaseState> | null = null;
 
 export async function initDb(options?: {
@@ -1619,6 +1620,7 @@ export async function initDb(options?: {
     const now = Date.now();
     if (
       cachedState &&
+      pgHydrated &&
       (!options?.forceRefresh || (!options?.bypassTtl && now - lastPgRefreshMs < 1500))
     ) {
       return cachedState;
@@ -1632,16 +1634,25 @@ export async function initDb(options?: {
         if (pgState) {
           const migrated = migrateAndNormalizeDb(pgState);
           cachedState = pgState;
+          pgHydrated = true;
           lastPgRefreshMs = Date.now();
           if (migrated) {
             await enqueuePgWrite(cachedState);
           }
           return cachedState;
         }
-        return loadDb();
+        throw new Error('Postgres returned empty state.');
       } catch (err) {
-        console.warn('[store] Postgres unreachable, falling back to local data/db.json:', err instanceof Error ? err.message : err);
-        return loadDb();
+        console.error(
+          '[store] Postgres unreachable during initDb: refusing to fall back to blank seed:',
+          err instanceof Error ? err.message : err,
+        );
+        // Never fall back to a fresh seed when Postgres is configured: that would
+        // risk overwriting the live Neon `app_state` row on the next write.
+        if (cachedState && pgHydrated) {
+          return cachedState;
+        }
+        throw err;
       } finally {
         inflightPgInit = null;
       }
@@ -1690,12 +1701,21 @@ export function loadDb(): DatabaseState {
 }
 
 export function saveDb(state: DatabaseState): void {
-  cachedState = state;
   if (isPgConfigured()) {
+    // Hard safety guard: NEVER allow an unhydrated or fresh local seed state
+    // to overwrite the authoritative Neon Postgres `app_state` row.
+    if (!pgHydrated || state.isFreshLocalSeed) {
+      console.error(
+        '[store] Blocked saveDb() to Postgres: state is not hydrated from Postgres (prevented accidental data wipe).',
+      );
+      return;
+    }
+    cachedState = state;
     lastPgRefreshMs = Date.now();
     void enqueuePgWrite(state);
     return;
   }
+  cachedState = state;
   try {
     ensureDirs();
     const tmpPath = `${DB_PATH}.${crypto.randomBytes(4).toString('hex')}.tmp`;

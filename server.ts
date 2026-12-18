@@ -1137,7 +1137,9 @@ export function createApiApp(): express.Express {
       }
       next();
     } catch (err) {
-      next(err);
+      res.status(503).json({
+        error: 'Database temporarily unavailable. Please retry in a moment.',
+      });
     }
   });
 
