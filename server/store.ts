@@ -114,6 +114,7 @@ export interface DatabaseState {
   ingredients?: InventoryIngredient[];
   inventoryLogs?: InventoryLogEntry[];
   isFreshLocalSeed?: boolean;
+  offlineSeedAcknowledged?: boolean;
   cloudHubUrl?: string;
   lastCloudSyncAt?: string | null;
   lastCloudSyncError?: string | null;

@@ -4500,14 +4500,17 @@ ${compactItems}`;
         db.cloudHubUrl?.trim() ||
         process.env.CLOUD_ORIGIN?.trim() ||
         'https://thezeroes-qr-ordering-platform.vercel.app';
+      const cloudLinked = Boolean(
+        (db.cloudHubUrl || process.env.CLOUD_ORIGIN) && restaurant.localLanConfig?.hubSyncKey,
+      );
+      const needsInitialCloudSync = Boolean(
+        db.isFreshLocalSeed || (!cloudLinked && !db.offlineSeedAcknowledged),
+      );
       const localSyncGuard = isLocalHubRuntime
         ? {
             isLocalHub: true,
-            isFreshLocalSeed: Boolean(db.isFreshLocalSeed),
-            cloudLinked: Boolean(
-              (db.cloudHubUrl || process.env.CLOUD_ORIGIN) &&
-                restaurant.localLanConfig?.hubSyncKey,
-            ),
+            isFreshLocalSeed: needsInitialCloudSync,
+            cloudLinked,
             cloudHubUrl,
             lastCloudSyncAt: db.lastCloudSyncAt ?? null,
             lastCloudSyncError: db.lastCloudSyncError ?? null,
@@ -8352,6 +8355,7 @@ ${compactItems}`;
     (_req: AuthedRequest, res) => {
       const db = loadDb();
       db.isFreshLocalSeed = false;
+      db.offlineSeedAcknowledged = true;
       db.lastCloudSyncError = null;
       saveDb(db);
       res.json({ ok: true });

@@ -4,5 +4,7 @@ export function isNativeAppShell(): boolean {
     thezeroesDesktop?: { isDesktop?: boolean };
     Capacitor?: { isNativePlatform?: () => boolean };
   };
-  return Boolean(w.thezeroesDesktop?.isDesktop || w.Capacitor?.isNativePlatform?.());
+  const uaElectron =
+    typeof navigator !== 'undefined' && /\bElectron\/\d+/i.test(navigator.userAgent);
+  return Boolean(w.thezeroesDesktop?.isDesktop || w.Capacitor?.isNativePlatform?.() || uaElectron);
 }
