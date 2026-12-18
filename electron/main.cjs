@@ -4,7 +4,13 @@ const http = require('node:http');
 const net = require('node:net');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
+const pkg = require('../package.json');
 
+if (!app.isPackaged) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'thezeroes-pos-dev'));
+}
+
+const LOCAL_APP_VERSION = String(pkg.version || '');
 const PREFERRED_PORT = Number(process.env.PORT || 3000);
 const FALLBACK_PORTS = [PREFERRED_PORT, 17300, 17301, 17302];
 let activePort = PREFERRED_PORT;
@@ -56,8 +62,23 @@ if (!gotTheLock) {
 function isServerAlreadyRunning(port = activePort) {
   return new Promise((resolve) => {
     const req = http.get(`http://localhost:${port}/api/health`, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
+      let body = '';
+      res.on('data', (chunk) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return resolve(false);
+        try {
+          const parsed = JSON.parse(body);
+          resolve(
+            parsed &&
+              parsed.service === 'thezeroes-saas' &&
+              (!LOCAL_APP_VERSION || parsed.appVersion === LOCAL_APP_VERSION),
+          );
+        } catch {
+          resolve(false);
+        }
+      });
     });
     req.on('error', () => resolve(false));
     req.setTimeout(500, () => {

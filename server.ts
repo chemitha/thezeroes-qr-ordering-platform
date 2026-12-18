@@ -978,6 +978,7 @@ export function createApiApp(): express.Express {
     res.json({
       ok: true,
       service: 'thezeroes-saas',
+      appVersion: APP_VERSION,
       time: new Date().toISOString(),
       dbMode: dbStatus.mode,
       dbSchemaReady: dbStatus.schemaReady,
