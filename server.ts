@@ -955,7 +955,7 @@ export function createApiApp(): express.Express {
           flushed = true;
           void Promise.race([
             flushDb(),
-            new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+            new Promise<void>((resolve) => setTimeout(resolve, 8000)),
           ]).finally(() => origEnd(...args));
           return res;
         }) as Response['end'];

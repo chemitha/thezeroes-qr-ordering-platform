@@ -1071,8 +1071,12 @@ export function WaiterScreen({
                     sess.locationType,
                     sess.tableNumber,
                   );
+                  const sessionStartMs = Date.parse(sess.createdAt) || 0;
                   const sessionOrders = orders.filter(
-                    (o) => o.tableId === sess.tableId && o.status !== 'cancelled',
+                    (o) =>
+                      o.tableId === sess.tableId &&
+                      o.status !== 'cancelled' &&
+                      (Date.parse(o.createdAt) || 0) >= sessionStartMs,
                   );
                   const sessionGrandTotal = sessionOrders.reduce((s, o) => s + o.subtotal, 0);
                   return (
@@ -1269,8 +1273,12 @@ export function WaiterScreen({
             selectedSession.locationType,
             selectedSession.tableNumber,
           );
+          const selectedSessionStartMs = Date.parse(selectedSession.createdAt) || 0;
           const sessionOrders = orders.filter(
-            (o) => o.tableId === selectedSession.tableId && o.status !== 'cancelled',
+            (o) =>
+              o.tableId === selectedSession.tableId &&
+              o.status !== 'cancelled' &&
+              (Date.parse(o.createdAt) || 0) >= selectedSessionStartMs,
           );
           const grandTotal = sessionOrders.reduce((sum, o) => sum + o.subtotal, 0);
           return (

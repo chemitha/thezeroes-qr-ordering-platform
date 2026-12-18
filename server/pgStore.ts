@@ -299,7 +299,7 @@ export async function writePgState(state: DatabaseState, opts?: { syncTables?: b
   lastWriteError = null;
   if (opts?.syncTables) {
     await syncNormalizedTables(sql, state);
-  } else {
+  } else if (process.env.VERCEL !== '1') {
     void syncNormalizedTables(sql, state).catch(() => {});
   }
 }

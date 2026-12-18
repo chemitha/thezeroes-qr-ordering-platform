@@ -288,7 +288,7 @@ export function CashierView({
       (o) =>
         o.tableId === ts.tableId &&
         o.status !== 'cancelled' &&
-        Date.parse(o.createdAt) >= Date.parse(ts.createdAt) - 5 * 60 * 1000,
+        Date.parse(o.createdAt) >= Date.parse(ts.createdAt),
     );
     const foodSubtotal = sessionOrders.reduce((s, o) => s + o.subtotal, 0);
     const hasUnserved = sessionOrders.some((o) => o.status !== 'served');
