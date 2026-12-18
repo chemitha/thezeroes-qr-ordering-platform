@@ -3584,12 +3584,12 @@ export function RestaurantAdmin({
                       return (
                         <div
                           key={ctr.id}
-                          className="bg-[#FFF9F0] border border-[#FF9500]/20 rounded-2xl p-4 flex flex-col justify-between"
+                          className="bg-[#FFF9F0] dark:bg-[#2C2416]/75 border border-[#FF9500]/20 dark:border-[#FF9F0A]/30 rounded-2xl p-4 flex flex-col justify-between"
                         >
                           <div>
                             <div className="flex items-center justify-between">
                               <span className="text-base font-bold text-black">{title}</span>
-                              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FF9500]/15 text-[#B45309]">
+                              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FF9500]/15 dark:bg-[#FF9F0A]/20 text-[#B45309] dark:text-[#FFD60A]">
                                 Walk-In
                               </span>
                             </div>
