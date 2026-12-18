@@ -1,7 +1,12 @@
 {
   "name": "thezeroes-qr-saas",
   "private": true,
-  "version": "1.9.13",
+  "version": "1.9.15",
+  "author": {
+    "name": "TheZeroes Hospitality Systems",
+    "email": "support@thezeroes.lk"
+  },
+  "description": "TheZeroes Counter POS, Local Store Hub & QR Ordering Platform",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -23,6 +28,7 @@
   "build": {
     "appId": "lk.thezeroes.pos",
     "productName": "TheZeroes Counter POS",
+    "copyright": "Copyright © 2026 TheZeroes Hospitality Systems",
     "directories": {
       "output": "release"
     },
@@ -37,12 +43,21 @@
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "icon": "public/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "TheZeroes Counter POS"
     },
     "mac": {
       "target": [
         "dmg"
-      ]
+      ],
+      "icon": "public/icon-512.png",
+      "category": "public.app-category.business"
     },
     "publish": [
       {
