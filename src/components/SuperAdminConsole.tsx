@@ -240,6 +240,7 @@ export function SuperAdminConsole({
     supportEmail: '',
     supportPhone: '',
     dpoContact: '',
+    publicAppDomain: '',
   });
   const [bizBusy, setBizBusy] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -767,6 +768,7 @@ export function SuperAdminConsole({
           supportEmail: res.platformConfig.supportEmail ?? '',
           supportPhone: res.platformConfig.supportPhone ?? '',
           dpoContact: res.platformConfig.dpoContact ?? '',
+          publicAppDomain: res.platformConfig.publicAppDomain ?? '',
         });
       }
       setErrorMsg(null);
@@ -2742,6 +2744,21 @@ export function SuperAdminConsole({
                 placeholder="DPO / Privacy Contact Email"
                 className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm"
               />
+              <div className="space-y-1">
+                <label className="block text-[11px] font-semibold text-[#3C3C43]/80 dark:text-[#B4B4BD]">
+                  Public App Domain (for QR Codes · Primary SA Only)
+                </label>
+                <input
+                  type="url"
+                  value={bizForm.publicAppDomain}
+                  onChange={(e) => setBizForm((f) => ({ ...f, publicAppDomain: e.target.value }))}
+                  placeholder="Enter https:// domain (empty = fallback to current host)"
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/6 dark:border-white/10 text-sm text-black dark:text-white"
+                />
+                <p className="text-[11px] text-[#3C3C43]/65 dark:text-[#8E8E93]">
+                  Used for all Table, Room &amp; Counter QR codes so Desktop POS never prints localhost URLs.
+                </p>
+              </div>
               <button
                 type="submit"
                 disabled={bizBusy}

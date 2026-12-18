@@ -580,6 +580,7 @@ export interface PlatformConfig {
   supportEmail: string;
   supportPhone?: string;
   dpoContact?: string;
+  publicAppDomain?: string;
   lastNotifiedVersion?: string;
 }
 
