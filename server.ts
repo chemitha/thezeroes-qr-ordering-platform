@@ -8252,6 +8252,83 @@ ${compactItems}`;
     },
   );
 
+  // Staff drawer: fetch/refresh QR pass (one-time check-in QR while reserved, 15-min signed ?invite= QR while checked_in)
+  app.post(
+    '/api/tenant/reservations/:id/pass-qr',
+    requireAuth(['restaurant_owner', 'cashier']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const target = (db.reservations ?? []).find(
+        (r) => r.id === req.params.id && r.restaurantId === restaurantId,
+      );
+      if (!target) {
+        res.status(404).json({ error: 'Reservation not found.' });
+        return;
+      }
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const room = db.tables.find((t) => t.id === target.tableId && t.restaurantId === restaurantId);
+      if (!restaurant || !room) {
+        res.status(404).json({ error: 'Room not found.' });
+        return;
+      }
+      const baseOrigin = resolvePublicAppOrigin(req, db);
+      if (target.status === 'reserved') {
+        const rawToken = generateReservationPassToken();
+        target.passTokenHash = hashReservationToken(rawToken);
+        target.updatedAt = new Date().toISOString();
+        saveDb(db);
+        const passUrl = `${baseOrigin}/reservation/${encodeURIComponent(rawToken)}`;
+        const qrDataUrl = await QRCode.toDataURL(passUrl, {
+          width: 280,
+          margin: 2,
+          color: { dark: '#0F172A', light: '#FFFFFF' },
+        });
+        res.json({
+          mode: 'checkin_pass',
+          passUrl,
+          qrDataUrl,
+          passCode: target.passCode,
+        });
+        return;
+      }
+      if (target.status === 'checked_in') {
+        const session = db.tableSessions.find(
+          (s) =>
+            s.restaurantId === restaurantId &&
+            s.tableId === target.tableId &&
+            s.status === 'active',
+        );
+        if (!session) {
+          res.json({ mode: 'none', pinCode: null });
+          return;
+        }
+        const inviteToken = signRoomInviteToken({
+          sessionId: session.id,
+          restaurantId,
+          tableId: room.id,
+          ttlSeconds: ROOM_INVITE_TTL_SECONDS,
+        });
+        const roomAccessUrl = `${baseOrigin}/menu/${restaurant.slug}/${room.qrCodeToken}?invite=${encodeURIComponent(inviteToken)}`;
+        const qrDataUrl = await QRCode.toDataURL(roomAccessUrl, {
+          width: 260,
+          margin: 2,
+          color: { dark: '#0F172A', light: '#FFFFFF' },
+        });
+        res.json({
+          mode: 'room_access',
+          roomAccessUrl,
+          qrDataUrl,
+          pinCode: session.code,
+          inviteExpiresInSeconds: ROOM_INVITE_TTL_SECONDS,
+        });
+        return;
+      }
+      res.json({ mode: 'none' });
+    },
+  );
+
   // One-tap room unlock via short-lived HMAC-signed ?invite= token (no raw PIN in URL)
   app.post('/api/public/verify-room-invite', pinVerifyLimiter, async (req, res) => {
     const { slug, tableCode, guestDeviceId, inviteToken } = req.body as {

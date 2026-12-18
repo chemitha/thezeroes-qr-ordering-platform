@@ -124,6 +124,94 @@ export function ReservationsPanel({
   const [checkInSuccess, setCheckInSuccess] = useState<CheckInSuccessState | null>(null);
   const [revealedCodes, setRevealedCodes] = useState<Record<string, boolean>>({});
 
+  // Detail Drawer / Slider
+  const [drawerReservation, setDrawerReservation] = useState<RoomReservation | null>(null);
+  const [drawerQrLoading, setDrawerQrLoading] = useState(false);
+  const [drawerQr, setDrawerQr] = useState<{
+    mode: 'checkin_pass' | 'room_access' | 'none';
+    qrDataUrl?: string;
+    passUrl?: string;
+    roomAccessUrl?: string;
+    passCode?: string;
+    pinCode?: string | null;
+    inviteExpiresInSeconds?: number;
+  } | null>(null);
+
+  // Accidental-close Discard prompt (for Create & Check-In modals)
+  const [discardPrompt, setDiscardPrompt] = useState<'create' | 'checkin' | null>(null);
+
+  const isCreateDirty =
+    formName.trim().length > 0 ||
+    formPhone.trim().length > 0 ||
+    formIdRef.trim().length > 0 ||
+    formNotes.trim().length > 0 ||
+    (formAdvance !== '0' && formAdvance.trim() !== '') ||
+    Object.values(formCustom).some((v) => v.trim().length > 0) ||
+    pdpaAccepted;
+
+  const isCheckInDirty = verifyInput.trim().length > 0 || verifiedIdManually;
+
+  const requestCloseCreate = () => {
+    if (isCreateDirty) {
+      setDiscardPrompt('create');
+    } else {
+      setCreateOpen(false);
+    }
+  };
+
+  const requestCloseCheckIn = () => {
+    if (isCheckInDirty) {
+      setDiscardPrompt('checkin');
+    } else {
+      setCheckInTarget(null);
+    }
+  };
+
+  const confirmDiscard = () => {
+    if (discardPrompt === 'create') {
+      setCreateOpen(false);
+      setFormName('');
+      setFormPhone('');
+      setFormIdRef('');
+      setFormAdvance('0');
+      setFormNotes('');
+      setFormCustom({});
+      setPdpaAccepted(false);
+    } else if (discardPrompt === 'checkin') {
+      setCheckInTarget(null);
+      setVerifyInput('');
+      setVerifiedIdManually(false);
+    }
+    setDiscardPrompt(null);
+  };
+
+  const openReservationDrawer = async (r: RoomReservation) => {
+    setDrawerReservation(r);
+    setDrawerQr(null);
+    if (r.status === 'reserved' || r.status === 'checked_in') {
+      setDrawerQrLoading(true);
+      try {
+        const res = await apiRequest<{
+          mode: 'checkin_pass' | 'room_access' | 'none';
+          qrDataUrl?: string;
+          passUrl?: string;
+          roomAccessUrl?: string;
+          passCode?: string;
+          pinCode?: string | null;
+          inviteExpiresInSeconds?: number;
+        }>(`/api/tenant/reservations/${r.id}/pass-qr`, {
+          method: 'POST',
+          token: authToken,
+        });
+        setDrawerQr(res);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not load reservation QR.');
+      } finally {
+        setDrawerQrLoading(false);
+      }
+    }
+  };
+
   const loadReservations = useCallback(async () => {
     try {
       setLoading(true);
@@ -484,7 +572,11 @@ export function ReservationsPanel({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/10">
                 {filteredReservations.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-white/5">
+                  <tr
+                    key={r.id}
+                    onClick={() => void openReservationDrawer(r)}
+                    className="hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
+                  >
                     <td className="py-3 px-4 font-bold text-slate-950 dark:text-white whitespace-nowrap">
                       Room {r.roomNumber}
                       {r.source === 'booking_ical' && (
@@ -514,12 +606,13 @@ export function ReservationsPanel({
                         </span>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
                             setRevealedCodes((prev) => ({
                               ...prev,
                               [r.id]: !prev[r.id],
-                            }))
-                          }
+                            }));
+                          }}
                           aria-label={revealedCodes[r.id] ? 'Hide backup code' : 'Reveal backup code'}
                           className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                         >
@@ -536,7 +629,10 @@ export function ReservationsPanel({
                         {STATUS_LABEL[r.status]}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td
+                      className="py-3 px-4 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="inline-flex items-center gap-1.5">
                         {r.status === 'reserved' && (
                           <>
@@ -594,9 +690,13 @@ export function ReservationsPanel({
 
       {/* Create Reservation Modal */}
       {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={requestCloseCreate}
+        >
           <form
             onSubmit={handleCreate}
+            onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
@@ -605,7 +705,7 @@ export function ReservationsPanel({
               </h3>
               <button
                 type="button"
-                onClick={() => setCreateOpen(false)}
+                onClick={requestCloseCreate}
                 className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -740,7 +840,7 @@ export function ReservationsPanel({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setCreateOpen(false)}
+                onClick={requestCloseCreate}
                 className="h-10 px-4 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
               >
                 Cancel
@@ -834,9 +934,13 @@ export function ReservationsPanel({
 
       {/* Verify & Check-In Modal */}
       {checkInTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={requestCloseCheckIn}
+        >
           <form
             onSubmit={handleCheckIn}
+            onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
@@ -845,7 +949,7 @@ export function ReservationsPanel({
               </h3>
               <button
                 type="button"
-                onClick={() => setCheckInTarget(null)}
+                onClick={requestCloseCheckIn}
                 className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4 text-slate-700 dark:text-slate-200" />
@@ -884,7 +988,7 @@ export function ReservationsPanel({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setCheckInTarget(null)}
+                onClick={requestCloseCheckIn}
                 className="h-10 px-4 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
               >
                 Cancel
@@ -935,7 +1039,6 @@ export function ReservationsPanel({
                       className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer inline-flex items-center gap-1"
                     >
                       <Copy className="w-3 h-3" />
-                      Copy
                     </button>
                   )}
                 </div>
@@ -956,6 +1059,244 @@ export function ReservationsPanel({
             >
               Done
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Reservation Detail Slide-Over Drawer */}
+      {drawerReservation && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex justify-end"
+          onClick={() => setDrawerReservation(null)}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            aria-label="Reservation details"
+            className="w-full max-w-md h-full bg-white dark:bg-[#1C1C1E] border-l border-slate-200 dark:border-white/10 shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-bold text-slate-950 dark:text-white truncate">
+                    Room {drawerReservation.roomNumber}
+                  </h3>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${STATUS_BADGE[drawerReservation.status]}`}>
+                    {STATUS_LABEL[drawerReservation.status]}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {drawerReservation.guestName} · {formatDateRange(drawerReservation.checkInAt, drawerReservation.checkOutAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerReservation(null)}
+                aria-label="Close drawer"
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* QR Section */}
+              {(drawerReservation.status === 'reserved' || drawerReservation.status === 'checked_in') && (
+                <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-[#2C2C2E]/60 p-4 text-center space-y-3">
+                  {drawerQrLoading ? (
+                    <div className="py-12 text-xs text-slate-500 dark:text-slate-400">
+                      Generating QR code…
+                    </div>
+                  ) : drawerQr?.qrDataUrl ? (
+                    <>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        {drawerQr.mode === 'checkin_pass'
+                          ? 'One-Time Check-In Pass QR'
+                          : 'Quick Room Access QR'}
+                      </div>
+                      <div className="mx-auto w-fit rounded-2xl bg-white p-3 border border-slate-200">
+                        <img src={drawerQr.qrDataUrl} alt="Reservation QR" className="w-48 h-48" />
+                      </div>
+                      {drawerQr.mode === 'checkin_pass' && (
+                        <>
+                          <div className="flex items-center justify-center gap-2">
+                            <span className="font-mono text-xl font-bold tracking-[0.2em] text-slate-950 dark:text-white">
+                              {drawerReservation.passCode}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(drawerReservation.passCode, 'Backup code')}
+                              aria-label="Copy backup code"
+                              title="Copy backup code"
+                              className="w-8 h-8 rounded-lg bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          {drawerQr.passUrl && (
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(drawerQr.passUrl!, 'Pass link')}
+                                className="h-9 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                Copy Link
+                              </button>
+                              <a
+                                href={`https://wa.me/${(drawerReservation.guestPhone ?? '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                                  `Your Room ${drawerReservation.roomNumber} check-in pass:\n${drawerQr.passUrl}\nBackup code: ${drawerReservation.passCode}`,
+                                )}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="h-9 rounded-full bg-emerald-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                              >
+                                WhatsApp
+                              </a>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {drawerQr.mode === 'room_access' && (
+                        <>
+                          {drawerQr.pinCode && (
+                            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 py-2.5">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700/80 dark:text-emerald-300/80">
+                                Room Service PIN
+                              </div>
+                              <div className="font-mono text-2xl font-bold tracking-[0.22em] text-emerald-700 dark:text-emerald-300">
+                                {drawerQr.pinCode}
+                              </div>
+                            </div>
+                          )}
+                          {drawerQr.roomAccessUrl && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(drawerQr.roomAccessUrl!, 'Quick room link')}
+                              className="w-full h-9 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              Copy One-Tap Link (expires in {Math.round((drawerQr.inviteExpiresInSeconds ?? 900) / 60)}m)
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <div className="py-6 text-xs text-slate-500 dark:text-slate-400">
+                      No active QR code for this room session.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Guest Details */}
+              <div className="rounded-2xl border border-slate-200 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/10 text-xs">
+                <div className="px-4 py-2.5 flex justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">Guest Name</span>
+                  <span className="font-semibold text-slate-900 dark:text-white text-right">{drawerReservation.guestName}</span>
+                </div>
+                <div className="px-4 py-2.5 flex justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">Phone</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{drawerReservation.guestPhone || '—'}</span>
+                </div>
+                <div className="px-4 py-2.5 flex justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">NIC / Passport</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{drawerReservation.guestIdRef || '—'}</span>
+                </div>
+                <div className="px-4 py-2.5 flex justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">Advance Paid</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">{formatLkr(drawerReservation.advancePaidLkr)}</span>
+                </div>
+                <div className="px-4 py-2.5 flex justify-between gap-2">
+                  <span className="text-slate-500 dark:text-slate-400">Source</span>
+                  <span className="font-medium text-slate-900 dark:text-white capitalize">{drawerReservation.source.replace('_', ' ')}</span>
+                </div>
+                {drawerReservation.notes && (
+                  <div className="px-4 py-2.5 space-y-1">
+                    <span className="text-slate-500 dark:text-slate-400 block">Notes</span>
+                    <span className="text-slate-800 dark:text-slate-200">{drawerReservation.notes}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-slate-200 dark:border-white/10 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDrawerReservation(null)}
+                className="h-10 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              {drawerReservation.status === 'reserved' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = drawerReservation;
+                    setDrawerReservation(null);
+                    setCheckInTarget(target);
+                    setVerifyInput('');
+                    setVerifiedIdManually(false);
+                  }}
+                  className="h-10 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Check In
+                </button>
+              ) : drawerReservation.status === 'checked_in' ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleCheckout(drawerReservation);
+                    setDrawerReservation(null);
+                  }}
+                  className="h-10 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Check Out
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setDrawerReservation(null)}
+                  className="h-10 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold cursor-pointer"
+                >
+                  Done
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Discard / Cancel Confirmation Prompt (Equal Buttons) */}
+      {discardPrompt && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 p-4">
+          <div className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/10 p-5 text-center space-y-4 shadow-2xl">
+            <div>
+              <h4 className="text-sm font-bold text-slate-950 dark:text-white">
+                Discard unsaved changes?
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Everything you entered will be lost if you close now.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDiscardPrompt(null)}
+                className="h-10 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-900 dark:text-white text-xs font-semibold cursor-pointer"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={confirmDiscard}
+                className="h-10 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Discard
+              </button>
+            </div>
           </div>
         </div>
       )}
