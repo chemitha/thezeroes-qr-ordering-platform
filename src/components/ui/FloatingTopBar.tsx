@@ -35,7 +35,7 @@ export function FloatingTopBar({
         zIndex={25}
         className={visibilityClass}
       />
-      <div className={`${visibilityClass} absolute top-0 left-0 right-0 z-30 safe-top pb-3 pointer-events-none`.trim()}>
+      <div className={`${visibilityClass} sticky top-0 left-0 right-0 z-30 h-0 overflow-visible safe-top pointer-events-none`.trim()}>
         <div
           className={`${maxWidthClass} mx-auto px-4 pt-3 flex items-center justify-between gap-3 pointer-events-auto`}
         >

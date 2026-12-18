@@ -1077,6 +1077,119 @@ export function GuestMenuView({
             localLanConfig={data.restaurant.localLanConfig}
           />
         )}
+        {/* Pinned Global FloatingTopBar with GradualBlur */}
+        <FloatingTopBar
+          left={
+            !embeddedInSandbox && (demoMode || isSandboxPreview) ? (
+              <button
+                type="button"
+                onClick={onExit}
+                aria-label={isSandboxPreview ? 'Back to Admin' : 'Back to portal'}
+                className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer ios-press"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            ) : undefined
+          }
+          right={
+            <>
+              <motion.button
+                ref={desktopCartBtnRef}
+                type="button"
+                animate={cartBump ? { scale: [1, 1.18, 0.94, 1] } : { scale: 1 }}
+                transition={{ duration: 0.32 }}
+                onClick={() => setCartOpen(true)}
+                className={`hidden sm:inline-flex h-9 px-3.5 rounded-full backdrop-blur-md text-xs font-semibold items-center gap-1.5 cursor-pointer ios-press tabular-nums ${
+                  cartCount > 0
+                    ? 'bg-[#007AFF] text-white ios-tactile-btn'
+                    : 'bg-black/55 text-white'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>{cartCount > 0 ? cartCount : 'Cart'}</span>
+                {cartCount > 0 && (
+                  <>
+                    <span>·</span>
+                    <span>{formatLkr(cartSubtotal)}</span>
+                  </>
+                )}
+              </motion.button>
+
+              <button
+                type="button"
+                onClick={() => setServiceSheetOpen(true)}
+                aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
+                className="hidden sm:inline-flex relative h-9 px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold items-center gap-1.5 cursor-pointer transition-colors ios-press"
+              >
+                <ServiceBellIcon className="w-4 h-4" />
+                <span>{isRoom ? 'Attendant' : 'Waiter / Bill'}</span>
+                {(waiterRequested || billRequested) && (
+                  <span className="w-2 h-2 rounded-full bg-[#34C759]" />
+                )}
+              </button>
+
+              <div
+                role="group"
+                aria-label="Language switcher"
+                className="flex items-center p-0.5 bg-black/55 backdrop-blur-md rounded-full h-9"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`px-3 h-8 text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                    lang === 'en' ? 'bg-white text-black' : 'text-white/85 hover:text-white'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('si')}
+                  className={`px-3 h-8 text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                    lang === 'si' ? 'bg-white text-black' : 'text-white/85 hover:text-white'
+                  }`}
+                >
+                  සිං
+                </button>
+              </div>
+
+              <ThemeSwitch
+                compact
+                theme={theme}
+                onToggle={onToggleTheme}
+                className="!bg-black/55 hover:!bg-black/75 backdrop-blur-md !text-white"
+              />
+
+              <UniversalProfileMenu
+                mode="guest"
+                locationType={isRoom ? 'room' : 'table'}
+                locationLabel={locationText}
+                zoneLabel={data.table.label || (isRoom ? t.roomZoneLabel : t.diningZoneLabel)}
+                tableNumber={data.table.number}
+                verified={data.tableSession.verified}
+                hasActiveSession={data.tableSession.hasActiveSession}
+                pendingPin={data.tableSession.latestRequest?.status === 'pending'}
+                pinCode={data.tableSession.code}
+                isSandbox={isSandboxPreview}
+                onGetPin={() => {
+                  const scroller = embeddedInSandbox
+                    ? document.querySelector('[data-sandbox-scroller="true"]')
+                    : null;
+                  if (scroller) {
+                    scroller.scrollTo({ top: 0, behavior: 'smooth' });
+                  } else {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                onOpenShareCode={() => setTableCodeSheetOpen(true)}
+                onOpenWaiterBill={() => setServiceSheetOpen(true)}
+                onNavigatePrivacy={() => (onNavigate ? onNavigate('/privacy') : onExit())}
+                theme={theme}
+              />
+            </>
+          }
+        />
+
         {/* Full-Bleed Uber Eats / Candour Hero Cover Banner */}
         <div className="relative h-[176px] sm:h-[220px] w-full bg-[#1C1C1E] overflow-hidden">
           {heroPhotoUrl ? (
@@ -1094,119 +1207,6 @@ export function GuestMenuView({
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-black/30 pointer-events-none" />
-
-          {/* Pinned Global FloatingTopBar with GradualBlur */}
-          <FloatingTopBar
-            left={
-              !embeddedInSandbox && (demoMode || isSandboxPreview) ? (
-                <button
-                  type="button"
-                  onClick={onExit}
-                  aria-label={isSandboxPreview ? 'Back to Admin' : 'Back to portal'}
-                  className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/75 transition-colors cursor-pointer ios-press"
-                >
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
-              ) : undefined
-            }
-            right={
-              <>
-                <motion.button
-                  ref={desktopCartBtnRef}
-                  type="button"
-                  animate={cartBump ? { scale: [1, 1.18, 0.94, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.32 }}
-                  onClick={() => setCartOpen(true)}
-                  className={`hidden sm:inline-flex h-9 px-3.5 rounded-full backdrop-blur-md text-xs font-semibold items-center gap-1.5 cursor-pointer ios-press tabular-nums ${
-                    cartCount > 0
-                      ? 'bg-[#007AFF] text-white ios-tactile-btn'
-                      : 'bg-black/55 text-white'
-                  }`}
-                >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>{cartCount > 0 ? cartCount : 'Cart'}</span>
-                  {cartCount > 0 && (
-                    <>
-                      <span>·</span>
-                      <span>{formatLkr(cartSubtotal)}</span>
-                    </>
-                  )}
-                </motion.button>
-
-                <button
-                  type="button"
-                  onClick={() => setServiceSheetOpen(true)}
-                  aria-label={isRoom ? 'Room Service & Bill' : 'Call Waiter & Request Bill'}
-                  className="hidden sm:inline-flex relative h-9 px-3 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-xs font-semibold items-center gap-1.5 cursor-pointer transition-colors ios-press"
-                >
-                  <ServiceBellIcon className="w-4 h-4" />
-                  <span>{isRoom ? 'Attendant' : 'Waiter / Bill'}</span>
-                  {(waiterRequested || billRequested) && (
-                    <span className="w-2 h-2 rounded-full bg-[#34C759]" />
-                  )}
-                </button>
-
-                <div
-                  role="group"
-                  aria-label="Language switcher"
-                  className="flex items-center p-0.5 bg-black/55 backdrop-blur-md rounded-full h-9"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setLang('en')}
-                    className={`px-3 h-8 text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
-                      lang === 'en' ? 'bg-white text-black' : 'text-white/85 hover:text-white'
-                    }`}
-                  >
-                    EN
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLang('si')}
-                    className={`px-3 h-8 text-xs font-semibold rounded-full transition-colors cursor-pointer whitespace-nowrap ${
-                      lang === 'si' ? 'bg-white text-black' : 'text-white/85 hover:text-white'
-                    }`}
-                  >
-                    සිං
-                  </button>
-                </div>
-
-                <ThemeSwitch
-                  compact
-                  theme={theme}
-                  onToggle={onToggleTheme}
-                  className="!bg-black/55 hover:!bg-black/75 backdrop-blur-md !text-white"
-                />
-
-                <UniversalProfileMenu
-                  mode="guest"
-                  locationType={isRoom ? 'room' : 'table'}
-                  locationLabel={locationText}
-                  zoneLabel={data.table.label || (isRoom ? t.roomZoneLabel : t.diningZoneLabel)}
-                  tableNumber={data.table.number}
-                  verified={data.tableSession.verified}
-                  hasActiveSession={data.tableSession.hasActiveSession}
-                  pendingPin={data.tableSession.latestRequest?.status === 'pending'}
-                  pinCode={data.tableSession.code}
-                  isSandbox={isSandboxPreview}
-                  onGetPin={() => {
-                    const scroller = embeddedInSandbox
-                      ? document.querySelector('[data-sandbox-scroller="true"]')
-                      : null;
-                    if (scroller) {
-                      scroller.scrollTo({ top: 0, behavior: 'smooth' });
-                    } else {
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }
-                  }}
-                  onOpenShareCode={() => setTableCodeSheetOpen(true)}
-                  onOpenWaiterBill={() => setServiceSheetOpen(true)}
-                  onNavigatePrivacy={() => (onNavigate ? onNavigate('/privacy') : onExit())}
-                  theme={theme}
-                />
-              </>
-            }
-          />
         </div>
 
         {/* Overlapping Circular Restaurant Logo + Centered Uber Eats Header */}
