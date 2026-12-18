@@ -163,11 +163,21 @@ export function useRestaurantSocket(
       }
     };
 
+    const handleSwMessage = (ev: MessageEvent) => {
+      if (closed) return;
+      if (ev.data && ev.data.type === 'tz:push-sync') {
+        onFallbackSyncRef.current?.();
+      }
+    };
+
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibilityOrOnline);
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('online', handleVisibilityOrOnline);
+    }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
     }
 
     return () => {
@@ -180,6 +190,9 @@ export function useRestaurantSocket(
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', handleVisibilityOrOnline);
+      }
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       }
       if (ws) ws.close();
     };

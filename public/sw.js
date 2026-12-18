@@ -94,7 +94,19 @@ self.addEventListener('push', (event) => {
     },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((clients) => {
+          for (const client of clients) {
+            client.postMessage({ type: 'tz:push-sync', payload });
+          }
+        })
+        .catch(() => undefined),
+    ]),
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

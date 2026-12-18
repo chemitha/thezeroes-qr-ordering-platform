@@ -5157,6 +5157,9 @@ ${compactItems}`;
       accessReq.resolvedAt = nowIso;
       accessReq.resolvedByName = currentStaff?.name ?? 'Waiter';
       saveDb(db);
+      if (process.env.VERCEL === '1') {
+        await flushDb();
+      }
 
       if (accessReq.isSandbox) {
         broadcastToSandboxOwners(restaurantId, {

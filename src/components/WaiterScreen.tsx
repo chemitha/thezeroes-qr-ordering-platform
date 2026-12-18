@@ -339,6 +339,8 @@ export function WaiterScreen({
   };
 
   const acknowledgeRequest = async (id: string) => {
+    mutationSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     setBusyId(id);
     try {
       const result = await offlineAwareRequest<{ request: TableRequest }>(
@@ -366,6 +368,8 @@ export function WaiterScreen({
       setErrorMsg('Enter the guest\'s 4-digit PIN to activate this table.');
       return;
     }
+    mutationSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     setBusyId(requestId);
     try {
       const res = await apiRequest<{
@@ -398,6 +402,8 @@ export function WaiterScreen({
   };
 
   const denyAccessRequest = async (requestId: string) => {
+    mutationSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     setBusyId(requestId);
     try {
       const res = await apiRequest<{ request: TableAccessRequest }>(
