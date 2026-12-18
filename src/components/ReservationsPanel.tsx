@@ -800,10 +800,10 @@ export function ReservationsPanel({
                   type="button"
                   onClick={() => handleCopy(createdPass.reservation.passCode, 'Backup code')}
                   aria-label="Copy backup code"
-                  className="h-7 px-2 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  title="Copy backup code"
+                  className="w-8 h-8 rounded-lg bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors"
                 >
-                  <Copy className="w-3 h-3" />
-                  Copy
+                  <Copy className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>

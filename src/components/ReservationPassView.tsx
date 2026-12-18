@@ -164,19 +164,14 @@ export function ReservationPassView({ token }: { token: string }) {
                   <button
                     type="button"
                     onClick={handleCopyCode}
-                    aria-label="Copy backup check-in code"
-                    className="h-8 px-2.5 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                    aria-label={copied ? 'Copied' : 'Copy backup check-in code'}
+                    title={copied ? 'Copied' : 'Copy backup check-in code'}
+                    className="w-8 h-8 rounded-lg bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer transition"
                   >
                     {copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        Copied
-                      </>
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        Copy
-                      </>
+                      <Copy className="w-3.5 h-3.5" />
                     )}
                   </button>
                 </div>
