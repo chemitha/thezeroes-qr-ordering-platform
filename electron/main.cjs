@@ -1,11 +1,14 @@
 const { app, BrowserWindow, Menu, Tray, shell, nativeImage } = require('electron');
 const path = require('node:path');
 const http = require('node:http');
+const net = require('node:net');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 
-const PORT = Number(process.env.PORT || 3000);
-const HUB_URL = `http://localhost:${PORT}`;
+const PREFERRED_PORT = Number(process.env.PORT || 3000);
+const FALLBACK_PORTS = [PREFERRED_PORT, 17300, 17301, 17302];
+let activePort = PREFERRED_PORT;
+const getHubUrl = () => `http://localhost:${activePort}`;
 
 let mainWindow = null;
 let serverProc = null;
@@ -16,7 +19,7 @@ function waitForServer(timeoutMs = 20000) {
   const start = Date.now();
   return new Promise((resolve, reject) => {
     const ping = () => {
-      const req = http.get(`${HUB_URL}/api/health`, (res) => {
+      const req = http.get(`${getHubUrl()}/api/health`, (res) => {
         res.resume();
         if (res.statusCode === 200) return resolve();
         retry();
@@ -50,9 +53,9 @@ if (!gotTheLock) {
   });
 }
 
-function isServerAlreadyRunning() {
+function isServerAlreadyRunning(port = activePort) {
   return new Promise((resolve) => {
-    const req = http.get(`${HUB_URL}/api/health`, (res) => {
+    const req = http.get(`http://localhost:${port}/api/health`, (res) => {
       res.resume();
       resolve(res.statusCode === 200);
     });
@@ -64,8 +67,33 @@ function isServerAlreadyRunning() {
   });
 }
 
+function isPortFree(port) {
+  return new Promise((resolve) => {
+    const tester = net.createServer();
+    tester.once('error', () => resolve(false));
+    tester.once('listening', () => {
+      tester.close(() => resolve(true));
+    });
+    tester.listen(port, '0.0.0.0');
+  });
+}
+
+async function resolveHubPort() {
+  if (await isServerAlreadyRunning(PREFERRED_PORT)) {
+    return { port: PREFERRED_PORT, reuseExisting: true };
+  }
+  for (const candidate of FALLBACK_PORTS) {
+    if (await isPortFree(candidate)) {
+      return { port: candidate, reuseExisting: false };
+    }
+  }
+  return { port: 17300, reuseExisting: false };
+}
+
 async function startLocalServer() {
-  if (await isServerAlreadyRunning()) {
+  const resolved = await resolveHubPort();
+  activePort = resolved.port;
+  if (resolved.reuseExisting) {
     return;
   }
   const rootDir = path.resolve(__dirname, '..');
@@ -76,7 +104,7 @@ async function startLocalServer() {
     process.env.LOCAL_HUB_MODE = 'true';
     process.env.THEZEROES_EMBEDDED = '1';
     process.env.THEZEROES_DIST_DIR = path.join(rootDir, 'dist');
-    process.env.PORT = String(PORT);
+    process.env.PORT = String(activePort);
     const serverBundle = path.join(rootDir, 'dist-server', 'server.mjs');
     const mod = await import(pathToFileURL(serverBundle).href);
     await mod.startServer();
@@ -87,7 +115,7 @@ async function startLocalServer() {
   const serverEntry = path.join(rootDir, 'server.ts');
   serverProc = spawn(process.execPath, [tsxCli, serverEntry, '--local-hub'], {
     cwd: rootDir,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(PORT) },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(activePort) },
     stdio: 'inherit',
   });
 }
@@ -125,10 +153,10 @@ function createWindow(startupError) {
       )}`,
     );
   } else {
-    mainWindow.loadURL(`${HUB_URL}/cashier`);
+    mainWindow.loadURL(`${getHubUrl()}/cashier`);
   }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(HUB_URL)) {
+    if (!url.startsWith(getHubUrl())) {
       shell.openExternal(url);
       return { action: 'deny' };
     }
@@ -156,7 +184,7 @@ function setupTray() {
           click: () => {
             if (mainWindow) {
               mainWindow.show();
-              mainWindow.loadURL(`${HUB_URL}/cashier`);
+              mainWindow.loadURL(`${getHubUrl()}/cashier`);
             }
           },
         },
@@ -165,7 +193,7 @@ function setupTray() {
           click: () => {
             if (mainWindow) {
               mainWindow.show();
-              mainWindow.loadURL(`${HUB_URL}/admin`);
+              mainWindow.loadURL(`${getHubUrl()}/admin`);
             }
           },
         },
