@@ -66,6 +66,7 @@ import type {
   FeedbackStatus,
   GameScoreEntry,
   GuestFeedback,
+  LocalSyncGuardState,
   MenuItem,
   MenuOptionGroup,
   Order,
@@ -92,6 +93,7 @@ import { CountBubble } from './ui/CountBubble';
 import { InventoryManager } from './InventoryManager';
 import { LocalLanSettingsCard } from './LocalLanSettingsCard';
 import { LocalPayHereSettingsCard } from './LocalPayHereSettingsCard';
+import { LocalSyncGuardModal } from './LocalSyncGuardModal';
 import { isLocalhostBrowser } from '../utils/localHostGate';
 import { ZReportPreviewModal } from './ReportPreview';
 import { PushToggleButton } from './PushToggleButton';
@@ -125,6 +127,7 @@ interface WorkspaceData {
   staff: StaffUser[];
   feedbacks?: GuestFeedback[];
   adminNotifications?: AdminNotification[];
+  localSyncGuard?: LocalSyncGuardState | null;
 }
 
 interface QrPreviewData {
@@ -2137,6 +2140,17 @@ export function RestaurantAdmin({
   }
 
   const provisionedMode = normalizeServiceMode(data.restaurant.provisionedServiceMode);
+  if (data.localSyncGuard?.isLocalHub && data.localSyncGuard.isFreshLocalSeed) {
+    return (
+      <LocalSyncGuardModal
+        guard={data.localSyncGuard}
+        token={session.token}
+        role={session.user.role}
+        onSynced={loadWorkspace}
+      />
+    );
+  }
+
   const activeMode = resolveEffectiveServiceMode(
     provisionedMode,
     data.restaurant.activeServiceMode,

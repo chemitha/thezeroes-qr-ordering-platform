@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ButtonSpinner } from './ui/ButtonSpinner';
+import { LocalSyncGuardModal } from './LocalSyncGuardModal';
 import {
   Archive,
   ArrowDownLeft,
@@ -35,6 +36,7 @@ import type {
   CashShiftRecord,
   Category,
   DailyZReport,
+  LocalSyncGuardState,
   MenuItem,
   Order,
   PaymentMethod,
@@ -149,6 +151,7 @@ export function CashierView({
   const [closeShiftOpen, setCloseShiftOpen] = useState(false);
   const [countedCashInput, setCountedCashInput] = useState('');
   const [closingNote, setClosingNote] = useState('');
+  const [localSyncGuard, setLocalSyncGuard] = useState<LocalSyncGuardState | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -161,6 +164,7 @@ export function CashierView({
           tables: CafeTable[];
           tableSessions?: TableSession[];
           tableAccessRequests?: TableAccessRequest[];
+          localSyncGuard?: LocalSyncGuardState | null;
         }>('/api/tenant/workspace', { token: session.token }),
         apiRequest<{
           openShift: CashShiftRecord | null;
@@ -180,6 +184,7 @@ export function CashierView({
         }).catch(() => ({ snapshots: [] as ZReportSnapshot[] })),
       ]);
       setRestaurant(wsRes.restaurant);
+      setLocalSyncGuard(wsRes.localSyncGuard ?? null);
       saveOfflineLanProfile(wsRes.restaurant);
       setCategories(wsRes.categories ?? []);
       setMenuItems(wsRes.menuItems ?? []);
@@ -504,6 +509,17 @@ export function CashierView({
       setShiftBusy(false);
     }
   };
+
+  if (localSyncGuard?.isLocalHub && localSyncGuard.isFreshLocalSeed) {
+    return (
+      <LocalSyncGuardModal
+        guard={localSyncGuard}
+        token={session.token}
+        role={session.user.role}
+        onSynced={loadAll}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">

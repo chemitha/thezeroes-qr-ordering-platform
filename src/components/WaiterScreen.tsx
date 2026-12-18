@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
+import { LocalSyncGuardModal } from './LocalSyncGuardModal';
 import { ButtonSpinner } from './ui/ButtonSpinner';
 import {
   calculateFinalBill,
@@ -28,6 +29,7 @@ import {
 import type {
   AuthSession,
   CafeTable,
+  LocalSyncGuardState,
   Order,
   Restaurant,
   ServiceLocationType,
@@ -59,6 +61,7 @@ interface WorkspaceResponse {
   tableRequests: TableRequest[];
   tableSessions?: TableSession[];
   tableAccessRequests?: TableAccessRequest[];
+  localSyncGuard?: LocalSyncGuardState | null;
 }
 
 interface WaiterScreenProps {
@@ -122,6 +125,7 @@ export function WaiterScreen({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [localSyncGuard, setLocalSyncGuard] = useState<LocalSyncGuardState | null>(null);
   const mutationSeqRef = useRef(0);
   const lastMutationAtRef = useRef(0);
 
@@ -143,6 +147,7 @@ export function WaiterScreen({
       });
       if (seqAtStart !== mutationSeqRef.current) return;
       setRestaurant(res.restaurant);
+      setLocalSyncGuard(res.localSyncGuard ?? null);
       if (res.currentUser) {
         setCurrentUser(res.currentUser);
       }
@@ -584,6 +589,17 @@ export function WaiterScreen({
 
   const canControlFloor =
     currentUser.role === 'waiter' || currentUser.role === 'restaurant_owner';
+
+  if (!embeddedInSandbox && localSyncGuard?.isLocalHub && localSyncGuard.isFreshLocalSeed) {
+    return (
+      <LocalSyncGuardModal
+        guard={localSyncGuard}
+        token={session.token}
+        role={session.user.role}
+        onSynced={loadData}
+      />
+    );
+  }
 
   return (
     <div className={`${embeddedInSandbox ? 'min-h-full' : 'min-h-screen'} bg-[#F2F2F7] text-black flex flex-col overflow-x-hidden`}>

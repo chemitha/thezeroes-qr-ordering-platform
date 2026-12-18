@@ -113,6 +113,10 @@ export interface DatabaseState {
   appliedSyncEventIds?: string[];
   ingredients?: InventoryIngredient[];
   inventoryLogs?: InventoryLogEntry[];
+  isFreshLocalSeed?: boolean;
+  cloudHubUrl?: string;
+  lastCloudSyncAt?: string | null;
+  lastCloudSyncError?: string | null;
   errorLogs: ErrorLogEntry[];
   pushSubscriptions: PushSubscriptionRecord[];
   vapidKeys?: {
@@ -1676,6 +1680,7 @@ export function loadDb(): DatabaseState {
     }
   }
   cachedState = createInitialSeedState();
+  cachedState.isFreshLocalSeed = true;
   saveDb(cachedState);
   ensureDailyBackup(cachedState);
   return cachedState;

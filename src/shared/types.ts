@@ -562,6 +562,15 @@ export interface PushSubscriptionRecord {
   updatedAt: string;
 }
 
+export interface LocalSyncGuardState {
+  isLocalHub: boolean;
+  isFreshLocalSeed: boolean;
+  cloudLinked: boolean;
+  cloudHubUrl: string;
+  lastCloudSyncAt: string | null;
+  lastCloudSyncError: string | null;
+}
+
 export interface PlatformConfig {
   demoMode: boolean;
   demoEndedAt?: string;

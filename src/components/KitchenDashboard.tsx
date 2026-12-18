@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
+import { LocalSyncGuardModal } from './LocalSyncGuardModal';
 import {
   canStaffAccessLocation,
   formatElapsedDuration,
@@ -26,6 +27,7 @@ import {
 } from '../shared/orderLogic';
 import type {
   AuthSession,
+  LocalSyncGuardState,
   Order,
   OrderStatus,
   Restaurant,
@@ -49,6 +51,7 @@ interface WorkspaceResponse {
   restaurant: Restaurant;
   currentUser?: StaffUser | null;
   orders: Order[];
+  localSyncGuard?: LocalSyncGuardState | null;
 }
 
 const KDS_COLOR_PRESETS = [
@@ -183,6 +186,7 @@ export function KitchenDashboard({
 
   const mutationSeqRef = useRef(0);
   const lastMutationAtRef = useRef(0);
+  const [localSyncGuard, setLocalSyncGuard] = useState<LocalSyncGuardState | null>(null);
 
   const loadWorkspace = useCallback(async () => {
     const seqAtStart = mutationSeqRef.current;
@@ -192,6 +196,7 @@ export function KitchenDashboard({
       });
       if (seqAtStart !== mutationSeqRef.current) return;
       setRestaurant(res.restaurant);
+      setLocalSyncGuard(res.localSyncGuard ?? null);
       if (res.currentUser) {
         setCurrentUser(res.currentUser);
       }
@@ -408,6 +413,17 @@ export function KitchenDashboard({
     currentUser.role === 'kitchen' || currentUser.role === 'restaurant_owner';
   const canMarkServed =
     currentUser.role === 'waiter' || currentUser.role === 'restaurant_owner';
+
+  if (!embeddedInSandbox && localSyncGuard?.isLocalHub && localSyncGuard.isFreshLocalSeed) {
+    return (
+      <LocalSyncGuardModal
+        guard={localSyncGuard}
+        token={session.token}
+        role={session.user.role}
+        onSynced={loadWorkspace}
+      />
+    );
+  }
 
   return (
     <div
