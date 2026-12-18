@@ -156,7 +156,7 @@ export function AdminSuggestionsInbox({
       <div className="bg-white rounded-2xl border border-black/8 p-4 grid sm:grid-cols-3 gap-4 items-center">
         <div className="flex items-center gap-3.5">
           <div className="text-3xl font-extrabold text-black tabular-nums leading-none">
-            {ratingStats.total > 0 ? ratingStats.avg.toFixed(1) : '—'}
+            {ratingStats.total > 0 ? ratingStats.avg.toFixed(1) : '-'}
           </div>
           <div className="space-y-1">
             <div className="flex items-center gap-0.5">

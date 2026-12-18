@@ -239,7 +239,7 @@ export function LocalLanSettingsCard({
                 className="w-full h-10 px-3.5 rounded-xl bg-[#F2F2F7] border border-black/6 text-sm font-mono text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
               />
               <p className="text-[11px] text-[#3C3C43]/65 mt-1">
-                When you run the Local Hub launcher on your counter computer, it prints your PC&apos;s real <code className="font-mono">http://192.168.x.x:3000</code> address — paste it here.
+                When you run the Local Hub launcher on your counter computer, it prints your PC&apos;s real <code className="font-mono">http://192.168.x.x:3000</code> address, then paste it here.
               </p>
               {lc?.detectedLanUrls && lc.detectedLanUrls.length > 0 && (
                 <div className="space-y-1.5 mt-2">

@@ -183,7 +183,7 @@ export function BillOptionsSheet({
               <>
                 <Receipt className="w-4 h-4" />
                 <span>
-                  {billRequested ? 'Bill Requested — Waiter Notified ✓' : 'Request Bill (Pay Waiter / Counter)'}
+                  {billRequested ? 'Bill Requested · Waiter Notified ✓' : 'Request Bill (Pay Waiter / Counter)'}
                 </span>
               </>
             )}

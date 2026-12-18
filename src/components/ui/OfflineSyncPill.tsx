@@ -29,7 +29,7 @@ export function OfflineSyncPill() {
       title={
         state.lastConflict ??
         (!state.online
-          ? 'Offline mode active — actions are saved locally and will sync automatically when back online.'
+          ? 'Offline mode active: actions are saved locally and will sync automatically when back online.'
           : 'Click to retry syncing queued offline actions.')
       }
       className={`h-8 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${

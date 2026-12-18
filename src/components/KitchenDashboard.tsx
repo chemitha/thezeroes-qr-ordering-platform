@@ -753,7 +753,7 @@ export function KitchenDashboard({
           }`}
         >
           <span>
-            Store is currently Closed — no new guest orders are incoming. Finish active tickets in the queue.
+            Store is currently Closed: no new guest orders are incoming. Finish active tickets in the queue.
           </span>
         </div>
       )}

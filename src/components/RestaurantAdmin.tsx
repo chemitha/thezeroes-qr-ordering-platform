@@ -1318,7 +1318,7 @@ export function RestaurantAdmin({
         message: nextOpen
           ? 'Property is now Open for dining & room orders.'
           : activeCount > 0
-            ? `Property switched to Closed — ${activeCount} active order(s) can still be finished in KDS & Waiter.`
+            ? `Property switched to Closed · ${activeCount} active order(s) can still be finished in KDS & Waiter.`
             : 'Property switched to Closed.',
         onUndo: async () => {
           const reverted = await apiRequest<{ restaurant: Restaurant }>(
@@ -4531,7 +4531,7 @@ export function RestaurantAdmin({
                             setStatusNotice({
                               message: nextVal
                                 ? 'Waiters can now settle bills from the Waiter screen.'
-                                : 'Waiter bill settlement disabled — bills must be settled at Cashier or by Owner.',
+                                : 'Waiter bill settlement disabled: bills must be settled at Cashier or by Owner.',
                             });
                           })
                           .catch((err) => handleApiError(err, 'Could not update Waiter bill permission.'))
@@ -4565,7 +4565,7 @@ export function RestaurantAdmin({
                             setStatusNotice({
                               message: nextVal
                                 ? 'Cashiers can now settle bills from Counter POS.'
-                                : 'Cashier bill settlement disabled — only permitted roles can settle bills.',
+                                : 'Cashier bill settlement disabled: only permitted roles can settle bills.',
                             });
                           })
                           .catch((err) => handleApiError(err, 'Could not update Cashier bill permission.'))
@@ -5362,7 +5362,7 @@ export function RestaurantAdmin({
                   <div>
                     <h2 className="text-base font-bold text-[#FF3B30] flex items-center gap-2">
                       <ShieldAlert className="w-4 h-4" />
-                      Danger Zone — Deactivate Store
+                      Danger Zone · Deactivate Store
                     </h2>
                     <p className="text-xs text-[#3C3C43]/75 mt-0.5">
                       Soft-deactivates your store while preserving all order &amp; VAT history. Requires typed confirmation, passkey verification, and a confirmation call from TheZeroes Super Admin to <strong className="text-black">{data.restaurant.contactPhone || 'your contact phone'}</strong>.
@@ -6338,7 +6338,7 @@ export function RestaurantAdmin({
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                Key Ingredients (Optional — comma-separated)
+                Key Ingredients (Optional · comma-separated)
               </label>
               <input
                 type="text"
@@ -6350,7 +6350,7 @@ export function RestaurantAdmin({
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-[#3C3C43] mb-1">
-                Tags (Optional — comma-separated)
+                Tags (Optional · comma-separated)
               </label>
               <input
                 type="text"
@@ -6992,7 +6992,7 @@ export function RestaurantAdmin({
                           <div className="font-bold tabular-nums">
                             {sh.varianceLkr !== undefined
                               ? `${sh.varianceLkr >= 0 ? '+' : ''}${formatLkr(sh.varianceLkr)}`
-                              : '—'}
+                              : '-'}
                           </div>
                         </div>
                       </div>

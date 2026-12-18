@@ -292,7 +292,7 @@ export function buildPeakHoursSeries(orders: Order[]): PeakHoursSummary {
     });
   }
 
-  const peakHourLabel = bestHour >= 0 ? formatHourLabel(bestHour) : '—';
+  const peakHourLabel = bestHour >= 0 ? formatHourLabel(bestHour) : '-';
   const peakHourRange =
     bestHour >= 0
       ? `${formatHourLabel(bestHour)} – ${formatHourLabel((bestHour + 1) % 24)}`

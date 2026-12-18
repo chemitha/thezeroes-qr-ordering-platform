@@ -155,7 +155,7 @@ export function InventoryManager({
 
   const handleCopyShoppingList = async () => {
     const lines = [
-      `Shopping List — ${restaurantName}`,
+      `Shopping List · ${restaurantName}`,
       ...(healthSummary.outItems.length > 0
         ? ['', 'OUT OF STOCK:', ...healthSummary.outItems.map((x) => `• ${x}`)]
         : []),
@@ -166,7 +166,7 @@ export function InventoryManager({
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopiedList(true);
-      onNotice('Shopping list copied — paste straight into WhatsApp!');
+      onNotice('Shopping list copied · paste straight into WhatsApp!');
       window.setTimeout(() => setCopiedList(false), 2500);
     } catch {
       onError('Could not copy to clipboard.');
@@ -181,7 +181,7 @@ export function InventoryManager({
         token,
       });
       setConfirmMorningReset(false);
-      onNotice(`Morning Prep Reset complete — ${res.updatedCount} dish(es) refilled to daily target.`);
+      onNotice(`Morning Prep Reset complete: ${res.updatedCount} dish(es) refilled to daily target.`);
       await Promise.all([loadInventory(), onRefreshWorkspace()]);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Morning Prep Reset failed.');
@@ -570,7 +570,7 @@ export function InventoryManager({
             <CountBubble count={ingredients.length} tone="blue" />
           </h2>
           <p className="text-xs text-[#3C3C43]/70 mt-0.5">
-            Track countable kitchen supplies (Ice, Burger Buns, Eggs, Milk, Chicken). When an ingredient hits 0, linked dishes automatically mark Sold Out — and come right back when you restock!
+            Track countable kitchen supplies (Ice, Burger Buns, Eggs, Milk, Chicken). When an ingredient hits 0, linked dishes automatically mark Sold Out, and come right back when you restock!
           </p>
         </div>
 

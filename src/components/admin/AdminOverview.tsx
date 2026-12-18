@@ -429,7 +429,7 @@ export function AdminOverview({
 
               {recentFeedbacks.length === 0 ? (
                 <div className="mt-4 py-6 text-center text-xs text-[#3C3C43]/60 border border-dashed border-black/10 rounded-xl">
-                  All caught up — no unread suggestions.
+                  All caught up · no unread suggestions.
                 </div>
               ) : (
                 <div className="relative mt-3">

@@ -1608,7 +1608,7 @@ export function createApiApp(): express.Express {
         },
         {
           title: `🔑 Verify ${locTitle}`,
-          body: `Guest waiting with a 4-digit PIN — tap to unlock ${locTitle}.`,
+          body: `Guest waiting with a 4-digit PIN · tap to unlock ${locTitle}.`,
           url: '/waiter',
           tag: `pin-req-${table.id}`,
           urgent: true,
@@ -2356,7 +2356,7 @@ ${compactItems}`;
 
     res.status(403).json({
       error: lockedOut
-        ? '3 wrong tries — you are locked out for this table session.'
+        ? '3 wrong tries: you are locked out for this table session.'
         : `Incorrect code. ${attemptsRemaining} ${attemptsRemaining === 1 ? 'try' : 'tries'} remaining.`,
       lockedOut,
       attemptsRemaining,
@@ -2995,14 +2995,14 @@ ${compactItems}`;
           passkeyMetrics.length === 0
             ? 'Repeated wrong password attempts (no passkey guesses).'
             : highestSim >= 65
-              ? `HIGH RISK (${highestSim}% peak passkey match) — attacker may have partial knowledge of the passkey.`
+              ? `HIGH RISK (${highestSim}% peak passkey match): attacker may have partial knowledge of the passkey.`
               : highestSim >= 35
-                ? `MODERATE (${highestSim}% peak passkey match) — partial character overlap.`
-                : `LOW SIMILARITY (${highestSim}% peak passkey match) — likely random/automated guessing.`;
+                ? `MODERATE (${highestSim}% peak passkey match): partial character overlap.`
+                : `LOW SIMILARITY (${highestSim}% peak passkey match): likely random/automated guessing.`;
 
         await sendPlatformEmail({
           to: SA_DEV_ALERT_EMAIL,
-          subject: `🚨 URGENT: Super Admin Blocked (${user.email}) — 3 Consecutive Lockouts`,
+          subject: `🚨 URGENT: Super Admin Blocked (${user.email}) · 3 Consecutive Lockouts`,
           html: `
             <div style="font-family:Inter,system-ui,-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #fecaca;border-radius:16px;color:#0f172a;">
               <p style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#dc2626;margin:0 0 8px;">TheZeroes Security Alert</p>
@@ -5030,7 +5030,7 @@ ${compactItems}`;
 
         if (order.cancelledByRole === 'kitchen') {
           const locationType = normalizeLocationType(order.locationType, order.tableNumber);
-          const callNote = `Order ${order.orderNumber} rejected (${reasonCheck.cleaned}) — assist guest & suggest another dish`;
+          const callNote = `Order ${order.orderNumber} rejected (${reasonCheck.cleaned}) · assist guest & suggest another dish`;
           dispatchedWaiterCall = {
             id: `req-${crypto.randomBytes(5).toString('hex')}`,
             restaurantId: restaurant.id,
@@ -5130,7 +5130,7 @@ ${compactItems}`;
             { restaurantId, roles: ['guest'], tableId: order.tableId },
             {
               title: `⚠️ Item Unavailable · ${order.orderNumber}`,
-              body: `Kitchen note: "${order.cancelReason ?? 'Unavailable'}" — Waiter heading to ${statusLocTitle}.`,
+              body: `Kitchen note: "${order.cancelReason ?? 'Unavailable'}" · Waiter heading to ${statusLocTitle}.`,
               url: guestMenuPath,
               tag: `order-rejected-${order.id}`,
               urgent: true,
@@ -5147,7 +5147,7 @@ ${compactItems}`;
             },
             {
               title: `🚨 Assist ${statusLocTitle} · ${order.orderNumber}`,
-              body: `Rejected (${order.cancelReason ?? 'Kitchen'}) — help guest pick another dish.`,
+              body: `Rejected (${order.cancelReason ?? 'Kitchen'}) · help guest pick another dish.`,
               url: '/waiter',
               tag: `order-assist-${order.id}`,
               urgent: true,
@@ -9688,7 +9688,7 @@ ${compactItems}`;
       const acceptUrl = `${getBaseOrigin(req)}/?acceptOwnership=${encodeURIComponent(token)}`;
       const emailResult = await sendPlatformEmail({
         to: targetEmail,
-        subject: `Ownership Transfer Invitation — ${restaurant.name} (TheZeroes)`,
+        subject: `Ownership Transfer Invitation · ${restaurant.name} (TheZeroes)`,
         html: `<p><strong>${actor.name}</strong> has invited you to take over ownership of <strong>${restaurant.name}</strong> on TheZeroes.</p><p><a href="${acceptUrl}">Click here to accept ownership and set up your login</a> (expires in 72 hours).</p>`,
       });
       recordSaNotification(db, {
@@ -9973,7 +9973,7 @@ ${compactItems}`;
       const unlockUrl = `${getBaseOrigin(req)}/admin?unlockToken=${encodeURIComponent(unlockToken)}`;
       const emailResult = await sendPlatformEmail({
         to: owner.email,
-        subject: `New Outlet Ready: ${restaurant.name} — TheZeroes`,
+        subject: `New Outlet Ready: ${restaurant.name} · TheZeroes`,
         html: `<p>Hi ${owner.name},</p><p>Your new outlet <strong>${restaurant.name}</strong> has been added to your TheZeroes Owner Account.</p><p><a href="${unlockUrl}">Open Admin &amp; Unlock ${restaurant.name}</a></p>`,
       });
       const requester = db.users.find((u) => u.id === req.authUser?.userId);
@@ -10819,7 +10819,7 @@ ${compactItems}`;
             const unlockUrl = `${getBaseOrigin(req)}/admin?unlockToken=${encodeURIComponent(unlockToken)}`;
             void sendPlatformEmail({
               to: nextEmail,
-              subject: `Updated Setup Link: ${restaurant.name} — TheZeroes`,
+              subject: `Updated Setup Link: ${restaurant.name} · TheZeroes`,
               html: `<p>Your setup email for <strong>${restaurant.name}</strong> has been updated.</p><p><a href="${unlockUrl}">Unlock &amp; Sign In</a></p>`,
             });
             emailChangeResult = {
@@ -10844,7 +10844,7 @@ ${compactItems}`;
             const confirmUrl = `${getBaseOrigin(req)}/?confirmEmailChange=${encodeURIComponent(confirmTok)}`;
             void sendPlatformEmail({
               to: nextEmail,
-              subject: `Confirm Email Change — ${restaurant.name} (TheZeroes)`,
+              subject: `Confirm Email Change · ${restaurant.name} (TheZeroes)`,
               html: `<p>An email change for <strong>${restaurant.name}</strong> was initiated by Super Admin.</p><p><a href="${confirmUrl}">Confirm New Email &amp; Optional Password Update</a> (expires in 24 hours).</p>`,
             });
             emailChangeResult = {
@@ -11396,7 +11396,7 @@ export async function startServer(): Promise<void> {
             }),
           });
         } catch {
-          // Still offline — retry next interval
+          // Still offline; retry next interval
         }
       };
       void syncWithCloud();

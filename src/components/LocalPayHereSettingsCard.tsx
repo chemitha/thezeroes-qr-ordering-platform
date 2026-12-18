@@ -15,7 +15,7 @@ interface LocalPayHereSettingsCardProps {
 const MASKED_DOTS = '••••••••••••••••••••••••';
 
 /**
- * PayHere Sandbox Online Payment card — rendered ONLY on localhost until a custom domain is configured.
+ * PayHere Sandbox Online Payment card: rendered ONLY on localhost until a custom domain is configured.
  */
 export function LocalPayHereSettingsCard({
   restaurant,

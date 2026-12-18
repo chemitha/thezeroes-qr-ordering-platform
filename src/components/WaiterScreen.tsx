@@ -757,7 +757,7 @@ export function WaiterScreen({
       {restaurant && !restaurant.isOpen && (
         <div className="max-w-7xl mx-auto w-full px-5 pt-4">
           <div className="px-4 py-2.5 rounded-2xl bg-[#FF9500]/12 border border-[#FF9500]/30 text-xs font-semibold text-[#7C3A00] dark:text-[#FFD60A]">
-            Store is currently Closed — no new guest orders are incoming. Serve ready dishes and close open table bills.
+            Store is currently Closed: no new guest orders are incoming. Serve ready dishes and close open table bills.
           </div>
         </div>
       )}

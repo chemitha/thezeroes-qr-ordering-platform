@@ -39,7 +39,7 @@ export function CookieNoticeBanner({ onNavigate }: CookieNoticeBannerProps) {
         </span>
         <div className="space-y-2 text-xs text-[#3C3C43] dark:text-[#EBEBF5]/80">
           <p className="leading-relaxed">
-            We use strictly necessary browser storage for your table session, cart, and theme preference — no ad trackers.
+            We use strictly necessary browser storage for your table session, cart, and theme preference (no ad trackers).
           </p>
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <div className="flex items-center gap-3">

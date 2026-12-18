@@ -478,7 +478,7 @@ export function ReservationsPanel({
       await navigator.clipboard.writeText(text);
       setToast(`${label} copied.`);
     } catch {
-      setToast(`Copy failed — please copy manually.`);
+      setToast(`Copy failed · please copy manually.`);
     }
   };
 
@@ -985,7 +985,7 @@ export function ReservationsPanel({
 
             <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
               <div><strong>Guest:</strong> {checkInTarget.guestName}</div>
-              <div><strong>NIC / Passport Ref:</strong> {checkInTarget.guestIdRef || '—'}</div>
+              <div><strong>NIC / Passport Ref:</strong> {checkInTarget.guestIdRef || '-'}</div>
               <div><strong>Stay:</strong> {formatDateRange(checkInTarget.checkInAt, checkInTarget.checkOutAt)}</div>
             </div>
 
@@ -1229,11 +1229,11 @@ export function ReservationsPanel({
                 </div>
                 <div className="px-4 py-2.5 flex justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">Phone</span>
-                  <span className="font-medium text-slate-900 dark:text-white">{drawerReservation.guestPhone || '—'}</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{drawerReservation.guestPhone || '-'}</span>
                 </div>
                 <div className="px-4 py-2.5 flex justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">NIC / Passport</span>
-                  <span className="font-medium text-slate-900 dark:text-white">{drawerReservation.guestIdRef || '—'}</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{drawerReservation.guestIdRef || '-'}</span>
                 </div>
                 <div className="px-4 py-2.5 flex justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">Advance Paid</span>

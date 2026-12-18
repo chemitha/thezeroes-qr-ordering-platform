@@ -232,13 +232,13 @@ export function ZReportDocumentView({
                   <div>
                     <div className="text-[#3C3C43]/65">Expected Cash</div>
                     <div className="font-bold tabular-nums">
-                      {sh.expectedCashLkr !== undefined ? formatLkr(sh.expectedCashLkr) : '—'}
+                      {sh.expectedCashLkr !== undefined ? formatLkr(sh.expectedCashLkr) : '-'}
                     </div>
                   </div>
                   <div>
                     <div className="text-[#3C3C43]/65">Counted Cash</div>
                     <div className="font-bold tabular-nums">
-                      {sh.countedCashLkr !== undefined ? formatLkr(sh.countedCashLkr) : '—'}
+                      {sh.countedCashLkr !== undefined ? formatLkr(sh.countedCashLkr) : '-'}
                     </div>
                   </div>
                   <div>
@@ -250,7 +250,7 @@ export function ZReportDocumentView({
                     >
                       {sh.varianceLkr !== undefined
                         ? `${sh.varianceLkr >= 0 ? '+' : ''}${formatLkr(sh.varianceLkr)}`
-                        : '—'}
+                        : '-'}
                     </div>
                   </div>
                 </div>
@@ -264,7 +264,7 @@ export function ZReportDocumentView({
                       <div key={m.id} className="flex justify-between text-[11px] text-[#3C3C43]/80">
                         <span>
                           {m.category}
-                          {m.note ? ` — ${m.note}` : ''} ({m.recordedByName})
+                          {m.note ? ` · ${m.note}` : ''} ({m.recordedByName})
                         </span>
                         <span
                           className={`font-bold tabular-nums ${
@@ -466,8 +466,8 @@ export function SecuredZReportPage({ session, onNavigate, onLogout }: SecuredZRe
       setAuthError({
         status: session ? 403 : 401,
         message: session
-          ? '403 Forbidden — You do not have permission to view this report.'
-          : '401 Unauthorized — Please sign in to continue.',
+          ? '403 Forbidden: You do not have permission to view this report.'
+          : '401 Unauthorized: Please sign in to continue.',
       });
       setLoading(false);
       return;

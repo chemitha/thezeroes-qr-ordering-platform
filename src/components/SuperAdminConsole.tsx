@@ -1693,7 +1693,7 @@ export function SuperAdminConsole({
               </div>
               <div className="text-[11px] text-[#3C3C43]/65 truncate">
                 {hasUnnotifiedVersion
-                  ? 'New build detected — notify connected Web, Desktop & Mobile users to refresh.'
+                  ? 'New build detected: notify connected Web, Desktop & Mobile users to refresh.'
                   : 'All users have been notified for this version.'}
               </div>
             </div>
@@ -3655,19 +3655,19 @@ export function SuperAdminConsole({
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-4">
                 <span className="text-[#3C3C43]/70">Contact Email</span>
-                <span className="font-mono text-black">{detailTarget.contactEmail || '—'}</span>
+                <span className="font-mono text-black">{detailTarget.contactEmail || '-'}</span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-4">
                 <span className="text-[#3C3C43]/70">Phone</span>
-                <span className="font-mono text-black">{detailTarget.contactPhone || '—'}</span>
+                <span className="font-mono text-black">{detailTarget.contactPhone || '-'}</span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-4">
                 <span className="text-[#3C3C43]/70">Address</span>
-                <span className="text-right text-black">{detailTarget.address || '—'}</span>
+                <span className="text-right text-black">{detailTarget.address || '-'}</span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-4">
                 <span className="text-[#3C3C43]/70">Hours</span>
-                <span className="text-black">{detailTarget.openingHours || '—'}</span>
+                <span className="text-black">{detailTarget.openingHours || '-'}</span>
               </div>
               <div className="px-4 py-2.5 flex justify-between gap-4">
                 <span className="text-[#3C3C43]/70">Service Mode</span>

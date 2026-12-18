@@ -332,7 +332,7 @@ export async function printThermalDocument(
       printViaBrowserThermal(payload, paperWidth);
       return {
         ok: true,
-        message: 'Web Serial unsupported in this browser — fell back to 80mm browser print.',
+        message: 'Web Serial unsupported in this browser; fell back to 80mm browser print.',
       };
     }
     const port = await navSerial.requestPort();

@@ -358,7 +358,7 @@ export function GuestMenuView({
         setData((prev) =>
           prev ? { ...prev, tableSession: res.tableSession } : prev,
         );
-        setToastChip(`Joined ${data.table.number} — ready to order`);
+        setToastChip(`Joined ${data.table.number} · ready to order`);
         window.setTimeout(() => setToastChip(null), 3000);
       } catch (err) {
         setVerifyError(
@@ -522,7 +522,7 @@ export function GuestMenuView({
               !/^guest request$/i.test(updated.cancelReason ?? ''));
         if (isKitchenRejected) {
           setRejectedOrderAlert(updated);
-          setToastChip(`Order ${updated.orderNumber} rejected — waiter notified`);
+          setToastChip(`Order ${updated.orderNumber} rejected · waiter notified`);
           window.setTimeout(() => setToastChip(null), 4000);
         }
       } else if (event.type === 'table_request:created') {
@@ -600,7 +600,7 @@ export function GuestMenuView({
         }
         setCodeInput('');
         setVerifyError(null);
-        setFeedbackMsg('Bill settled — thank you for visiting!');
+        setFeedbackMsg('Bill settled · thank you for visiting!');
         void loadMenu();
       } else if (event.type === 'menu:updated' || event.type === 'restaurant:updated') {
         loadMenu();
@@ -833,7 +833,7 @@ export function GuestMenuView({
       setData((prev) =>
         prev ? { ...prev, tableSession: res.tableSession } : prev,
       );
-      setFeedbackMsg('Preview PIN skipped — you can now place test orders.');
+      setFeedbackMsg('Preview PIN skipped · you can now place test orders.');
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : 'Could not skip preview PIN.');
     } finally {
@@ -3134,7 +3134,7 @@ export function GuestMenuView({
                   Honest Feedback
                 </h2>
                 <p className="text-[13px] text-[#3C3C43]/70 mt-0.5">
-                  Speak freely — your feedback is completely anonymous.
+                  Speak freely: your feedback is completely anonymous.
                 </p>
               </div>
               <button
@@ -3229,7 +3229,7 @@ export function GuestMenuView({
                   </div>
                   <div className="text-[12px] text-[#3C3C43]/75">
                     {waiterRequested
-                      ? 'Alert sent — staff is on the way'
+                      ? 'Alert sent · staff is on the way'
                       : 'Need water, cutlery, or menu help'}
                   </div>
                 </div>
@@ -3397,7 +3397,7 @@ export function GuestMenuView({
                   How do I use it?
                 </h3>
                 <p className="text-[13px] text-[#3C3C43]/80 mt-1 leading-relaxed">
-                  Share this code <strong className="font-bold text-[#3C3C43] underline underline-offset-2">only with friends at {locationText}</strong> — anyone with it can order <strong className="font-bold text-[#3C3C43] underline underline-offset-2">onto the same bill</strong>.
+                  Share this code <strong className="font-bold text-[#3C3C43] underline underline-offset-2">only with friends at {locationText}</strong>: anyone with it can order <strong className="font-bold text-[#3C3C43] underline underline-offset-2">onto the same bill</strong>.
                 </p>
               </div>
             </div>

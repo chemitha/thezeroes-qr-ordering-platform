@@ -282,11 +282,11 @@ export async function flushOfflineQueue(): Promise<{ synced: number; remaining: 
           break;
         }
         if (err instanceof ApiError && (err.status === 404 || err.status === 409 || err.status === 400)) {
-          // Already settled/closed or stale transition — drop cleanly to avoid infinite retry loop
+          // Already settled/closed or stale transition; drop cleanly to avoid infinite retry loop
           await deleteQueuedMutation(item.id);
           lastConflictMsg = `Skipped stale offline action "${item.label}": ${err.message}`;
         } else {
-          // Auth or 5xx error — keep in queue for retry
+          // Auth or 5xx error; keep in queue for retry
           break;
         }
       }

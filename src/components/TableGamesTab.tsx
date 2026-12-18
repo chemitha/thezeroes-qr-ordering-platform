@@ -947,7 +947,7 @@ export function TableGamesTab({
             {reflexPhase === 'waiting' && 'Wait for Green...'}
             {reflexPhase === 'ready' && 'TAP NOW!'}
             {reflexPhase === 'early' && 'Too early (-2 pts)! Tap to retry'}
-            {reflexPhase === 'done' && `${reflexMs} ms — Tap to Play Again`}
+            {reflexPhase === 'done' && `${reflexMs} ms · Tap to Play Again`}
           </button>
         </div>
       )}
@@ -1022,7 +1022,7 @@ export function TableGamesTab({
 
           {standings.length === 0 ? (
             <p className="text-xs text-[#3C3C43]/65 py-4 text-center">
-              No scores yet — play a quick round to put {defaultName} on top!
+              No scores yet · play a quick round to put {defaultName} on top!
             </p>
           ) : (
             <div className="relative">

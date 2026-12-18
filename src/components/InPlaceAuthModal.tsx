@@ -136,7 +136,7 @@ export function InPlaceAuthModal({
                 id="inplace-auth-title"
                 className="text-base font-bold text-slate-950"
               >
-                {sessionExpired ? 'Session Expired — Sign In' : 'Authenticate Session'}
+                {sessionExpired ? 'Session Expired · Sign In' : 'Authenticate Session'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Refresh credentials in place without leaving or clearing your open edits.
