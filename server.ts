@@ -370,6 +370,30 @@ const APP_VERSION = (() => {
 })();
 const wsClients = new Set<WsClientMeta>();
 
+function normalizePublicAppDomain(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+function resolvePublicAppOrigin(req: Request, db: { platformConfig?: { publicAppDomain?: string } }): string {
+  const configured = normalizePublicAppDomain(db.platformConfig?.publicAppDomain);
+  if (configured) return configured;
+  const envOrigin = normalizePublicAppDomain(process.env.APP_URL);
+  if (envOrigin) return envOrigin;
+  const host = req.get('host') ?? `localhost:${PORT}`;
+  const protocol =
+    req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+  return `${protocol}://${host}`;
+}
+
 function broadcastToAll(event: WsEvent): void {
   const encoded = JSON.stringify(event);
   for (const client of wsClients) {
@@ -4557,7 +4581,7 @@ ${compactItems}`;
       const locParam =
         req.body?.locationType === 'room' ? '&locationType=room' : '';
       const previewPath = `/menu/${restaurant.slug}/preview?previewToken=${encodeURIComponent(previewToken)}${locParam}`;
-      const origin = `${req.protocol}://${req.get('host')}`;
+      const origin = resolvePublicAppOrigin(req, db);
       const previewUrl = `${origin}${previewPath}`;
       const qrDataUrl = await QRCode.toDataURL(previewUrl, {
         width: 260,
@@ -7427,11 +7451,7 @@ ${compactItems}`;
         res.status(404).json({ error: 'Table not found.' });
         return;
       }
-      const host = req.get('host') ?? `localhost:${PORT}`;
-      const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-      const baseOrigin = process.env.APP_URL?.startsWith('http')
-        ? process.env.APP_URL.replace(/\/$/, '')
-        : `${protocol}://${host}`;
+      const baseOrigin = resolvePublicAppOrigin(req, db);
       const targetUrl = `${baseOrigin}/menu/${restaurant.slug}/${table.qrCodeToken}`;
       const qrDataUrl = await QRCode.toDataURL(targetUrl, {
         width: 320,
@@ -7459,11 +7479,7 @@ ${compactItems}`;
       }
       table.qrCodeToken = generateUniqueQrUid(db.tables);
       saveDb(db);
-      const host = req.get('host') ?? `localhost:${PORT}`;
-      const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-      const baseOrigin = process.env.APP_URL?.startsWith('http')
-        ? process.env.APP_URL.replace(/\/$/, '')
-        : `${protocol}://${host}`;
+      const baseOrigin = resolvePublicAppOrigin(req, db);
       const targetUrl = `${baseOrigin}/menu/${restaurant.slug}/${table.qrCodeToken}`;
       const qrDataUrl = await QRCode.toDataURL(targetUrl, {
         width: 320,
@@ -9594,6 +9610,7 @@ ${compactItems}`;
         supportEmail,
         supportPhone,
         dpoContact,
+        publicAppDomain,
       } = req.body as Partial<{
         businessName: string;
         registrationNo: string;
@@ -9601,6 +9618,7 @@ ${compactItems}`;
         supportEmail: string;
         supportPhone: string;
         dpoContact: string;
+        publicAppDomain: string;
       }>;
       const cur = db.platformConfig ?? {
         demoMode: true,
@@ -9608,6 +9626,20 @@ ${compactItems}`;
         businessAddress: 'Colombo, Sri Lanka',
         supportEmail: 'support@thezeroes.lk',
       };
+      let nextPublicAppDomain = cur.publicAppDomain ?? '';
+      if (typeof publicAppDomain === 'string') {
+        const trimmedDomain = publicAppDomain.trim();
+        if (!trimmedDomain) {
+          nextPublicAppDomain = '';
+        } else {
+          const normalized = normalizePublicAppDomain(trimmedDomain);
+          if (!normalized) {
+            res.status(400).json({ error: 'Public App Domain must be a valid http:// or https:// domain.' });
+            return;
+          }
+          nextPublicAppDomain = normalized;
+        }
+      }
       db.platformConfig = {
         ...cur,
         businessName: typeof businessName === 'string' && businessName.trim() ? businessName.trim().slice(0, 100) : cur.businessName,
@@ -9616,6 +9648,7 @@ ${compactItems}`;
         supportEmail: typeof supportEmail === 'string' && supportEmail.includes('@') ? supportEmail.trim().slice(0, 100) : cur.supportEmail,
         supportPhone: typeof supportPhone === 'string' ? supportPhone.trim().slice(0, 40) : cur.supportPhone,
         dpoContact: typeof dpoContact === 'string' ? dpoContact.trim().slice(0, 100) : cur.dpoContact,
+        publicAppDomain: nextPublicAppDomain || undefined,
       };
       saveDb(db);
       res.json({ platformConfig: db.platformConfig });
