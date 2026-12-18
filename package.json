@@ -1,7 +1,7 @@
 {
   "name": "thezeroes-qr-saas",
   "private": true,
-  "version": "1.9.15",
+  "version": "1.9.16",
   "author": {
     "name": "TheZeroes Hospitality Systems",
     "email": "support@thezeroes.lk"
@@ -16,7 +16,7 @@
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
     "desktop:dev": "npx electron .",
-    "desktop:bundle-server": "node ./node_modules/esbuild/bin/esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.mjs",
+    "desktop:bundle-server": "node -e \"import('esbuild').then(e=>e.build({entryPoints:['server.ts'],bundle:true,platform:'node',format:'esm',packages:'external',outfile:'dist-server/server.mjs'}))\"",
     "desktop:build": "npm run build && npm run desktop:bundle-server && npx electron-builder",
     "mobile:sync": "npm run build && npx cap sync",
     "mobile:android": "npx cap open android",
