@@ -2547,12 +2547,12 @@ export function RestaurantAdmin({
   ];
 
   return (
-    <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#F2F2F7] text-black flex flex-col">
       <LocalHubTopBanner
         restaurantName={data.restaurant.name}
         localLanConfig={data.restaurant.localLanConfig}
       />
-      <div className="relative flex-1 flex min-w-0">
+      <div className="relative flex-1 flex min-w-0 lg:min-h-0">
       {/* Desktop YouTube Studio Collapsible Sidebar */}
       <StudioSidebar
         title={data.restaurant.name}
@@ -2680,7 +2680,7 @@ export function RestaurantAdmin({
       />
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto">
         {/* Desktop Fixed Header (YouTube Studio Style) */}
         <header className="hidden lg:flex h-16 bg-white/85 backdrop-blur-md border-b border-black/8 px-4 xl:px-6 items-center justify-between gap-2.5 xl:gap-4 sticky top-0 z-20 no-print min-w-0">
           <div className="flex items-center gap-2 xl:gap-3 min-w-0 shrink overflow-hidden">
@@ -2815,7 +2815,7 @@ export function RestaurantAdmin({
           {errorBanner && (
             <div
               role="alert"
-              className="px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800 flex items-center justify-between gap-3"
+              className="px-4 py-3 rounded-xl bg-red-50 dark:bg-[#FF453A]/15 border border-red-200 dark:border-[#FF453A]/35 text-sm text-red-800 dark:text-[#FF9F9A] flex items-center justify-between gap-3"
             >
               <span className="min-w-0">{errorBanner}</span>
               <div className="flex items-center gap-2 shrink-0">
