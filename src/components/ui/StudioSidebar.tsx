@@ -53,7 +53,7 @@ export function StudioSidebar<T extends string>({
       title={collapsed ? 'Click empty space to expand sidebar' : undefined}
       className={`${
         collapsed ? 'w-[72px] cursor-col-resize' : 'w-64'
-      } sticky top-0 h-screen ios-glass border-r-[0.5px] border-[#C6C6C8] hidden lg:flex flex-col justify-between shrink-0 transition-[width] duration-200 ease-out no-print`}
+      } h-full overflow-y-auto ios-glass border-r-[0.5px] border-[#C6C6C8] hidden lg:flex flex-col justify-between shrink-0 transition-[width] duration-200 ease-out no-print`}
     >
       <div className="min-w-0">
         <div
