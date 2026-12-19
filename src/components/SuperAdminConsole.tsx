@@ -3598,7 +3598,7 @@ export function SuperAdminConsole({
         maxWidthClass="sm:max-w-lg"
       >
         {detailTarget && !editTarget && !deleteTarget && (
-          <div className="p-6 space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 safe-bottom space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">

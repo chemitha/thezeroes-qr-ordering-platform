@@ -165,7 +165,7 @@ export function IosSheet({
   }, [open]);
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (info.offset.y > 85 || info.velocity.y > 350) {
+    if (info.offset.y > 65 || info.velocity.y > 280) {
       closingFromDragRef.current = true;
       const targetY = typeof window !== 'undefined' ? window.innerHeight : 700;
       void animate(y, targetY, {
