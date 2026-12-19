@@ -265,16 +265,34 @@ async function syncNormalizedTables(sql: SqlClient, state: DatabaseState): Promi
   }
 }
 
+export async function getPgStateUpdatedAt(): Promise<string | null> {
+  const sql = getSql();
+  if (!sql) return null;
+  const rows = (await sql`SELECT updated_at FROM app_state WHERE id = 'main' LIMIT 1`) as Array<{
+    updated_at?: string | Date;
+  }>;
+  if (!rows[0]?.updated_at) return null;
+  const val = rows[0].updated_at;
+  return val instanceof Date ? val.toISOString() : new Date(val).toISOString();
+}
+
 export async function loadOrSeedPgState(seedFactory: () => DatabaseState): Promise<DatabaseState | null> {
   const sql = getSql();
   if (!sql) return null;
 
   await ensurePgSchema(sql);
-  const rows = (await sql`SELECT state FROM app_state WHERE id = 'main' LIMIT 1`) as Array<{
+  const rows = (await sql`SELECT state, updated_at FROM app_state WHERE id = 'main' LIMIT 1`) as Array<{
     state: DatabaseState;
+    updated_at?: string | Date;
   }>;
 
   if (rows.length > 0 && rows[0]?.state) {
+    lastKnownPgUpdatedAt =
+      rows[0].updated_at instanceof Date
+        ? rows[0].updated_at.toISOString()
+        : rows[0].updated_at
+          ? new Date(rows[0].updated_at).toISOString()
+          : null;
     return rows[0].state;
   }
 
@@ -283,19 +301,31 @@ export async function loadOrSeedPgState(seedFactory: () => DatabaseState): Promi
   return seeded;
 }
 
+let lastKnownPgUpdatedAt: string | null = null;
+export function getLastKnownPgUpdatedAt(): string | null {
+  return lastKnownPgUpdatedAt;
+}
+
 export async function writePgState(state: DatabaseState, opts?: { syncTables?: boolean }): Promise<void> {
   const sql = getSql();
   if (!sql) return;
 
   await ensurePgSchema(sql);
   const payload = JSON.stringify(state);
-  await sql`
+  const rows = (await sql`
     INSERT INTO app_state (id, state, updated_at)
     VALUES ('main', ${payload}::jsonb, NOW())
     ON CONFLICT (id)
     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
-  `;
+    RETURNING updated_at
+  `) as Array<{ updated_at?: string | Date }>;
   lastWriteAt = new Date().toISOString();
+  if (rows[0]?.updated_at) {
+    lastKnownPgUpdatedAt =
+      rows[0].updated_at instanceof Date
+        ? rows[0].updated_at.toISOString()
+        : new Date(rows[0].updated_at).toISOString();
+  }
   lastWriteError = null;
   if (opts?.syncTables) {
     await syncNormalizedTables(sql, state);

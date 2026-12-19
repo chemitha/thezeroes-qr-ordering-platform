@@ -36,7 +36,14 @@ import {
   resolveEffectiveServiceMode,
 } from '../src/shared/orderLogic.js';
 import { hashPassword } from './auth.js';
-import { enqueuePgWrite, flushPgWrites, isPgConfigured, loadOrSeedPgState } from './pgStore.js';
+import {
+  enqueuePgWrite,
+  flushPgWrites,
+  getLastKnownPgUpdatedAt,
+  getPgStateUpdatedAt,
+  isPgConfigured,
+  loadOrSeedPgState,
+} from './pgStore.js';
 
 export interface WebAuthnCredentialRecord {
   id: string;
@@ -1621,7 +1628,7 @@ export async function initDb(options?: {
     if (
       cachedState &&
       pgHydrated &&
-      (!options?.forceRefresh || (!options?.bypassTtl && now - lastPgRefreshMs < 1500))
+      (!options?.forceRefresh || (!options?.bypassTtl && now - lastPgRefreshMs < 4000))
     ) {
       return cachedState;
     }
@@ -1630,6 +1637,18 @@ export async function initDb(options?: {
     }
     inflightPgInit = (async () => {
       try {
+        // Lightweight ~16-byte version check before downloading the full JSON blob.
+        // Cuts Neon egress by >99% during polling when nothing has changed.
+        if (cachedState && pgHydrated && !options?.bypassTtl) {
+          const known = getLastKnownPgUpdatedAt();
+          if (known) {
+            const remoteUpdatedAt = await getPgStateUpdatedAt();
+            if (remoteUpdatedAt && remoteUpdatedAt === known) {
+              lastPgRefreshMs = Date.now();
+              return cachedState;
+            }
+          }
+        }
         const pgState = await loadOrSeedPgState(createInitialSeedState);
         if (pgState) {
           const migrated = migrateAndNormalizeDb(pgState);

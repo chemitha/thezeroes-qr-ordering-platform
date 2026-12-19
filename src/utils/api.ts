@@ -67,7 +67,7 @@ export function useRestaurantSocket(
     | null,
   onEvent: (event: WsEvent) => void,
   onFallbackSync?: () => void,
-  pollIntervalMs = 3500,
+  pollIntervalMs = 8000,
 ): void {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;

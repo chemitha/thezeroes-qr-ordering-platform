@@ -1114,6 +1114,10 @@ export function createApiApp(): express.Express {
   );
 
   app.use('/api', async (req, res, next) => {
+    if (req.path === '/health') {
+      next();
+      return;
+    }
     try {
       const isMutation = req.method !== 'GET' && req.method !== 'HEAD';
       await initDb({
