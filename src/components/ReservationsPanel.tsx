@@ -722,7 +722,10 @@ export function ReservationsPanel({
         ariaLabel="New Room Reservation"
         maxWidthClass="sm:max-w-lg"
       >
-        <form onSubmit={handleCreate} className="p-5 safe-bottom space-y-4">
+        <form
+          onSubmit={handleCreate}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 safe-bottom space-y-4"
+        >
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-950 dark:text-white">
               New Room Reservation
@@ -889,7 +892,7 @@ export function ReservationsPanel({
         maxWidthClass="sm:max-w-sm"
       >
         {createdPass && (
-          <div className="p-5 safe-bottom text-center space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 safe-bottom text-center space-y-4">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                 <QrCode className="w-4 h-4" />
@@ -970,7 +973,10 @@ export function ReservationsPanel({
         maxWidthClass="sm:max-w-md"
       >
         {checkInTarget && (
-          <form onSubmit={handleCheckIn} className="p-5 safe-bottom space-y-4">
+          <form
+            onSubmit={handleCheckIn}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 safe-bottom space-y-4"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-950 dark:text-white">
                 Verify &amp; Check In · Room {checkInTarget.roomNumber}
@@ -1043,7 +1049,7 @@ export function ReservationsPanel({
         maxWidthClass="sm:max-w-sm"
       >
         {checkInSuccess && (
-          <div className="p-6 safe-bottom text-center space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 safe-bottom text-center space-y-4">
             <CheckCircle2 className="w-10 h-10 mx-auto text-emerald-500" />
             <div>
               <h3 className="text-base font-bold text-slate-950 dark:text-white">
@@ -1345,7 +1351,7 @@ export function ReservationsPanel({
         maxWidthClass="sm:max-w-xs"
       >
         {cautionPrompt && (
-          <div className="p-5 safe-bottom text-center space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 safe-bottom text-center space-y-4">
             <div>
               <h4 className="text-sm font-bold text-slate-950 dark:text-white">
                 {cautionPrompt.action === 'cancel'
