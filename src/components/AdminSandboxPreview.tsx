@@ -16,6 +16,7 @@ import {
   Sparkles,
   Trash2,
   UtensilsCrossed,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -36,6 +37,7 @@ import type {
 } from '../shared/types';
 import { apiRequest, useRestaurantSocket } from '../utils/api';
 import { applyThemeClass } from '../utils/theme';
+import { CashierView } from './CashierView';
 import { GuestMenuView } from './GuestMenuView';
 import { IosSheet } from './IosSheet';
 import { KitchenDashboard } from './KitchenDashboard';
@@ -52,7 +54,7 @@ interface WorkspaceSnapshot {
 
 interface SandboxTab {
   id: string;
-  kind: 'guest' | 'kitchen' | 'waiter';
+  kind: 'guest' | 'kitchen' | 'waiter' | 'cashier';
   title: string;
   subtitle?: string;
   staff: StaffUser | null;
@@ -61,7 +63,7 @@ interface SandboxTab {
 
 interface StaffOption {
   id: string;
-  kind: 'kitchen' | 'waiter';
+  kind: 'kitchen' | 'waiter' | 'cashier';
   title: string;
   subtitle: string;
   email: string;
@@ -179,11 +181,12 @@ export function AdminSandboxPreview({
   const staffOptions: StaffOption[] = useMemo(() => {
     const restId = workspace?.restaurant?.id ?? session.restaurant?.id ?? '';
     const realStaff = (workspace?.staff ?? []).filter(
-      (u) => u.active && (u.role === 'kitchen' || u.role === 'waiter'),
+      (u) => u.active && (u.role === 'kitchen' || u.role === 'waiter' || u.role === 'cashier'),
     );
 
     const hasKitchen = realStaff.some((u) => u.role === 'kitchen');
     const hasWaiter = realStaff.some((u) => u.role === 'waiter');
+    const hasCashier = realStaff.some((u) => u.role === 'cashier');
 
     const list: StaffUser[] = [...realStaff];
     if (!hasKitchen) {
@@ -210,6 +213,18 @@ export function AdminSandboxPreview({
         createdAt: '',
       });
     }
+    if (!hasCashier) {
+      list.push({
+        id: 'sandbox-generic-cashier',
+        restaurantId: restId,
+        name: 'Cashier POS (Preview)',
+        email: 'Counter POS & Reservations',
+        role: 'cashier',
+        serviceScope: 'both',
+        active: true,
+        createdAt: '',
+      });
+    }
 
     const sandboxOrders = (workspace?.orders ?? []).filter((o) => o.isSandbox);
     const sandboxPinReqs = (workspace?.tableAccessRequests ?? []).filter(
@@ -220,7 +235,8 @@ export function AdminSandboxPreview({
     );
 
     return list.map((u) => {
-      const kind = u.role === 'kitchen' ? 'kitchen' : 'waiter';
+      const kind: StaffOption['kind'] =
+        u.role === 'kitchen' ? 'kitchen' : u.role === 'cashier' ? 'cashier' : 'waiter';
       let activeCount = 0;
       const reasons: string[] = [];
 
@@ -234,6 +250,12 @@ export function AdminSandboxPreview({
         if (activeCount > 0) {
           reasons.push(`${activeCount} ${activeCount === 1 ? 'order' : 'orders'} in queue`);
         }
+      } else if (kind === 'cashier') {
+        const counterPins = sandboxPinReqs.filter((r) => r.locationType === 'counter');
+        const readyPickups = sandboxOrders.filter((o) => o.status === 'ready' && o.locationType === 'counter');
+        activeCount = counterPins.length + readyPickups.length;
+        if (counterPins.length > 0) reasons.push('Counter PIN requested');
+        if (readyPickups.length > 0) reasons.push(`${readyPickups.length} pickup ready`);
       } else {
         const matchingPins = sandboxPinReqs.filter((r) =>
           canStaffAccessLocation('waiter', u.serviceScope, r.locationType, activeMode, r.tableNumber),
@@ -256,7 +278,12 @@ export function AdminSandboxPreview({
         id: `staff-${u.id}`,
         kind,
         title: u.name,
-        subtitle: kind === 'kitchen' ? 'Kitchen (KDS)' : 'Waiter & Runner',
+        subtitle:
+          kind === 'kitchen'
+            ? 'Kitchen (KDS)'
+            : kind === 'cashier'
+              ? 'Cashier (Counter POS)'
+              : 'Waiter & Runner',
         email: u.email,
         scopeLabel: formatStaffScopeLabel(u.serviceScope ?? 'both'),
         staff: u,
@@ -500,6 +527,8 @@ export function AdminSandboxPreview({
                     <Smartphone className="w-3.5 h-3.5 shrink-0" />
                   ) : tab.kind === 'kitchen' ? (
                     <ChefHat className="w-3.5 h-3.5 shrink-0" />
+                  ) : tab.kind === 'cashier' ? (
+                    <Wallet className="w-3.5 h-3.5 shrink-0" />
                   ) : (
                     <Bell className="w-3.5 h-3.5 shrink-0" />
                   )}
@@ -547,11 +576,15 @@ export function AdminSandboxPreview({
                     className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                       opt.kind === 'kitchen'
                         ? 'bg-orange-500/15 text-orange-600'
-                        : 'bg-blue-500/15 text-blue-600'
+                        : opt.kind === 'cashier'
+                          ? 'bg-emerald-500/15 text-emerald-600'
+                          : 'bg-blue-500/15 text-blue-600'
                     }`}
                   >
                     {opt.kind === 'kitchen' ? (
                       <ChefHat className="w-3.5 h-3.5" />
+                    ) : opt.kind === 'cashier' ? (
+                      <Wallet className="w-3.5 h-3.5" />
                     ) : (
                       <Bell className="w-3.5 h-3.5" />
                     )}
@@ -598,11 +631,15 @@ export function AdminSandboxPreview({
                       className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         opt.kind === 'kitchen'
                           ? 'bg-orange-500/12 text-orange-600'
-                          : 'bg-blue-500/12 text-blue-600'
+                          : opt.kind === 'cashier'
+                            ? 'bg-emerald-500/12 text-emerald-600'
+                            : 'bg-blue-500/12 text-blue-600'
                       }`}
                     >
                       {opt.kind === 'kitchen' ? (
                         <ChefHat className="w-3.5 h-3.5" />
+                      ) : opt.kind === 'cashier' ? (
+                        <Wallet className="w-3.5 h-3.5" />
                       ) : (
                         <Bell className="w-3.5 h-3.5" />
                       )}
@@ -689,6 +726,10 @@ export function AdminSandboxPreview({
                     <ChefHat
                       className={`w-3.5 h-3.5 shrink-0 ${isCurrent ? 'text-orange-600' : 'text-orange-400'}`}
                     />
+                  ) : tab.kind === 'cashier' ? (
+                    <Wallet
+                      className={`w-3.5 h-3.5 shrink-0 ${isCurrent ? 'text-emerald-600' : 'text-emerald-400'}`}
+                    />
                   ) : (
                     <Bell
                       className={`w-3.5 h-3.5 shrink-0 ${isCurrent ? 'text-emerald-600' : 'text-emerald-400'}`}
@@ -726,7 +767,7 @@ export function AdminSandboxPreview({
               type="button"
               onClick={() => setSwitcherOpen(true)}
               aria-label="Open staff preview tab"
-              title="Open a Kitchen or Waiter preview tab"
+              title="Open a Kitchen, Waiter, or Cashier preview tab"
               className="w-8 h-8 rounded-lg hover:bg-white/15 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
@@ -892,6 +933,17 @@ export function AdminSandboxPreview({
             onToggleTheme={handleToggleActiveTabTheme}
             embeddedInSandbox
             previewStaff={activeTab.staff}
+          />
+        )}
+
+        {activeTab.kind === 'cashier' && (
+          <CashierView
+            key={`sandbox-cashier-${activeTab.id}`}
+            session={session}
+            onNavigate={onNavigate}
+            onLogout={onLogout}
+            theme={currentTabTheme}
+            onToggleTheme={handleToggleActiveTabTheme}
           />
         )}
         </div>
