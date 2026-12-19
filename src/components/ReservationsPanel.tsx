@@ -447,12 +447,14 @@ export function ReservationsPanel({
       'Verified ID',
       'Notes',
     ];
+    const excelText = (val: string) =>
+      val ? `="${val.replace(/"/g, '""')}"` : '';
     const rows = filteredReservations.map((r) => [
       r.roomNumber,
       r.source,
       r.guestName,
-      r.guestPhone ?? '',
-      r.guestIdRef ?? '',
+      excelText(r.guestPhone ?? ''),
+      excelText(r.guestIdRef ?? ''),
       r.checkInAt.slice(0, 10),
       r.checkOutAt.slice(0, 10),
       r.advancePaidLkr,
@@ -464,7 +466,7 @@ export function ReservationsPanel({
     const csv = [header, ...rows]
       .map((line) => line.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
       .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
