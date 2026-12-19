@@ -258,8 +258,6 @@ export function CashierView({
 
   useEffect(() => {
     void loadAll();
-    const timer = window.setInterval(() => void loadAll(), 15000);
-    return () => window.clearInterval(timer);
   }, [loadAll]);
 
   useEffect(() => {

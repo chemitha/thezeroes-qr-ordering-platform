@@ -99,8 +99,11 @@ export function useRestaurantSocket(
       onFallbackSyncRef.current?.();
     };
 
+    const isServerlessHost =
+      typeof window !== 'undefined' && /\.vercel\.app$/i.test(window.location.hostname);
+
     const connect = () => {
-      if (closed) return;
+      if (closed || isServerlessHost) return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const url = `${proto}//${window.location.host}/ws`;
       ws = new WebSocket(url);
@@ -158,6 +161,7 @@ export function useRestaurantSocket(
 
     const handleVisibilityOrOnline = () => {
       if (closed) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       if (!wsOpen) {
         onFallbackSyncRef.current?.();
       }

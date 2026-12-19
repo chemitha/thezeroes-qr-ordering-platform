@@ -388,7 +388,11 @@ export function SuperAdminConsole({
         // ignore transient poll errors
       }
     };
-    const timer = window.setInterval(() => void poll(), 20000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void poll();
+      }
+    }, 60_000);
     return () => window.clearInterval(timer);
   }, [session.token, passkeyRequired, accountBlockedReason]);
 

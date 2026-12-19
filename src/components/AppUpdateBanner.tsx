@@ -60,7 +60,11 @@ export function AppUpdateBanner() {
 
   useEffect(() => {
     void checkForUpdate();
-    const timer = window.setInterval(() => void checkForUpdate(), 60_000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkForUpdate();
+      }
+    }, 300_000);
     const onFocus = () => void checkForUpdate();
     window.addEventListener('focus', onFocus);
 
