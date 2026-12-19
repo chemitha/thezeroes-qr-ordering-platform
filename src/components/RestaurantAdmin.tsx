@@ -2618,6 +2618,8 @@ export function RestaurantAdmin({
         }
       />
 
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto">
       {/* Mobile Floating Top Bar (Notion Hub + Sub-page Back) */}
       <FloatingTopBar
         visibilityClass="lg:hidden"
@@ -2693,8 +2695,6 @@ export function RestaurantAdmin({
         }
       />
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto">
         {/* Desktop Fixed Header (YouTube Studio Style) */}
         <header className="hidden lg:flex h-16 shrink-0 bg-white/85 backdrop-blur-md border-b border-black/8 px-4 xl:px-6 items-center justify-between gap-2.5 xl:gap-4 sticky top-0 z-20 no-print min-w-0">
           <div className="flex items-center gap-2 xl:gap-3 min-w-0 shrink overflow-hidden">
