@@ -588,8 +588,8 @@ export function CashierView({
         )}
 
         {/* Cashier Mode Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-full bg-white border border-black/8 p-1 shadow-2xs">
+        <div className="w-full overflow-x-auto no-scrollbar">
+          <div className="inline-flex items-center gap-0.5 flex-nowrap rounded-full bg-white dark:bg-[#1C1C1E] border border-black/8 dark:border-white/10 p-1 shadow-2xs">
             <button
               type="button"
               onClick={() => {
@@ -598,12 +598,15 @@ export function CashierView({
                   sessionStorage.setItem('tz_tab_cashier', 'bills');
                 } catch {}
               }}
-              className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
-                cashierTab === 'bills' ? 'bg-black text-white' : 'text-[#3C3C43]'
+              className={`h-9 px-3.5 sm:px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                cashierTab === 'bills'
+                  ? 'bg-black dark:bg-white text-white dark:text-slate-950'
+                  : 'text-[#3C3C43] dark:text-slate-300'
               }`}
             >
-              <Receipt className="w-3.5 h-3.5" />
-              Open Bills &amp; Drawer
+              <Receipt className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Bills</span>
+              <span className="hidden sm:inline">Open Bills &amp; Drawer</span>
               <CountBubble count={tableSessions.length} tone={cashierTab === 'bills' ? 'inverted' : 'neutral'} />
             </button>
             <button
@@ -614,12 +617,15 @@ export function CashierView({
                   sessionStorage.setItem('tz_tab_cashier', 'walkin');
                 } catch {}
               }}
-              className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
-                cashierTab === 'walkin' ? 'bg-[#34C759] text-white' : 'text-[#3C3C43]'
+              className={`h-9 px-3.5 sm:px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                cashierTab === 'walkin'
+                  ? 'bg-[#34C759] text-white'
+                  : 'text-[#3C3C43] dark:text-slate-300'
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              Walk-In / Takeaway Order
+              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Walk-In</span>
+              <span className="hidden sm:inline">Walk-In / Takeaway Order</span>
             </button>
             {restaurant?.reservationsEnabled && restaurant.activeServiceMode !== 'tables' && (
               <button
@@ -630,12 +636,14 @@ export function CashierView({
                     sessionStorage.setItem('tz_tab_cashier', 'reservations');
                   } catch {}
                 }}
-                className={`h-9 px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
-                  cashierTab === 'reservations' ? 'bg-purple-600 text-white' : 'text-[#3C3C43] dark:text-slate-300'
+                className={`h-9 px-3.5 sm:px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                  cashierTab === 'reservations'
+                    ? 'bg-purple-600 text-white'
+                    : 'text-[#3C3C43] dark:text-slate-300'
                 }`}
               >
-                <BedDouble className="w-3.5 h-3.5" />
-                Reservations
+                <BedDouble className="w-3.5 h-3.5 shrink-0" />
+                <span>Reservations</span>
               </button>
             )}
           </div>
