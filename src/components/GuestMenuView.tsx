@@ -315,10 +315,70 @@ export function GuestMenuView({
   const [itemQty, setItemQty] = useState(1);
   const [itemNotes, setItemNotes] = useState('');
 
-  // Cart & checkout state
-  const [cart, setCart] = useState<CartEntry[]>([]);
+  const cartStorageKey = `tz_cart_${slug}_${tableCode}`;
+  // Cart & checkout state (persisted locally so page reloads never wipe items)
+  const [cart, setCart] = useState<CartEntry[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(`tz_cart_${slug}_${tableCode}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { items?: CartEntry[]; updatedAt?: number };
+      if (!Array.isArray(parsed.items)) return [];
+      if (parsed.updatedAt && Date.now() - parsed.updatedAt > 6 * 60 * 60 * 1000) return [];
+      return parsed.items;
+    } catch {
+      return [];
+    }
+  });
   const [cartOpen, setCartOpen] = useState(false);
-  const [orderNotes, setOrderNotes] = useState('');
+  const [orderNotes, setOrderNotes] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem(`tz_cart_${slug}_${tableCode}`);
+      if (!raw) return '';
+      const parsed = JSON.parse(raw) as { notes?: string; updatedAt?: number };
+      if (parsed.updatedAt && Date.now() - parsed.updatedAt > 6 * 60 * 60 * 1000) return '';
+      return typeof parsed.notes === 'string' ? parsed.notes : '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (cart.length === 0 && !orderNotes) {
+        window.localStorage.removeItem(cartStorageKey);
+        return;
+      }
+      window.localStorage.setItem(
+        cartStorageKey,
+        JSON.stringify({
+          sessionId: data?.tableSession.sessionId ?? null,
+          items: cart,
+          notes: orderNotes,
+          updatedAt: Date.now(),
+        }),
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cart, orderNotes, cartStorageKey, data?.tableSession.sessionId]);
+
+  // Clear stale cart if the table/room moved to a brand-new session
+  useEffect(() => {
+    const activeSid = data?.tableSession.sessionId;
+    if (!activeSid) return;
+    try {
+      const raw = window.localStorage.getItem(cartStorageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { sessionId?: string | null };
+      if (parsed.sessionId && parsed.sessionId !== activeSid) {
+        setCart([]);
+        setOrderNotes('');
+        window.localStorage.removeItem(cartStorageKey);
+      }
+    } catch {
+      // ignore
+    }
+  }, [data?.tableSession.sessionId, cartStorageKey]);
   const [checkoutKey, setCheckoutKey] = useState<string>(generateIdempotencyKey);
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -926,6 +986,9 @@ export function GuestMenuView({
       });
       setCart([]);
       setOrderNotes('');
+      try {
+        window.localStorage.removeItem(cartStorageKey);
+      } catch {}
       setCartOpen(false);
       setActiveTab('orders');
       setCheckoutKey(generateIdempotencyKey());
