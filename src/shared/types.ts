@@ -195,6 +195,7 @@ export interface CafeTable {
   roomRateUnit?: RoomRateUnit;
   qrCodeToken: string;
   active: boolean;
+  needsCleaning?: boolean;
 }
 
 export interface SelectedOption {
@@ -342,6 +343,7 @@ export interface TableSession {
   locationType?: ServiceLocationType;
   code: string;
   status: 'active' | 'closed';
+  pinVersion?: number;
   createdAt: string;
   closedAt?: string;
   approvedByUserId?: string;
@@ -642,6 +644,8 @@ export interface RoomReservation {
   passCode: string;
   passTokenHash?: string;
   passUsedAt?: string;
+  failedPassAttempts?: number;
+  passLockedUntil?: string;
   verifiedIdManually?: boolean;
   sessionId?: string;
   pdpaAcceptedAt?: string;

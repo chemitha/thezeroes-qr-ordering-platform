@@ -12,6 +12,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  RotateCw,
   ShieldCheck,
   Trash2,
   X,
@@ -26,6 +27,10 @@ interface RoomOption {
   id: string;
   tableNumber: string;
   label: string;
+  seats?: number;
+  needsCleaning?: boolean;
+  activeSessionId?: string | null;
+  activeDeviceCount?: number;
 }
 
 interface ReservationsResponse {
@@ -141,25 +146,73 @@ export function ReservationsPanel({
   // Accidental-close Discard prompt (for Create & Check-In modals)
   const [discardPrompt, setDiscardPrompt] = useState<'create' | 'checkin' | null>(null);
 
-  // Caution action confirmation prompt (Cancel / Check Out / Delete)
+  // Caution action confirmation prompt (Cancel / Check Out / Delete / Reset PIN)
   const [cautionPrompt, setCautionPrompt] = useState<{
-    action: 'cancel' | 'checkout' | 'delete';
+    action: 'cancel' | 'checkout' | 'delete' | 'reset_pin';
     reservation: RoomReservation;
+    sessionId?: string;
+    deviceCount?: number;
   } | null>(null);
   const [cautionBusy, setCautionBusy] = useState(false);
 
+  const maskValue = (val?: string) => {
+    if (!val) return '';
+    if (val.length <= 4) return '••••';
+    return `••••${val.slice(-4)}`;
+  };
+
+  const handleMarkRoomClean = async (roomId: string, roomNumber: string) => {
+    try {
+      setError('');
+      await apiRequest(`/api/tenant/tables/${roomId}/cleaning`, {
+        method: 'PATCH',
+        token: authToken,
+        body: { needsCleaning: false },
+      });
+      setToast(`Room ${roomNumber} marked as clean.`);
+      await loadReservations();
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update room cleaning status.');
+    }
+  };
+
   const runCautionAction = async () => {
     if (!cautionPrompt) return;
-    const { action, reservation } = cautionPrompt;
+    const { action, reservation, sessionId } = cautionPrompt;
     try {
       setCautionBusy(true);
       if (action === 'cancel') await handleCancel(reservation);
       else if (action === 'checkout') await handleCheckout(reservation);
       else if (action === 'delete') await handleDelete(reservation);
+      else if (action === 'reset_pin' && sessionId) {
+        const res = await apiRequest<{
+          pinCode: string;
+          kickedCount: number;
+          roomAccessUrl?: string;
+          roomAccessQrDataUrl?: string;
+          inviteExpiresInSeconds?: number;
+        }>(`/api/tenant/table-sessions/${sessionId}/reset-pin`, {
+          method: 'POST',
+          token: authToken,
+        });
+        setToast(`Room ${reservation.roomNumber} PIN reset (${res.kickedCount} device(s) signed out).`);
+        setCheckInSuccess({
+          reservation,
+          pinCode: res.pinCode,
+          roomAccessUrl: res.roomAccessUrl,
+          roomAccessQrDataUrl: res.roomAccessQrDataUrl,
+          inviteExpiresInSeconds: res.inviteExpiresInSeconds,
+        });
+        await loadReservations();
+        onChanged?.();
+      }
       if (drawerReservation?.id === reservation.id) {
         setDrawerReservation(null);
       }
       setCautionPrompt(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed.');
     } finally {
       setCautionBusy(false);
     }
@@ -415,7 +468,7 @@ export function ReservationsPanel({
     try {
       setSyncingIcal(true);
       setError('');
-      const res = await apiRequest<{ imported: number; totalEvents: number }>(
+      const res = await apiRequest<{ imported: number; skippedConflicts?: number; totalEvents: number }>(
         '/api/tenant/reservations/sync-ical',
         {
           method: 'POST',
@@ -423,7 +476,9 @@ export function ReservationsPanel({
           body: { tableId: formRoomId || rooms[0]?.id },
         },
       );
-      setToast(`Synced Booking.com iCal: ${res.imported} new (${res.totalEvents} total events).`);
+      setToast(
+        `Synced Booking.com iCal: ${res.imported} new${res.skippedConflicts ? `, ${res.skippedConflicts} skipped (date conflict)` : ''} (${res.totalEvents} total).`,
+      );
       await loadReservations();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'iCal sync failed.');
@@ -605,17 +660,32 @@ export function ReservationsPanel({
                     className="hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer transition-colors"
                   >
                     <td className="py-3 px-4 font-bold text-slate-950 dark:text-white whitespace-nowrap">
-                      Room {r.roomNumber}
+                      <div>Room {r.roomNumber}</div>
                       {r.source === 'booking_ical' && (
                         <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
                           Booking.com
                         </div>
                       )}
+                      {rooms.find((rm) => rm.id === r.tableId)?.needsCleaning && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleMarkRoomClean(r.tableId, r.roomNumber);
+                          }}
+                          className="mt-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 text-[10px] font-semibold cursor-pointer hover:opacity-85"
+                          title="Click to mark room clean"
+                        >
+                          Needs Cleaning · Mark Clean
+                        </button>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900 dark:text-white">{r.guestName}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {[r.guestPhone, r.guestIdRef].filter(Boolean).join(' · ') || 'No contact info'}
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        {revealedCodes[r.id]
+                          ? [r.guestPhone, r.guestIdRef].filter(Boolean).join(' · ') || 'No contact info'
+                          : [maskValue(r.guestPhone), maskValue(r.guestIdRef)].filter(Boolean).join(' · ') || 'No contact info'}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
@@ -1196,30 +1266,59 @@ export function ReservationsPanel({
                           )}
                         </>
                       )}
-                      {drawerQr.mode === 'room_access' && (
-                        <>
-                          {drawerQr.pinCode && (
-                            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 py-2.5">
-                              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700/80 dark:text-emerald-300/80">
-                                Room Service PIN
+                      {drawerQr.mode === 'room_access' && (() => {
+                        const roomMeta = rooms.find((rm) => rm.id === drawerReservation.tableId);
+                        const devCount = roomMeta?.activeDeviceCount ?? 0;
+                        const activeSessId = roomMeta?.activeSessionId;
+                        return (
+                          <>
+                            {drawerQr.pinCode && (
+                              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 py-2.5 px-3 space-y-1">
+                                <div className="flex items-center justify-center gap-2">
+                                  <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700/80 dark:text-emerald-300/80">
+                                    Room Service PIN
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-black/30 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200 tabular-nums">
+                                    {devCount} {devCount === 1 ? 'device' : 'devices'}
+                                  </span>
+                                </div>
+                                <div className="font-mono text-2xl font-bold tracking-[0.22em] text-emerald-700 dark:text-emerald-300">
+                                  {drawerQr.pinCode}
+                                </div>
                               </div>
-                              <div className="font-mono text-2xl font-bold tracking-[0.22em] text-emerald-700 dark:text-emerald-300">
-                                {drawerQr.pinCode}
-                              </div>
+                            )}
+                            <div className="grid grid-cols-2 gap-2">
+                              {drawerQr.roomAccessUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(drawerQr.roomAccessUrl!, 'Quick room link')}
+                                  className="h-9 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                  Copy Link ({Math.round((drawerQr.inviteExpiresInSeconds ?? 600) / 60)}m)
+                                </button>
+                              )}
+                              {activeSessId && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCautionPrompt({
+                                      action: 'reset_pin',
+                                      reservation: drawerReservation,
+                                      sessionId: activeSessId,
+                                      deviceCount: devCount,
+                                    })
+                                  }
+                                  className="h-9 rounded-full bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <RotateCw className="w-3.5 h-3.5" />
+                                  Reset PIN
+                                </button>
+                              )}
                             </div>
-                          )}
-                          {drawerQr.roomAccessUrl && (
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(drawerQr.roomAccessUrl!, 'Quick room link')}
-                              className="w-full h-9 rounded-full bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-white/15 text-slate-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                              Copy One-Tap Link (expires in {Math.round((drawerQr.inviteExpiresInSeconds ?? 900) / 60)}m)
-                            </button>
-                          )}
-                        </>
-                      )}
+                          </>
+                        );
+                      })()}
                     </>
                   ) : (
                     <div className="py-6 text-xs text-slate-500 dark:text-slate-400">
@@ -1358,14 +1457,18 @@ export function ReservationsPanel({
                   ? `Cancel Room ${cautionPrompt.reservation.roomNumber} reservation?`
                   : cautionPrompt.action === 'checkout'
                     ? `Check out Room ${cautionPrompt.reservation.roomNumber}?`
-                    : `Remove archived record?`}
+                    : cautionPrompt.action === 'reset_pin'
+                      ? `Reset Room ${cautionPrompt.reservation.roomNumber} PIN?`
+                      : `Remove archived record?`}
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {cautionPrompt.action === 'cancel'
-                  ? `${cautionPrompt.reservation.guestName}'s one-time check-in QR will be invalidated immediately.`
+                  ? `${cautionPrompt.reservation.guestName}'s check-in QR and active room session will be invalidated immediately.`
                   : cautionPrompt.action === 'checkout'
-                    ? `${cautionPrompt.reservation.guestName} will be marked as checked out.`
-                    : `This removes ${cautionPrompt.reservation.guestName}'s reservation record from the register.`}
+                    ? `${cautionPrompt.reservation.guestName}'s room session closes, PIN expires, and Room ${cautionPrompt.reservation.roomNumber} is marked Needs Cleaning.`
+                    : cautionPrompt.action === 'reset_pin'
+                      ? `This signs out ${cautionPrompt.deviceCount ?? 0} connected device(s) and invalidates the old PIN and invite QR. Share the new PIN with the guest.`
+                      : `This removes ${cautionPrompt.reservation.guestName}'s reservation record from the register.`}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
@@ -1375,7 +1478,7 @@ export function ReservationsPanel({
                 onClick={() => setCautionPrompt(null)}
                 className="h-10 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-900 dark:text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                Keep
+                {cautionPrompt.action === 'reset_pin' ? 'Keep Current' : 'Keep'}
               </button>
               <button
                 type="button"
@@ -1384,7 +1487,9 @@ export function ReservationsPanel({
                 className={`h-10 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
                   cautionPrompt.action === 'checkout'
                     ? 'bg-slate-900 dark:bg-white dark:text-slate-950 hover:opacity-90'
-                    : 'bg-red-600 hover:bg-red-700'
+                    : cautionPrompt.action === 'reset_pin'
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-red-600 hover:bg-red-700'
                 }`}
               >
                 {cautionBusy
@@ -1393,7 +1498,9 @@ export function ReservationsPanel({
                     ? 'Cancel Booking'
                     : cautionPrompt.action === 'checkout'
                       ? 'Check Out'
-                      : 'Remove'}
+                      : cautionPrompt.action === 'reset_pin'
+                        ? 'Reset PIN'
+                        : 'Remove'}
               </button>
             </div>
           </div>

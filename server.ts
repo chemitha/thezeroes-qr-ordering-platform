@@ -426,7 +426,19 @@ function stripReservationSecrets(r: RoomReservation): Omit<RoomReservation, 'pas
   return safe;
 }
 
-const ROOM_INVITE_TTL_SECONDS = 900; // 15 minutes
+const ROOM_INVITE_TTL_SECONDS = 600; // 10 minutes
+const MAX_PASS_CODE_ATTEMPTS = 5;
+const PASS_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+
+function hasDateOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+  const s1 = new Date(aStart).getTime();
+  const e1 = new Date(aEnd).getTime();
+  const s2 = new Date(bStart).getTime();
+  const e2 = new Date(bEnd).getTime();
+  if ([s1, e1, s2, e2].some((t) => Number.isNaN(t))) return false;
+  return s1 < e2 && s2 < e1;
+}
+
 function getRoomInviteSecret(): string {
   return process.env.SESSION_SECRET || 'thezeroes-reservation-hmac-fallback';
 }
@@ -435,6 +447,7 @@ function signRoomInviteToken(payload: {
   sessionId: string;
   restaurantId: string;
   tableId: string;
+  pinVersion?: number;
   ttlSeconds?: number;
 }): string {
   const body = Buffer.from(
@@ -442,6 +455,7 @@ function signRoomInviteToken(payload: {
       sid: payload.sessionId,
       rid: payload.restaurantId,
       tid: payload.tableId,
+      pv: payload.pinVersion ?? 0,
       exp: Date.now() + (payload.ttlSeconds ?? ROOM_INVITE_TTL_SECONDS) * 1000,
     }),
   ).toString('base64url');
@@ -454,7 +468,7 @@ function signRoomInviteToken(payload: {
 
 function verifyRoomInviteToken(
   token: string,
-): { sessionId: string; restaurantId: string; tableId: string } | null {
+): { sessionId: string; restaurantId: string; tableId: string; pinVersion: number } | null {
   const parts = String(token ?? '').trim().split('.');
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
@@ -471,11 +485,17 @@ function verifyRoomInviteToken(
       sid?: string;
       rid?: string;
       tid?: string;
+      pv?: number;
       exp?: number;
     };
     if (!parsed.sid || !parsed.rid || !parsed.tid || !parsed.exp) return null;
     if (Date.now() > parsed.exp) return null;
-    return { sessionId: parsed.sid, restaurantId: parsed.rid, tableId: parsed.tid };
+    return {
+      sessionId: parsed.sid,
+      restaurantId: parsed.rid,
+      tableId: parsed.tid,
+      pinVersion: typeof parsed.pv === 'number' ? parsed.pv : 0,
+    };
   } catch {
     return null;
   }
@@ -7957,7 +7977,20 @@ ${compactItems}`;
         .map(stripReservationSecrets);
       res.json({
         reservations,
-        rooms: rooms.map((t) => ({ id: t.id, tableNumber: t.number, label: t.label })),
+        rooms: rooms.map((t) => {
+          const activeSession = db.tableSessions.find(
+            (s) => s.restaurantId === restaurantId && s.tableId === t.id && s.status === 'active',
+          );
+          return {
+            id: t.id,
+            tableNumber: t.number,
+            label: t.label,
+            seats: t.seats ?? 2,
+            needsCleaning: Boolean(t.needsCleaning),
+            activeSessionId: activeSession?.id ?? null,
+            activeDeviceCount: activeSession?.verifiedDeviceIds?.length ?? 0,
+          };
+        }),
         reservationsEnabled: Boolean(restaurant.reservationsEnabled),
         reservationConfig: restaurant.reservationConfig ?? {
           requirePhone: true,
@@ -8029,6 +8062,19 @@ ${compactItems}`;
         : new Date(checkInDate.getTime() + 86_400_000);
       if (Number.isNaN(checkInDate.getTime()) || Number.isNaN(checkOutDate.getTime()) || checkOutDate <= checkInDate) {
         res.status(400).json({ error: 'Check-out must be after check-in.' });
+        return;
+      }
+      const conflict = (db.reservations ?? []).find(
+        (r) =>
+          r.restaurantId === restaurantId &&
+          r.tableId === room.id &&
+          (r.status === 'reserved' || r.status === 'checked_in') &&
+          hasDateOverlap(checkInDate.toISOString(), checkOutDate.toISOString(), r.checkInAt, r.checkOutAt),
+      );
+      if (conflict) {
+        res.status(409).json({
+          error: `Double booking blocked: Room ${room.number} is already reserved from ${conflict.checkInAt.slice(0, 10)} to ${conflict.checkOutAt.slice(0, 10)}.`,
+        });
         return;
       }
       const nowIso = new Date().toISOString();
@@ -8117,13 +8163,31 @@ ${compactItems}`;
       if (typeof patch.guestIdRef === 'string') {
         target.guestIdRef = patch.guestIdRef.trim().slice(0, 60) || undefined;
       }
-      if (typeof patch.checkInAt === 'string') {
-        const d = new Date(patch.checkInAt);
-        if (!Number.isNaN(d.getTime())) target.checkInAt = d.toISOString();
-      }
-      if (typeof patch.checkOutAt === 'string') {
-        const d = new Date(patch.checkOutAt);
-        if (!Number.isNaN(d.getTime())) target.checkOutAt = d.toISOString();
+      const nextCheckIn =
+        typeof patch.checkInAt === 'string' && !Number.isNaN(new Date(patch.checkInAt).getTime())
+          ? new Date(patch.checkInAt).toISOString()
+          : target.checkInAt;
+      const nextCheckOut =
+        typeof patch.checkOutAt === 'string' && !Number.isNaN(new Date(patch.checkOutAt).getTime())
+          ? new Date(patch.checkOutAt).toISOString()
+          : target.checkOutAt;
+      if (nextCheckIn !== target.checkInAt || nextCheckOut !== target.checkOutAt) {
+        const overlap = (db.reservations ?? []).find(
+          (r) =>
+            r.id !== target.id &&
+            r.restaurantId === restaurantId &&
+            r.tableId === target.tableId &&
+            (r.status === 'reserved' || r.status === 'checked_in') &&
+            hasDateOverlap(nextCheckIn, nextCheckOut, r.checkInAt, r.checkOutAt),
+        );
+        if (overlap) {
+          res.status(409).json({
+            error: `Double booking blocked: Room ${target.roomNumber} overlaps with an existing reservation.`,
+          });
+          return;
+        }
+        target.checkInAt = nextCheckIn;
+        target.checkOutAt = nextCheckOut;
       }
       if (patch.advancePaidLkr !== undefined) {
         target.advancePaidLkr = Math.max(0, Math.round(Number(patch.advancePaidLkr) || 0));
@@ -8133,6 +8197,20 @@ ${compactItems}`;
       }
       if (patch.status === 'cancelled' && target.status !== 'checked_out') {
         target.status = 'cancelled';
+        const nowClose = new Date().toISOString();
+        const activeSession = db.tableSessions.find(
+          (s) => s.restaurantId === restaurantId && s.tableId === target.tableId && s.status === 'active',
+        );
+        if (activeSession) {
+          activeSession.status = 'closed';
+          activeSession.closedAt = nowClose;
+          activeSession.verifiedDeviceIds = [];
+          activeSession.pinVersion = (activeSession.pinVersion ?? 0) + 1;
+          broadcastToRestaurant(restaurantId, {
+            type: 'table_session:closed',
+            payload: { sessionId: activeSession.id, tableId: activeSession.tableId, tableNumber: activeSession.tableNumber },
+          });
+        }
       }
       target.updatedAt = new Date().toISOString();
       saveDb(db);
@@ -8160,6 +8238,16 @@ ${compactItems}`;
       }
       if (target.passUsedAt || target.status === 'checked_in' || target.status === 'checked_out') {
         res.status(409).json({ error: 'Already used: this reservation check-in pass was already redeemed.' });
+        return;
+      }
+      if (target.passLockedUntil && Date.now() < new Date(target.passLockedUntil).getTime()) {
+        const minsLeft = Math.max(
+          1,
+          Math.ceil((new Date(target.passLockedUntil).getTime() - Date.now()) / 60_000),
+        );
+        res.status(429).json({
+          error: `Too many wrong attempts. Check-in is locked for ${minsLeft} min.`,
+        });
         return;
       }
       const { passTokenOrCode, verifiedIdManually } = req.body as {
@@ -8190,9 +8278,24 @@ ${compactItems}`;
         tokenMatches = hashReservationToken(tokenCandidate) === target.passTokenHash;
       }
       if (!codeMatches && !tokenMatches) {
-        res.status(403).json({ error: 'Invalid check-in code or reservation QR token.' });
+        const nextAttempts = (target.failedPassAttempts ?? 0) + 1;
+        target.failedPassAttempts = nextAttempts;
+        if (nextAttempts >= MAX_PASS_CODE_ATTEMPTS) {
+          target.passLockedUntil = new Date(Date.now() + PASS_LOCKOUT_MS).toISOString();
+          saveDb(db);
+          res.status(429).json({
+            error: 'Too many wrong attempts (5). Check-in locked for 15 minutes.',
+          });
+          return;
+        }
+        saveDb(db);
+        res.status(403).json({
+          error: `Invalid check-in code or QR token (${MAX_PASS_CODE_ATTEMPTS - nextAttempts} attempts left).`,
+        });
         return;
       }
+      target.failedPassAttempts = 0;
+      target.passLockedUntil = undefined;
       const nowIso = new Date().toISOString();
       const currentStaff = db.users.find((u) => u.id === req.authUser?.userId);
       let session = db.tableSessions.find(
@@ -8236,6 +8339,7 @@ ${compactItems}`;
           sessionId: session.id,
           restaurantId,
           tableId: room.id,
+          pinVersion: session.pinVersion ?? 0,
           ttlSeconds: ROOM_INVITE_TTL_SECONDS,
         });
         const baseOrigin = resolvePublicAppOrigin(req, db);
@@ -8314,6 +8418,7 @@ ${compactItems}`;
           sessionId: session.id,
           restaurantId,
           tableId: room.id,
+          pinVersion: session.pinVersion ?? 0,
           ttlSeconds: ROOM_INVITE_TTL_SECONDS,
         });
         const roomAccessUrl = `${baseOrigin}/menu/${restaurant.slug}/${room.qrCodeToken}?invite=${encodeURIComponent(inviteToken)}`;
@@ -8376,10 +8481,23 @@ ${compactItems}`;
       res.status(404).json({ error: 'Active room session not found for this quick-access QR.' });
       return;
     }
+    if ((session.pinVersion ?? 0) !== claims.pinVersion) {
+      res.status(403).json({
+        error: 'This quick-access QR was invalidated after a PIN reset. Please enter the new 4-digit PIN.',
+      });
+      return;
+    }
     if (!Array.isArray(session.verifiedDeviceIds)) {
       session.verifiedDeviceIds = [];
     }
     if (!session.verifiedDeviceIds.includes(devId)) {
+      const maxDevices = Math.max(3, (table.seats || 2) + 1);
+      if (session.verifiedDeviceIds.length >= maxDevices) {
+        res.status(403).json({
+          error: `Device limit reached (${maxDevices} max for this room). Ask reception to reset the PIN if needed.`,
+        });
+        return;
+      }
       session.verifiedDeviceIds.push(devId);
       saveDb(db);
       await flushDb();
@@ -8390,6 +8508,82 @@ ${compactItems}`;
     }
     res.json({ verified: true, sessionId: session.id, tableNumber: table.number });
   });
+
+  // Reset 4-digit PIN & kick all verified devices (instantly invalidates old PIN & ?invite= QRs)
+  app.post(
+    '/api/tenant/table-sessions/:id/reset-pin',
+    requireAuth(['restaurant_owner', 'cashier', 'waiter']),
+    async (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const session = db.tableSessions.find(
+        (s) => s.id === req.params.id && s.restaurantId === restaurantId && s.status === 'active',
+      );
+      if (!session) {
+        res.status(404).json({ error: 'Active session not found.' });
+        return;
+      }
+      const kickedCount = session.verifiedDeviceIds?.length ?? 0;
+      session.code = generateTablePinCode();
+      session.verifiedDeviceIds = [];
+      session.failedAttemptsByDevice = {};
+      session.lockedDeviceIds = [];
+      session.pinVersion = (session.pinVersion ?? 0) + 1;
+      saveDb(db);
+      broadcastToRestaurant(restaurantId, {
+        type: 'table_session:updated',
+        payload: { session },
+      });
+      const restaurant = db.restaurants.find((r) => r.id === restaurantId);
+      const room = db.tables.find((t) => t.id === session.tableId && t.restaurantId === restaurantId);
+      let roomAccessUrl: string | undefined;
+      let roomAccessQrDataUrl: string | undefined;
+      if (restaurant && room?.qrCodeToken) {
+        const inviteToken = signRoomInviteToken({
+          sessionId: session.id,
+          restaurantId,
+          tableId: room.id,
+          pinVersion: session.pinVersion,
+          ttlSeconds: ROOM_INVITE_TTL_SECONDS,
+        });
+        const baseOrigin = resolvePublicAppOrigin(req, db);
+        roomAccessUrl = `${baseOrigin}/menu/${restaurant.slug}/${room.qrCodeToken}?invite=${encodeURIComponent(inviteToken)}`;
+        roomAccessQrDataUrl = await QRCode.toDataURL(roomAccessUrl, {
+          width: 260,
+          margin: 2,
+          color: { dark: '#0F172A', light: '#FFFFFF' },
+        });
+      }
+      res.json({
+        session,
+        pinCode: session.code,
+        kickedCount,
+        roomAccessUrl,
+        roomAccessQrDataUrl,
+        inviteExpiresInSeconds: ROOM_INVITE_TTL_SECONDS,
+      });
+    },
+  );
+
+  // Mark room/table clean (clears needsCleaning flag set at checkout)
+  app.patch(
+    '/api/tenant/tables/:id/cleaning',
+    requireAuth(['restaurant_owner', 'cashier', 'waiter']),
+    (req: AuthedRequest, res) => {
+      const restaurantId = getAuthedRestaurantId(req, res);
+      if (!restaurantId) return;
+      const db = loadDb();
+      const table = db.tables.find((t) => t.id === req.params.id && t.restaurantId === restaurantId);
+      if (!table) {
+        res.status(404).json({ error: 'Room or table not found.' });
+        return;
+      }
+      table.needsCleaning = Boolean((req.body as { needsCleaning?: boolean })?.needsCleaning);
+      saveDb(db);
+      res.json({ table });
+    },
+  );
 
   app.post(
     '/api/tenant/reservations/:id/checkout',
@@ -8409,10 +8603,28 @@ ${compactItems}`;
         res.status(409).json({ error: 'Only checked-in reservations can be checked out.' });
         return;
       }
+      const nowIso = new Date().toISOString();
       target.status = 'checked_out';
-      target.updatedAt = new Date().toISOString();
+      target.updatedAt = nowIso;
+      const activeSession = db.tableSessions.find(
+        (s) => s.restaurantId === restaurantId && s.tableId === target.tableId && s.status === 'active',
+      );
+      if (activeSession) {
+        activeSession.status = 'closed';
+        activeSession.closedAt = nowIso;
+        activeSession.verifiedDeviceIds = [];
+        activeSession.pinVersion = (activeSession.pinVersion ?? 0) + 1;
+        broadcastToRestaurant(restaurantId, {
+          type: 'table_session:closed',
+          payload: { sessionId: activeSession.id, tableId: activeSession.tableId, tableNumber: activeSession.tableNumber },
+        });
+      }
+      const room = db.tables.find((t) => t.id === target.tableId && t.restaurantId === restaurantId);
+      if (room) {
+        room.needsCleaning = true;
+      }
       saveDb(db);
-      res.json({ reservation: stripReservationSecrets(target) });
+      res.json({ reservation: stripReservationSecrets(target), roomNeedsCleaning: Boolean(room?.needsCleaning) });
     },
   );
 
@@ -8481,12 +8693,24 @@ ${compactItems}`;
         const events = parseIcalEvents(text);
         if (!Array.isArray(db.reservations)) db.reservations = [];
         let imported = 0;
+        let skippedConflicts = 0;
         const nowIso = new Date().toISOString();
         for (const ev of events) {
           const exists = db.reservations.some(
             (r) => r.restaurantId === restaurantId && r.externalRef === ev.uid,
           );
           if (exists) continue;
+          const overlaps = db.reservations.some(
+            (r) =>
+              r.restaurantId === restaurantId &&
+              r.tableId === defaultRoom.id &&
+              (r.status === 'reserved' || r.status === 'checked_in') &&
+              hasDateOverlap(ev.dtStart, ev.dtEnd, r.checkInAt, r.checkOutAt),
+          );
+          if (overlaps) {
+            skippedConflicts += 1;
+            continue;
+          }
           const rawToken = generateReservationPassToken();
           db.reservations.unshift({
             id: `res-${crypto.randomBytes(5).toString('hex')}`,
@@ -8509,7 +8733,7 @@ ${compactItems}`;
           imported += 1;
         }
         if (imported > 0) saveDb(db);
-        res.json({ imported, totalEvents: events.length });
+        res.json({ imported, skippedConflicts, totalEvents: events.length });
       } catch (err) {
         res.status(502).json({
           error:
@@ -8535,18 +8759,26 @@ ${compactItems}`;
       res.status(404).json({ error: 'Reservation pass not found or expired.' });
       return;
     }
+    const isExpired =
+      Date.now() > new Date(reservation.checkOutAt).getTime() + 24 * 60 * 60 * 1000;
+    if (reservation.status !== 'reserved' || isExpired) {
+      res.json({
+        valid: false,
+        status: reservation.status,
+        message: 'This pass is no longer valid.',
+      });
+      return;
+    }
     const restaurant = db.restaurants.find((r) => r.id === reservation.restaurantId);
     const baseOrigin = resolvePublicAppOrigin(req, db);
     const passUrl = `${baseOrigin}/reservation/${encodeURIComponent(rawToken)}`;
-    const qrDataUrl =
-      reservation.status === 'reserved'
-        ? await QRCode.toDataURL(passUrl, {
-            width: 280,
-            margin: 2,
-            color: { dark: '#0F172A', light: '#FFFFFF' },
-          })
-        : null;
+    const qrDataUrl = await QRCode.toDataURL(passUrl, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#0F172A', light: '#FFFFFF' },
+    });
     res.json({
+      valid: true,
       hotelName: restaurant?.name ?? 'Hotel',
       hotelAddress: restaurant?.address ?? '',
       roomNumber: reservation.roomNumber,

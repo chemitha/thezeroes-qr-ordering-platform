@@ -5,17 +5,19 @@ import type { ReservationStatus } from '../shared/types';
 import { apiRequest } from '../utils/api';
 
 interface PublicReservationPass {
-  hotelName: string;
-  hotelAddress: string;
-  roomNumber: string;
-  guestName: string;
-  checkInAt: string;
-  checkOutAt: string;
-  advancePaidLkr: number;
+  valid?: boolean;
+  message?: string;
+  hotelName?: string;
+  hotelAddress?: string;
+  roomNumber?: string;
+  guestName?: string;
+  checkInAt?: string;
+  checkOutAt?: string;
+  advancePaidLkr?: number;
   status: ReservationStatus;
-  passCode: string;
-  passUsedAt: string | null;
-  qrDataUrl: string | null;
+  passCode?: string;
+  passUsedAt?: string | null;
+  qrDataUrl?: string | null;
 }
 
 export function ReservationPassView({ token }: { token: string }) {
@@ -83,6 +85,16 @@ export function ReservationPassView({ token }: { token: string }) {
               {error || 'This check-in link may have expired.'}
             </p>
           </div>
+        ) : data.valid === false ? (
+          <div className="p-10 text-center space-y-3">
+            <XCircle className="w-10 h-10 mx-auto text-slate-400 dark:text-slate-500" />
+            <h1 className="text-base font-bold text-slate-950 dark:text-white">
+              This pass is no longer valid.
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Please contact reception if you need assistance.
+            </p>
+          </div>
         ) : (
           <>
             <div className="bg-slate-950 text-white px-6 py-5 space-y-1">
@@ -133,16 +145,16 @@ export function ReservationPassView({ token }: { token: string }) {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 dark:text-slate-400">Check-In</span>
-                  <span className="font-semibold text-slate-900 dark:text-white">{fmtDate(data.checkInAt)}</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">{data.checkInAt ? fmtDate(data.checkInAt) : '-'}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500 dark:text-slate-400">Check-Out</span>
-                  <span className="font-semibold text-slate-900 dark:text-white">{fmtDate(data.checkOutAt)}</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">{data.checkOutAt ? fmtDate(data.checkOutAt) : '-'}</span>
                 </div>
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-white/10">
                   <span className="text-slate-500 dark:text-slate-400">Advance Paid</span>
                   <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">
-                    {formatLkr(data.advancePaidLkr)}
+                    {formatLkr(data.advancePaidLkr ?? 0)}
                   </span>
                 </div>
               </div>

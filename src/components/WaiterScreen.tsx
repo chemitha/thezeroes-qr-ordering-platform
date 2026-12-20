@@ -6,6 +6,7 @@ import {
   KeyRound,
   Printer,
   Receipt,
+  RotateCw,
   ShieldCheck,
   Volume2,
   VolumeX,
@@ -93,6 +94,41 @@ export function WaiterScreen({
   const [accessRequests, setAccessRequests] = useState<TableAccessRequest[]>([]);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [selectedSession, setSelectedSession] = useState<TableSession | null>(null);
+  const [resetPinTarget, setResetPinTarget] = useState<TableSession | null>(null);
+  const [resetPinBusy, setResetPinBusy] = useState(false);
+  const [resetPinResult, setResetPinResult] = useState<{
+    tableLabel: string;
+    pinCode: string;
+    kickedCount: number;
+  } | null>(null);
+
+  const handleConfirmResetPin = async () => {
+    if (!resetPinTarget) return;
+    try {
+      setResetPinBusy(true);
+      const res = await apiRequest<{
+        session: TableSession;
+        pinCode: string;
+        kickedCount: number;
+      }>(`/api/tenant/table-sessions/${resetPinTarget.id}/reset-pin`, {
+        method: 'POST',
+        token: session.token,
+      });
+      setTableSessions((prev) =>
+        prev.map((s) => (s.id === res.session.id ? res.session : s)),
+      );
+      setResetPinResult({
+        tableLabel: formatLocationTitle(resetPinTarget.locationType, resetPinTarget.tableNumber),
+        pinCode: res.pinCode,
+        kickedCount: res.kickedCount,
+      });
+      setResetPinTarget(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not reset PIN.');
+    } finally {
+      setResetPinBusy(false);
+    }
+  };
   const [settleMethod, setSettleMethod] = useState<'cash' | 'card' | 'split' | null>(null);
   const [settleCashInput, setSettleCashInput] = useState('');
 
@@ -1112,17 +1148,32 @@ export function WaiterScreen({
                       </div>
 
                       {canControlFloor && (
-                        <button
-                          type="button"
-                          disabled={busyId === sess.id}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedSession(sess);
-                          }}
-                          className="h-9 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
-                        >
-                          Bill Paid · Close
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busyId === sess.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setResetPinTarget(sess);
+                            }}
+                            aria-label="Reset PIN and kick devices"
+                            title="Reset PIN & kick devices"
+                            className="w-9 h-9 rounded-full bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 ios-press"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === sess.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedSession(sess);
+                            }}
+                            className="h-9 px-3.5 rounded-full bg-black hover:bg-black/85 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60 ios-press"
+                          >
+                            Bill Paid · Close
+                          </button>
+                        </div>
                       )}
                     </article>
                   );
@@ -1741,6 +1792,78 @@ export function WaiterScreen({
               {cancelReqBusy ? 'Sending to Admin...' : 'Send Cancel Request to Admin'}
             </button>
           </form>
+        )}
+      </IosSheet>
+
+      {/* Reset PIN & Kick Devices Confirm Sheet */}
+      <IosSheet
+        open={Boolean(resetPinTarget)}
+        onClose={() => !resetPinBusy && setResetPinTarget(null)}
+        ariaLabel="Reset PIN confirmation"
+        maxWidthClass="sm:max-w-xs"
+      >
+        {resetPinTarget && (
+          <div className="p-5 safe-bottom text-center space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-950 dark:text-white">
+                Reset {formatLocationTitle(resetPinTarget.locationType, resetPinTarget.tableNumber)} PIN?
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                This signs out {resetPinTarget.verifiedDeviceIds?.length ?? 0} connected device(s) and invalidates the old PIN and invite QR.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={resetPinBusy}
+                onClick={() => setResetPinTarget(null)}
+                className="h-10 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Keep Current
+              </button>
+              <button
+                type="button"
+                disabled={resetPinBusy}
+                onClick={() => void handleConfirmResetPin()}
+                className="h-10 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {resetPinBusy ? 'Resetting…' : 'Reset PIN'}
+              </button>
+            </div>
+          </div>
+        )}
+      </IosSheet>
+
+      {/* New PIN Issued Sheet */}
+      <IosSheet
+        open={Boolean(resetPinResult)}
+        onClose={() => setResetPinResult(null)}
+        ariaLabel="New PIN issued"
+        maxWidthClass="sm:max-w-xs"
+      >
+        {resetPinResult && (
+          <div className="p-5 safe-bottom text-center space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-950 dark:text-white">
+                {resetPinResult.tableLabel} · New PIN
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Signed out {resetPinResult.kickedCount} device(s). Share this new PIN with the guest.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 py-3.5">
+              <div className="font-mono text-3xl font-bold tracking-[0.25em] text-emerald-700 dark:text-emerald-300">
+                {resetPinResult.pinCode}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setResetPinResult(null)}
+              className="w-full h-10 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
         )}
       </IosSheet>
 
