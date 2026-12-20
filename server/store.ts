@@ -1617,6 +1617,7 @@ function loadLocalOrSeedState(): DatabaseState {
 
 let lastPgRefreshMs = 0;
 let pgHydrated = false;
+let localWriteSeq = 0;
 let inflightPgInit: Promise<DatabaseState> | null = null;
 
 export async function initDb(options?: {
@@ -1636,6 +1637,7 @@ export async function initDb(options?: {
       return inflightPgInit;
     }
     inflightPgInit = (async () => {
+      const seqAtStart = localWriteSeq;
       try {
         // Lightweight ~16-byte version check before downloading the full JSON blob.
         // Cuts Neon egress by >99% during polling when nothing has changed.
@@ -1651,6 +1653,11 @@ export async function initDb(options?: {
         }
         const pgState = await loadOrSeedPgState(createInitialSeedState);
         if (pgState) {
+          // Critical rollback guard: if a local saveDb() occurred while this
+          // read was in flight, do NOT clobber cachedState with the older snapshot.
+          if (cachedState && pgHydrated && seqAtStart !== localWriteSeq) {
+            return cachedState;
+          }
           const migrated = migrateAndNormalizeDb(pgState);
           cachedState = pgState;
           pgHydrated = true;
@@ -1730,6 +1737,7 @@ export function saveDb(state: DatabaseState): void {
       return;
     }
     cachedState = state;
+    localWriteSeq += 1;
     lastPgRefreshMs = Date.now();
     void enqueuePgWrite(state);
     return;

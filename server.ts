@@ -2704,6 +2704,16 @@ ${compactItems}`;
       applyOrderInventoryDelta(db, restaurant, newOrder, 'deduct', 'Guest QR Order');
     }
     saveDb(db);
+    if (process.env.VERCEL === '1') {
+      await flushDb();
+      const pgCheck = getPgStatus();
+      if (pgCheck.lastError) {
+        res.status(503).json({
+          error: 'Could not save order to database. Please tap Place Order again.',
+        });
+        return;
+      }
+    }
     if (isSandboxPreview) {
       broadcastToSandboxOwners(restaurant.id, {
         type: 'order:created',
@@ -4988,10 +4998,18 @@ ${compactItems}`;
         return;
       }
 
-      const db = loadDb();
-      const order = db.orders.find(
+      let db = loadDb();
+      let order = db.orders.find(
         (o) => o.id === orderId && o.restaurantId === restaurantId,
       );
+      // Multi-container Vercel safety: if this container's cache missed a brand-new
+      // order created on another instance, force-refresh from Neon once before 404.
+      if (!order && process.env.VERCEL === '1') {
+        db = await initDb({ forceRefresh: true, bypassTtl: true });
+        order = db.orders.find(
+          (o) => o.id === orderId && o.restaurantId === restaurantId,
+        );
+      }
       if (!order) {
         res.status(404).json({ error: 'Order not found in your restaurant.' });
         return;

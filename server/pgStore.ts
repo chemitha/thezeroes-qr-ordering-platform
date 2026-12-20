@@ -306,19 +306,34 @@ export function getLastKnownPgUpdatedAt(): string | null {
   return lastKnownPgUpdatedAt;
 }
 
-export async function writePgState(state: DatabaseState, opts?: { syncTables?: boolean }): Promise<void> {
+export async function writePgState(
+  state: DatabaseState,
+  opts?: { syncTables?: boolean; serialized?: string },
+): Promise<void> {
   const sql = getSql();
   if (!sql) return;
 
   await ensurePgSchema(sql);
-  const payload = JSON.stringify(state);
-  const rows = (await sql`
-    INSERT INTO app_state (id, state, updated_at)
-    VALUES ('main', ${payload}::jsonb, NOW())
-    ON CONFLICT (id)
-    DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
-    RETURNING updated_at
-  `) as Array<{ updated_at?: string | Date }>;
+  const payload = opts?.serialized ?? JSON.stringify(state);
+  const attemptWrite = async () =>
+    (await sql`
+      INSERT INTO app_state (id, state, updated_at)
+      VALUES ('main', ${payload}::jsonb, NOW())
+      ON CONFLICT (id)
+      DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()
+      RETURNING updated_at
+    `) as Array<{ updated_at?: string | Date }>;
+
+  let rows: Array<{ updated_at?: string | Date }>;
+  try {
+    rows = await attemptWrite();
+  } catch (firstErr) {
+    // One automatic retry on transient Neon hiccup/timeout
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    rows = await attemptWrite();
+    if (!rows) throw firstErr;
+  }
+
   lastWriteAt = new Date().toISOString();
   if (rows[0]?.updated_at) {
     lastKnownPgUpdatedAt =
@@ -336,8 +351,11 @@ export async function writePgState(state: DatabaseState, opts?: { syncTables?: b
 
 export function enqueuePgWrite(state: DatabaseState): Promise<void> {
   if (!isPgConfigured()) return Promise.resolve();
+  // Capture immutable JSON snapshot immediately at enqueue time so subsequent
+  // mutations or stale reads can never corrupt what gets written to Neon.
+  const serialized = JSON.stringify(state);
   pendingWrite = pendingWrite
-    .then(() => writePgState(state))
+    .then(() => writePgState(state, { serialized }))
     .catch((err) => {
       lastWriteError = err instanceof Error ? err.message : String(err);
       console.error('Neon Postgres write failed:', err);
