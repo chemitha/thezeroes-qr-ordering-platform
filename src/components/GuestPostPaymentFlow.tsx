@@ -431,7 +431,7 @@ export function PostPaymentExperience({
               onClick={() => onSetStage('farewell_hub')}
               className="w-full h-11 rounded-full bg-black dark:bg-white hover:opacity-90 text-white dark:text-slate-950 text-sm font-bold cursor-pointer ios-press"
             >
-              Bye &middot; Done
+              See You Soon
             </button>
             </div>
           </div>
