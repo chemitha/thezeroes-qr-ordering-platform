@@ -287,35 +287,77 @@ export function PostPaymentExperience({
   const bannerSrc = restaurant.bannerUrl || heroFallbackUrl;
 
   if (stage === 'thank_you') {
+    const confettiPieces = [
+      { left: '6%', delay: '0s', dur: '3.6s', color: '#34C759', rot: '18deg', w: '7px', h: '12px' },
+      { left: '14%', delay: '0.5s', dur: '4.1s', color: '#007AFF', rot: '-24deg', w: '6px', h: '10px' },
+      { left: '22%', delay: '1.1s', dur: '3.8s', color: '#FF9500', rot: '35deg', w: '8px', h: '8px' },
+      { left: '30%', delay: '0.2s', dur: '4.4s', color: '#AF52DE', rot: '-12deg', w: '6px', h: '11px' },
+      { left: '39%', delay: '0.8s', dur: '3.5s', color: '#FF2D55', rot: '42deg', w: '7px', h: '9px' },
+      { left: '48%', delay: '1.4s', dur: '4.2s', color: '#34C759', rot: '-30deg', w: '6px', h: '12px' },
+      { left: '56%', delay: '0.3s', dur: '3.9s', color: '#FFCC00', rot: '22deg', w: '8px', h: '8px' },
+      { left: '64%', delay: '0.9s', dur: '4.5s', color: '#007AFF', rot: '-18deg', w: '6px', h: '11px' },
+      { left: '72%', delay: '0.1s', dur: '3.7s', color: '#FF9500', rot: '28deg', w: '7px', h: '10px' },
+      { left: '80%', delay: '1.2s', dur: '4.0s', color: '#AF52DE', rot: '-36deg', w: '6px', h: '12px' },
+      { left: '88%', delay: '0.6s', dur: '3.6s', color: '#34C759', rot: '15deg', w: '8px', h: '8px' },
+      { left: '94%', delay: '1.0s', dur: '4.3s', color: '#FF2D55', rot: '-20deg', w: '6px', h: '11px' },
+    ];
     return (
-      <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-        <div className="w-full max-w-md rounded-[28px] bg-white text-black shadow-2xl overflow-hidden my-auto">
-          <div className="p-6 text-center space-y-3 border-b border-black/6">
-            <div className="w-14 h-14 rounded-full bg-[#34C759]/15 text-[#15803D] flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-8 h-8" />
-            </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-black">
-                Thank you for visiting!
-              </h1>
-              <p className="text-xs text-[#3C3C43]/75 mt-1">
-                Your bill at <strong>{restaurant.name}</strong> is settled. We hope to see you again soon!
-              </p>
-            </div>
-            {receiptSnapshot && (
-              <button
-                type="button"
-                onClick={() => downloadGuestBillHtml(receiptSnapshot)}
-                className="h-9 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-black text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download Bill ({formatLkr(receiptSnapshot.bill.grandTotal)})</span>
-              </button>
-            )}
-          </div>
+      <>
+        {/* Subtle low-opacity background confetti */}
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[49] pointer-events-none overflow-hidden opacity-40"
+        >
+          {confettiPieces.map((c, idx) => (
+            <span
+              key={idx}
+              style={{
+                left: c.left,
+                width: c.w,
+                height: c.h,
+                backgroundColor: c.color,
+                animationDelay: c.delay,
+                animationDuration: c.dur,
+                transform: `rotate(${c.rot})`,
+              }}
+              className="absolute -top-6 rounded-[2px] tz-confetti-piece"
+            />
+          ))}
+        </div>
 
-          {/* 5-Star Rating & Review Box */}
-          <div className="p-6 space-y-3.5">
+        <IosSheet
+          open
+          onClose={() => onSetStage('farewell_hub')}
+          ariaLabel="Thank you for visiting"
+          maxWidthClass="sm:max-w-md"
+        >
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain safe-bottom">
+            <div className="p-6 text-center space-y-3 border-b border-black/6 dark:border-white/10">
+              <div className="w-14 h-14 rounded-full bg-[#34C759]/15 text-[#15803D] dark:text-[#34C759] flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <div>
+                <h1 className="text-xl font-extrabold tracking-tight text-black dark:text-white">
+                  Thank you for visiting!
+                </h1>
+                <p className="text-xs text-[#3C3C43]/75 dark:text-slate-400 mt-1">
+                  Your bill at <strong>{restaurant.name}</strong> is settled. We hope to see you again soon!
+                </p>
+              </div>
+              {receiptSnapshot && (
+                <button
+                  type="button"
+                  onClick={() => downloadGuestBillHtml(receiptSnapshot)}
+                  className="h-9 px-4 rounded-full bg-[#F2F2F7] dark:bg-white/10 hover:bg-[#E5E5EA] dark:hover:bg-white/15 text-black dark:text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Bill ({formatLkr(receiptSnapshot.bill.grandTotal)})</span>
+                </button>
+              )}
+            </div>
+
+            {/* 5-Star Rating & Review Box */}
+            <div className="p-6 space-y-3.5">
             {submittedRating ? (
               <div className="rounded-2xl bg-[#34C759]/12 border border-[#34C759]/25 p-4 text-center space-y-1">
                 <div className="text-sm font-bold text-[#15803D]">
@@ -387,13 +429,14 @@ export function PostPaymentExperience({
             <button
               type="button"
               onClick={() => onSetStage('farewell_hub')}
-              className="w-full h-11 rounded-full bg-black hover:bg-black/85 text-white text-sm font-bold cursor-pointer ios-press"
+              className="w-full h-11 rounded-full bg-black dark:bg-white hover:opacity-90 text-white dark:text-slate-950 text-sm font-bold cursor-pointer ios-press"
             >
               Bye &middot; Done
             </button>
+            </div>
           </div>
-        </div>
-      </div>
+        </IosSheet>
+      </>
     );
   }
 

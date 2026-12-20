@@ -387,3 +387,26 @@ html.dark .password-eye-btn:hover {
 .\[scrollbar-width\:none\]::-webkit-scrollbar {
   display: none !important;
 }
+
+@keyframes tz-confetti-fall {
+  0% {
+    transform: translateY(-20px) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(105vh) rotate(540deg);
+    opacity: 0;
+  }
+}
+
+.tz-confetti-piece {
+  animation-name: tz-confetti-fall;
+  animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  animation-iteration-count: infinite;
+}

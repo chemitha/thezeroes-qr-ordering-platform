@@ -493,6 +493,8 @@ export function WaiterScreen({
       totalAmountLkr: number;
     },
   ) => {
+    mutationSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     setBusyId(sessionId);
     try {
       await offlineAwareRequest<{ session: TableSession }>(
@@ -504,6 +506,8 @@ export function WaiterScreen({
           label: 'Settle & close bill',
         },
       );
+      mutationSeqRef.current += 1;
+      lastMutationAtRef.current = Date.now();
       setTableSessions((prev) => prev.filter((s) => s.id !== sessionId));
       setSettleMethod(null);
       setSettleCashInput('');
