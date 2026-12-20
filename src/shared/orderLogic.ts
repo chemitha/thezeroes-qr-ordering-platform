@@ -16,8 +16,8 @@ export const ORDER_STATUS_FLOW: readonly OrderStatus[] = [
 ];
 
 const ALLOWED_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
-  received: ['preparing', 'cancelled'],
-  preparing: ['ready', 'cancelled'],
+  received: ['preparing', 'ready', 'cancelled'],
+  preparing: ['ready', 'served', 'cancelled'],
   ready: ['served', 'cancelled'],
   served: [],
   cancelled: [],
