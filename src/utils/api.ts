@@ -11,6 +11,27 @@ export class ApiError extends Error {
   }
 }
 
+const DEFAULT_NATIVE_API_BASE = 'https://thezeroes-qr-ordering-platform.vercel.app';
+
+export function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
+export function resolveApiBaseUrl(): string {
+  if (!isCapacitorNative()) return '';
+  const envUrl = (import.meta.env?.VITE_API_BASE_URL as string | undefined)?.trim();
+  return (envUrl || DEFAULT_NATIVE_API_BASE).replace(/\/+$/, '');
+}
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = resolveApiBaseUrl();
+  if (!base) return path;
+  return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: {
@@ -25,7 +46,7 @@ export async function apiRequest<T>(
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`;
   }
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiUrl(path), {
     method: options.method ?? 'GET',
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -99,13 +120,17 @@ export function useRestaurantSocket(
       onFallbackSyncRef.current?.();
     };
 
+    const apiBase = resolveApiBaseUrl();
     const isServerlessHost =
-      typeof window !== 'undefined' && /\.vercel\.app$/i.test(window.location.hostname);
+      (typeof window !== 'undefined' && /\.vercel\.app$/i.test(window.location.hostname)) ||
+      (Boolean(apiBase) && /\.vercel\.app/i.test(apiBase));
 
     const connect = () => {
       if (closed || isServerlessHost) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws`;
+      const wsBase = apiBase
+        ? apiBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')
+        : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+      const url = `${wsBase}/ws`;
       ws = new WebSocket(url);
 
       ws.onopen = () => {

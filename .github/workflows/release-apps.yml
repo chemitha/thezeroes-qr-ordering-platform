@@ -1,4 +1,4 @@
-name: Build & Publish Desktop POS Releases
+name: Build & Publish POS Releases (Desktop + Android)
 
 on:
   push:
@@ -26,3 +26,45 @@ jobs:
       - run: npm run desktop:build -- --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build web bundle for Capacitor Android
+        run: npm run build
+        env:
+          VITE_API_BASE_URL: https://thezeroes-qr-ordering-platform.vercel.app
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+      - name: Make Gradle wrapper executable
+        run: chmod +x android/gradlew
+      - name: Build Android APK (Debug)
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Rename APK with version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p android-release
+          cp android/app/build/outputs/apk/debug/app-debug.apk "android-release/TheZeroes-v${VERSION}.apk"
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheZeroes-Android-APK
+          path: android-release/*.apk
+      - name: Attach APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android-release/*.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

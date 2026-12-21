@@ -1,7 +1,7 @@
 {
   "name": "thezeroes-qr-saas",
   "private": true,
-  "version": "1.19.1",
+  "version": "1.20.0",
   "author": {
     "name": "TheZeroes Hospitality Systems",
     "email": "support@thezeroes.lk"
@@ -20,6 +20,7 @@
     "desktop:build": "npm run build && npm run desktop:bundle-server && npx electron-builder",
     "mobile:sync": "npm run build && npx cap sync",
     "mobile:android": "npx cap open android",
+    "mobile:android:build": "npm run build && npx cap sync android",
     "mobile:ios": "npx cap open ios",
     "db:seed": "node ./node_modules/tsx/dist/cli.mjs server/seedPg.ts",
     "clean": "rm -rf dist server.js",
@@ -68,6 +69,8 @@
     ]
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
@@ -96,6 +99,7 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
