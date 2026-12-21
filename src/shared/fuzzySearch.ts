@@ -93,30 +93,53 @@ export function extractSearchTokens(rawQuery: string, dropStopWords = false): st
 }
 
 function scoreSingleToken(token: string, fieldText: string, fieldTokens: string[]): number {
-  if (!fieldText) return 0;
+  if (!fieldText || !token) return 0;
+
+  // Exact word or substring match
   if (fieldText.includes(token)) {
-    return fieldTokens.some((ft) => ft === token) ? 10 : fieldTokens.some((ft) => ft.startsWith(token)) ? 8 : 6;
+    if (fieldTokens.some((ft) => ft === token)) return 10;
+    if (fieldTokens.some((ft) => ft.startsWith(token))) return 8;
+    return token.length >= 3 ? 6 : 0;
   }
 
+  // Only apply fuzzy matching on tokens of at least 3 characters
+  if (token.length < 3) return 0;
+
   const collapsedToken = collapseRepeats(token);
-  const maxDist = token.length <= 3 ? 1 : token.length <= 6 ? 1 : 2;
+  const maxDist = token.length <= 5 ? 1 : 2;
 
   let best = 0;
   for (const ft of fieldTokens) {
-    if (ft.length < 2) continue;
+    if (ft.length < 3) continue;
     const collapsedFt = collapseRepeats(ft);
-    if (collapsedFt.includes(collapsedToken) || collapsedToken.includes(collapsedFt) && collapsedFt.length >= 3) {
-      best = Math.max(best, 7);
+
+    // Double-letter tolerant substring match (e.g. "kotu" -> "kottu", "koth" -> "koththu")
+    if (collapsedToken.length >= 3 && collapsedFt.includes(collapsedToken)) {
+      best = Math.max(best, 8);
       continue;
     }
-    // Compare against same-length prefix for partial typo typing (e.g. "koth" vs "kottu")
-    const prefix = ft.length > token.length ? ft.slice(0, token.length) : ft;
-    const distFull = levenshteinDistance(token, ft, maxDist);
+
+    // Require comparable word lengths so "koththu" never matches "hot" or "the"
+    const maxLen = Math.max(token.length, ft.length);
+    const minLen = Math.min(token.length, ft.length);
+    if (minLen / maxLen < 0.55) continue;
+
+    // Full word edit distance (e.g. "koththu" vs "kottu" = 2 / 7 = 0.28 <= 0.4)
     const distCollapsed = levenshteinDistance(collapsedToken, collapsedFt, maxDist);
-    const distPrefix = token.length >= 3 ? levenshteinDistance(token, prefix, 1) : 99;
-    const dist = Math.min(distFull, distCollapsed, distPrefix);
-    if (dist <= maxDist) {
-      best = Math.max(best, dist === 0 ? 7 : dist === 1 ? 5 : 3);
+    const distFull = levenshteinDistance(token, ft, maxDist);
+    const bestDist = Math.min(distFull, distCollapsed);
+    if (bestDist <= maxDist && bestDist / Math.max(collapsedToken.length, collapsedFt.length) <= 0.4) {
+      best = Math.max(best, bestDist === 0 ? 8 : bestDist === 1 ? 6 : 4);
+      continue;
+    }
+
+    // Prefix typo match for partial typing (e.g. "koth" vs "kottu" prefix "kott")
+    if (token.length >= 4 && ft.length >= token.length) {
+      const prefix = ft.slice(0, token.length);
+      const distPrefix = levenshteinDistance(token, prefix, 1);
+      if (distPrefix <= 1) {
+        best = Math.max(best, 5);
+      }
     }
   }
   return best;
