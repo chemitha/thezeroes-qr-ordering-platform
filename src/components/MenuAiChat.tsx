@@ -269,7 +269,7 @@ export function MenuAiChat({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.04, duration: 0.2 }}
                   onClick={() => void sendPrompt(prompt)}
-                  className="text-left p-3 rounded-[14px] border border-[#E5E5EA] bg-[#FAFAFA] hover:bg-[#F2F2F7] text-[13px] font-medium text-black transition-colors cursor-pointer ios-press"
+                  className="text-left p-3 rounded-[14px] border border-[#E5E5EA] dark:border-white/12 bg-[#FAFAFA] dark:bg-[#2C2C2E] hover:bg-[#F2F2F7] dark:hover:bg-[#3A3A3C] text-[13px] font-medium text-black dark:text-white transition-colors cursor-pointer ios-press"
                 >
                   {prompt}
                 </motion.button>
@@ -314,7 +314,7 @@ export function MenuAiChat({
                             onClose();
                             onSelectItem(item);
                           }}
-                          className="w-full p-2 rounded-[14px] border border-[#E5E5EA] bg-white hover:bg-[#F9F9FB] flex items-center gap-3 text-left transition-colors cursor-pointer ios-press"
+                          className="w-full p-2 rounded-[14px] border border-[#E5E5EA] dark:border-white/12 bg-white dark:bg-[#2C2C2E] hover:bg-[#F9F9FB] dark:hover:bg-[#3A3A3C] flex items-center gap-3 text-left transition-colors cursor-pointer ios-press"
                         >
                           <div className="w-11 h-11 rounded-[10px] bg-[#F2F2F7] overflow-hidden shrink-0">
                             <DishVisual
