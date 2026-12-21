@@ -40,11 +40,11 @@ function extractSessionSummary(messages: ChatMessage[]): string {
     const text = m.content.trim();
     const lower = text.toLowerCase();
 
-    const nameMatch = text.match(/(?:i'?m|i am|my name is|call me)\s+([A-Z][a-z]{1,20})\b/);
+    const nameMatch = text.match(/\b(?:i'?m|i am|my name is|call me)\s+([A-Za-z][a-z]{1,20})\b/i);
     if (nameMatch) {
       const candidate = nameMatch[1];
-      if (!/^(Allergic|Looking|Hungry|Trying|Here|Just|Not|Really|Mildly|Very)$/i.test(candidate)) {
-        name = candidate;
+      if (!/^(allergic|looking|hungry|trying|here|just|not|really|mildly|very|having|from|at|a|an|the|so|too)$/i.test(candidate)) {
+        name = candidate.charAt(0).toUpperCase() + candidate.slice(1).toLowerCase();
       }
     }
 

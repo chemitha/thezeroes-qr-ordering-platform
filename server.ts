@@ -2315,7 +2315,7 @@ ${compactItems}`;
       const validItemIds = new Set(availableItems.map((i) => i.id));
       const validCatIds = new Set(categories.map((c) => c.id));
 
-      const safeReply = sanitizeAiChatReply(parsed.reply, rawKey, 450);
+      const safeReply = sanitizeAiChatReply(parsed.reply, rawKey, 600);
 
       res.json({
         reply: safeReply || SAFE_AI_CHAT_FALLBACK,
