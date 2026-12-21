@@ -41,7 +41,7 @@ import {
   X,
 } from 'lucide-react';
 import { resolveSmartFeaturedItemIds } from '../shared/analytics';
-import { playWaiterChime } from '../utils/sound';
+import { playKitchenChime, playWaiterChime } from '../utils/sound';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
 import {
   canOwnerSwitchServiceMode,
@@ -1077,11 +1077,26 @@ export function RestaurantAdmin({
     setErrorBanner(err instanceof Error ? err.message : fallback);
   }, []);
 
+  const seenAdminOrderIdsRef = useRef<Set<string> | null>(null);
   const loadWorkspace = useCallback(async () => {
     try {
       const res = await apiRequest<WorkspaceData>('/api/tenant/workspace', {
         token: session.token,
       });
+      const incomingAdminIds = new Set(
+        res.orders.filter((o) => o.status === 'received').map((o) => o.id),
+      );
+      if (seenAdminOrderIdsRef.current !== null) {
+        let hasNew = false;
+        for (const id of incomingAdminIds) {
+          if (!seenAdminOrderIdsRef.current.has(id)) {
+            hasNew = true;
+            break;
+          }
+        }
+        if (hasNew) playKitchenChime();
+      }
+      seenAdminOrderIdsRef.current = incomingAdminIds;
       const sameRestaurant = loadedRestaurantIdRef.current === res.restaurant.id;
       setData(res);
       loadedRestaurantIdRef.current = res.restaurant.id;

@@ -159,6 +159,9 @@ export function WaiterScreen({
   }, [channelTab]);
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  soundEnabledRef.current = soundEnabled;
+  const seenWaiterAlertKeysRef = useRef<Set<string> | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -188,6 +191,27 @@ export function WaiterScreen({
       if (res.currentUser) {
         setCurrentUser(res.currentUser);
       }
+      const alertKeys = new Set<string>();
+      for (const o of res.orders) {
+        if (o.status === 'ready') alertKeys.add(`ready:${o.id}`);
+      }
+      for (const rq of res.tableRequests) {
+        if (rq.status === 'open') alertKeys.add(`call:${rq.id}`);
+      }
+      for (const ar of res.tableAccessRequests ?? []) {
+        if (ar.status === 'pending') alertKeys.add(`pin:${ar.id}`);
+      }
+      if (seenWaiterAlertKeysRef.current !== null && soundEnabledRef.current) {
+        let hasNew = false;
+        for (const key of alertKeys) {
+          if (!seenWaiterAlertKeysRef.current.has(key)) {
+            hasNew = true;
+            break;
+          }
+        }
+        if (hasNew) playWaiterChime();
+      }
+      seenWaiterAlertKeysRef.current = alertKeys;
       setOrders(res.orders);
       setTables(res.tables ?? []);
       setRequests(res.tableRequests);

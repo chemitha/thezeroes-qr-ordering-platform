@@ -109,6 +109,9 @@ export function KitchenDashboard({
   }, [channelTab]);
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const soundEnabledRef = useRef(true);
+  soundEnabledRef.current = soundEnabled;
+  const seenIncomingOrderIdsRef = useRef<Set<string> | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Order | null>(null);
@@ -201,6 +204,20 @@ export function KitchenDashboard({
       if (res.currentUser) {
         setCurrentUser(res.currentUser);
       }
+      const incomingIds = new Set(
+        res.orders.filter((o) => o.status === 'received').map((o) => o.id),
+      );
+      if (seenIncomingOrderIdsRef.current !== null && soundEnabledRef.current) {
+        let hasNew = false;
+        for (const id of incomingIds) {
+          if (!seenIncomingOrderIdsRef.current.has(id)) {
+            hasNew = true;
+            break;
+          }
+        }
+        if (hasNew) playKitchenChime();
+      }
+      seenIncomingOrderIdsRef.current = incomingIds;
       setOrders(res.orders);
       setErrorMsg(null);
     } catch (err) {
