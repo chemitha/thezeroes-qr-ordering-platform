@@ -3367,16 +3367,18 @@ export function RestaurantAdmin({
               </div>
 
               {activeMode === 'tables_rooms' && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <SegmentedTabs
-                    tabs={[
-                      { id: 'all', label: 'Separated Zones', count: visibleAllLocations.length },
-                      { id: 'table', label: 'Dining Tables', count: visibleTablesList.length },
-                      { id: 'room', label: 'Hotel Rooms', count: visibleRoomsList.length },
-                    ]}
-                    activeTab={locationFilter}
-                    onSelect={setLocationFilter}
-                  />
+                <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+                  <div className="w-full sm:w-auto max-w-full overflow-x-auto no-scrollbar scroll-fade-x">
+                    <SegmentedTabs
+                      tabs={[
+                        { id: 'all', label: 'Separated Zones', count: visibleAllLocations.length },
+                        { id: 'table', label: 'Dining Tables', count: visibleTablesList.length },
+                        { id: 'room', label: 'Hotel Rooms', count: visibleRoomsList.length },
+                      ]}
+                      activeTab={locationFilter}
+                      onSelect={setLocationFilter}
+                    />
+                  </div>
                   <span className="text-xs text-[#3C3C43]/65">
                     Tables and rooms are managed in separate operational zones
                   </span>
