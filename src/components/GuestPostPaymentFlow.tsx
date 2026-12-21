@@ -442,7 +442,7 @@ export function PostPaymentExperience({
 
   // Stage 2: Post-Visit Store Hub (Candour / Barlow & Fields style, no Call Waiter / Request Bill)
   return (
-    <div className="fixed inset-0 z-50 bg-[#F2F2F7] text-black overflow-y-auto">
+    <div className="fixed inset-0 z-40 bg-[#F2F2F7] text-black overflow-y-auto">
       <div className="max-w-md mx-auto min-h-screen bg-white shadow-sm flex flex-col">
         {/* Hero Cover Banner */}
         <div className="relative h-48 w-full bg-[#1C1C1E] overflow-hidden">
@@ -470,8 +470,8 @@ export function PostPaymentExperience({
           </button>
         </div>
 
-        {/* Store Header */}
-        <div className="px-5 -mt-9 relative z-10 flex items-end gap-3.5 pb-4">
+        {/* Store Header (stacked cleanly below hero banner) */}
+        <div className="px-5 -mt-9 relative z-10 space-y-2.5 pb-4">
           {restaurant.logoUrl ? (
             <img
               src={restaurant.logoUrl}
@@ -486,7 +486,7 @@ export function PostPaymentExperience({
               {restaurant.logoInitials || 'TZ'}
             </div>
           )}
-          <div className="min-w-0 pb-1">
+          <div className="min-w-0">
             <h1 className="text-lg font-extrabold text-black truncate">{restaurant.name}</h1>
             {restaurant.tagline && (
               <p className="text-xs text-[#3C3C43]/75 truncate">{restaurant.tagline}</p>

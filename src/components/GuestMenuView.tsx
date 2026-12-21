@@ -3802,7 +3802,6 @@ export function GuestMenuView({
           tableCode={tableCode}
           receiptSnapshot={settledReceipt}
           onOpenGames={() => {
-            setPostPaymentStage(null);
             setGamesSheetOpen(true);
           }}
           onScanNewQr={() => {
