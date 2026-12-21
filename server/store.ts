@@ -1626,11 +1626,7 @@ export async function initDb(options?: {
 }): Promise<DatabaseState> {
   if (isPgConfigured()) {
     const now = Date.now();
-    if (
-      cachedState &&
-      pgHydrated &&
-      (!options?.forceRefresh || (!options?.bypassTtl && now - lastPgRefreshMs < 4000))
-    ) {
+    if (cachedState && pgHydrated && !options?.forceRefresh) {
       return cachedState;
     }
     if (inflightPgInit && !options?.bypassTtl) {

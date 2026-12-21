@@ -440,6 +440,8 @@ export function WaiterScreen({
         token: session.token,
         body: { pinCode },
       });
+      mutationSeqRef.current += 1;
+      lastMutationAtRef.current = Date.now();
       setAccessRequests((prev) =>
         prev.map((r) => (r.id === res.request.id ? res.request : r)),
       );
@@ -470,6 +472,8 @@ export function WaiterScreen({
         `/api/tenant/table-access/${encodeURIComponent(requestId)}/deny`,
         { method: 'POST', token: session.token },
       );
+      mutationSeqRef.current += 1;
+      lastMutationAtRef.current = Date.now();
       setAccessRequests((prev) =>
         prev.map((r) => (r.id === res.request.id ? res.request : r)),
       );

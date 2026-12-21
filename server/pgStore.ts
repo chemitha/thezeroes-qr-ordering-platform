@@ -8,6 +8,7 @@ let schemaReady = false;
 let pendingWrite: Promise<void> = Promise.resolve();
 let lastWriteAt: string | null = null;
 let lastWriteError: string | null = null;
+let lastWriteFailed = false;
 
 export function getPgStatus(): {
   mode: 'postgres' | 'local-json';
@@ -355,8 +356,12 @@ export function enqueuePgWrite(state: DatabaseState): Promise<void> {
   // mutations or stale reads can never corrupt what gets written to Neon.
   const serialized = JSON.stringify(state);
   pendingWrite = pendingWrite
-    .then(() => writePgState(state, { serialized }))
+    .then(async () => {
+      await writePgState(state, { serialized });
+      lastWriteFailed = false;
+    })
     .catch((err) => {
+      lastWriteFailed = true;
       lastWriteError = err instanceof Error ? err.message : String(err);
       console.error('Neon Postgres write failed:', err);
     });
@@ -365,4 +370,7 @@ export function enqueuePgWrite(state: DatabaseState): Promise<void> {
 
 export async function flushPgWrites(): Promise<void> {
   await pendingWrite;
+  if (lastWriteFailed) {
+    throw new Error(lastWriteError || 'Postgres write failed.');
+  }
 }

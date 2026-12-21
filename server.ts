@@ -1162,7 +1162,7 @@ export function createApiApp(): express.Express {
           }
           flushed = true;
           void Promise.race([
-            flushDb(),
+            flushDb().catch(() => {}),
             new Promise<void>((resolve) => setTimeout(resolve, 8000)),
           ]).finally(() => origEnd(...args));
           return res;
@@ -5386,7 +5386,14 @@ ${compactItems}`;
       accessReq.resolvedByName = currentStaff?.name ?? 'Waiter';
       saveDb(db);
       if (process.env.VERCEL === '1') {
-        await flushDb();
+        try {
+          await flushDb();
+        } catch {
+          res.status(503).json({
+            error: 'Could not save activation to database. Please tap Activate again.',
+          });
+          return;
+        }
       }
 
       if (accessReq.isSandbox) {
