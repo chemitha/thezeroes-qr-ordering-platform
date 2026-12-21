@@ -2234,7 +2234,10 @@ ${compactItems}`;
         const endpoint = isOpenRouter
           ? 'https://openrouter.ai/api/v1/chat/completions'
           : 'https://api.openai.com/v1/chat/completions';
-        const model = isOpenRouter ? 'google/gemini-2.5-flash' : 'gpt-4o-mini';
+        const configuredModel = process.env.AI_MODEL?.trim();
+        const model =
+          configuredModel ||
+          (isOpenRouter ? 'google/gemini-flash-latest' : 'gpt-4o-mini');
 
         const apiRes = await fetch(endpoint, {
           method: 'POST',
@@ -2246,6 +2249,9 @@ ${compactItems}`;
           },
           body: JSON.stringify({
             model,
+            ...(isOpenRouter && !configuredModel
+              ? { models: ['google/gemini-flash-latest', 'openai/gpt-4o-mini'] }
+              : {}),
             temperature: 0.4,
             max_tokens: 320,
             response_format: { type: 'json_object' },
