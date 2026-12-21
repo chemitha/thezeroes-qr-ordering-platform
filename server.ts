@@ -2237,7 +2237,7 @@ ${compactItems}`;
         const configuredModel = process.env.AI_MODEL?.trim();
         const model =
           configuredModel ||
-          (isOpenRouter ? 'google/gemini-flash-latest' : 'gpt-4o-mini');
+          (isOpenRouter ? 'google/gemini-3.8-flash' : 'gpt-4o-mini');
 
         const apiRes = await fetch(endpoint, {
           method: 'POST',
@@ -2250,7 +2250,13 @@ ${compactItems}`;
           body: JSON.stringify({
             model,
             ...(isOpenRouter && !configuredModel
-              ? { models: ['google/gemini-flash-latest', 'openai/gpt-4o-mini'] }
+              ? {
+                  models: [
+                    'google/gemini-3.8-flash',
+                    'openai/gpt-4o-mini',
+                    'openrouter/free',
+                  ],
+                }
               : {}),
             temperature: 0.4,
             max_tokens: 320,
