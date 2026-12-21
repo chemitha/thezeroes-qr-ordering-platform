@@ -145,7 +145,7 @@ export function MenuAiChat({
           slug,
           tableCode,
           message: clean,
-          history: nextHistory.slice(-6).map((m) => ({
+          history: messages.slice(-8).map((m) => ({
             role: m.role,
             content: m.content,
           })),
