@@ -1044,7 +1044,18 @@ export function WaiterScreen({
                       </div>
 
                       {canControlFloor ? (
-                        <div className="flex flex-wrap items-center gap-2">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (
+                              busyId !== reqItem.id &&
+                              (pinInputs[reqItem.id] ?? '').length === 4
+                            ) {
+                              void approveAccessRequest(reqItem.id);
+                            }
+                          }}
+                          className="flex flex-wrap items-center gap-2"
+                        >
                           <input
                             type="text"
                             inputMode="numeric"
@@ -1057,17 +1068,16 @@ export function WaiterScreen({
                                 [reqItem.id]: e.target.value.replace(/\D+/g, '').slice(0, 4),
                               }))
                             }
-                            placeholder="4-digit PIN"
+                            placeholder="PIN"
                             aria-label={`Guest PIN for ${locationTitle}`}
-                            className="w-28 h-[44px] px-3 rounded-[12px] border border-[#C6C6C8] bg-[#F2F2F7] text-base font-bold tracking-widest text-center text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                            className="w-32 h-[44px] px-3 rounded-[12px] border border-[#C6C6C8] bg-[#F2F2F7] text-base font-bold tracking-widest text-center text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                           />
                           <button
-                            type="button"
+                            type="submit"
                             disabled={
                               busyId === reqItem.id ||
                               (pinInputs[reqItem.id] ?? '').length !== 4
                             }
-                            onClick={() => approveAccessRequest(reqItem.id)}
                             className="flex-1 min-h-[44px] px-3 rounded-[12px] bg-[#34C759] hover:bg-[#2DB84E] disabled:bg-[#767680]/25 disabled:text-black/40 dark:disabled:text-white/40 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ios-press"
                           >
                             <CheckCircle2 className="w-4 h-4" />
@@ -1082,7 +1092,7 @@ export function WaiterScreen({
                             <XCircle className="w-4 h-4" />
                             Deny
                           </button>
-                        </div>
+                        </form>
                       ) : (
                         <div className="text-xs font-semibold text-slate-400">
                           Waiter verification pending
