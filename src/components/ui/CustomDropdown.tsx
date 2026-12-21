@@ -337,8 +337,8 @@ export function CustomDropdown({
                 }}
                 className={`z-[120] overflow-y-auto overscroll-contain rounded-2xl border p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.18)] backdrop-blur-xl ${
                   isDarkMenu
-                    ? '!bg-[#1C1C1E]/95 border-white/15 text-[#F5F5F7]'
-                    : '!bg-white/95 border-black/10 text-black'
+                    ? '!bg-[#1C1C1E]/95 border-white/15 !text-[#F5F5F7]'
+                    : '!bg-white/95 border-black/10 !text-black'
                 } ${menuClassName}`.trim()}
               >
             {submenuStack.length > 0 && (
@@ -392,11 +392,11 @@ export function CustomDropdown({
                             : 'bg-[#007AFF]/10 text-[#007AFF] font-semibold'
                           : isHighlighted
                             ? isDarkMenu
-                              ? 'bg-white/10 text-white'
-                              : 'bg-[#F2F2F7] text-black'
+                              ? 'bg-white/10 !text-white'
+                              : '!bg-[#F2F2F7] !text-black'
                             : isDarkMenu
-                              ? 'text-[#F5F5F7] hover:bg-white/8'
-                              : 'text-black hover:bg-[#F2F2F7]/70'
+                              ? '!text-[#F5F5F7] hover:bg-white/8'
+                              : '!text-black hover:!bg-[#F2F2F7]/70'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">

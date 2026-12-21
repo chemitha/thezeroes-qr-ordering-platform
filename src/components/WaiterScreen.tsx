@@ -176,7 +176,7 @@ export function WaiterScreen({
   const { guardAction, ownerGuardModal } = useOwnerActionGuard({
     scope: 'waiter',
     isOwner: session.user.role === 'restaurant_owner' && !embeddedInSandbox,
-    theme: 'light',
+    theme,
   });
 
   const loadData = useCallback(async () => {
