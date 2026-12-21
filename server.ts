@@ -2062,6 +2062,14 @@ export function createApiApp(): express.Express {
       };
     }
 
+    if (/\b(allerg\w*|intoleran\w*|celiac|anaphylax\w*)\b/.test(qLower)) {
+      return {
+        reply: `For allergy safety, please let your waiter know before ordering so our kitchen can check every ingredient carefully.`,
+        suggestedItemIds: [],
+        suggestedCategoryId: null,
+      };
+    }
+
     const words = extractSearchTokens(qLower, true);
     const available = items.filter((i) => !i.soldOut);
 
