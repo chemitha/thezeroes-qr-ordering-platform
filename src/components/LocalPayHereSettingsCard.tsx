@@ -127,8 +127,8 @@ export function LocalPayHereSettingsCard({
                 Localhost Only
               </span>
             </div>
-            <p className="text-xs text-[#3C3C43]/70">
-              Test PayHere Sandbox checkout on localhost. Automatically hidden on Vercel until a custom domain is connected.
+            <p className="text-xs text-[#3C3C43]/70 dark:text-white/65">
+              Test PayHere Sandbox checkout on localhost (no real cards are charged in Sandbox mode). Automatically hidden on Vercel until a custom domain is connected.
             </p>
           </div>
         </div>

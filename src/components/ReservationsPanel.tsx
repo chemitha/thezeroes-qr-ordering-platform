@@ -103,21 +103,80 @@ export function ReservationsPanel({
   const [monthFilter, setMonthFilter] = useState<string>(() => new Date().toISOString().slice(0, 7));
   const [syncingIcal, setSyncingIcal] = useState(false);
 
-  // Create form modal
+  // Create form modal (non-sensitive draft survives tab switches; NIC is never persisted)
+  const RESERVATION_DRAFT_KEY = 'tz_reservation_draft_v1';
+  const readDraft = () => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.sessionStorage.getItem(RESERVATION_DRAFT_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw) as {
+        roomId?: string;
+        name?: string;
+        phone?: string;
+        checkIn?: string;
+        checkOut?: string;
+        advance?: string;
+        notes?: string;
+        custom?: Record<string, string>;
+      };
+    } catch {
+      return null;
+    }
+  };
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [formRoomId, setFormRoomId] = useState('');
-  const [formName, setFormName] = useState('');
-  const [formPhone, setFormPhone] = useState('');
+  const [formRoomId, setFormRoomId] = useState(() => readDraft()?.roomId ?? '');
+  const [formName, setFormName] = useState(() => readDraft()?.name ?? '');
+  const [formPhone, setFormPhone] = useState(() => readDraft()?.phone ?? '');
   const [formIdRef, setFormIdRef] = useState('');
-  const [formCheckIn, setFormCheckIn] = useState(() => toDateInputValue());
-  const [formCheckOut, setFormCheckOut] = useState(() =>
-    toDateInputValue(new Date(Date.now() + 86_400_000).toISOString()),
+  const [formCheckIn, setFormCheckIn] = useState(() => readDraft()?.checkIn || toDateInputValue());
+  const [formCheckOut, setFormCheckOut] = useState(
+    () => readDraft()?.checkOut || toDateInputValue(new Date(Date.now() + 86_400_000).toISOString()),
   );
-  const [formAdvance, setFormAdvance] = useState('0');
-  const [formNotes, setFormNotes] = useState('');
-  const [formCustom, setFormCustom] = useState<Record<string, string>>({});
+  const [formAdvance, setFormAdvance] = useState(() => readDraft()?.advance ?? '0');
+  const [formNotes, setFormNotes] = useState(() => readDraft()?.notes ?? '');
+  const [formCustom, setFormCustom] = useState<Record<string, string>>(() => readDraft()?.custom ?? {});
   const [pdpaAccepted, setPdpaAccepted] = useState(false);
+
+  const clearReservationDraft = () => {
+    try {
+      window.sessionStorage.removeItem(RESERVATION_DRAFT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const hasContent =
+      Boolean(formName.trim()) ||
+      Boolean(formPhone.trim()) ||
+      Boolean(formNotes.trim()) ||
+      (Number(formAdvance) || 0) > 0 ||
+      Object.values(formCustom).some((v) => v.trim().length > 0);
+    if (!hasContent) {
+      clearReservationDraft();
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(
+        RESERVATION_DRAFT_KEY,
+        JSON.stringify({
+          roomId: formRoomId,
+          name: formName,
+          phone: formPhone,
+          checkIn: formCheckIn,
+          checkOut: formCheckOut,
+          advance: formAdvance,
+          notes: formNotes,
+          custom: formCustom,
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [formRoomId, formName, formPhone, formCheckIn, formCheckOut, formAdvance, formNotes, formCustom]);
 
   // Pass modal
   const [createdPass, setCreatedPass] = useState<CreatedPassModalState | null>(null);
@@ -255,6 +314,7 @@ export function ReservationsPanel({
       setFormNotes('');
       setFormCustom({});
       setPdpaAccepted(false);
+      clearReservationDraft();
     } else if (discardPrompt === 'checkin') {
       setCheckInTarget(null);
       setVerifyInput('');
@@ -363,6 +423,7 @@ export function ReservationsPanel({
       setFormNotes('');
       setFormCustom({});
       setPdpaAccepted(false);
+      clearReservationDraft();
       setCreatedPass({
         reservation: res.reservation,
         passUrl: res.passUrl,

@@ -255,11 +255,21 @@ export function GuestMenuView({
   }, [slug, tableCode, activeTab]);
   const [gamesSheetOpen, setGamesSheetOpen] = useState(false);
   const [toastChip, setToastChip] = useState<string | null>(null);
-  const [payhereBanner, setPayhereBanner] = useState<'paid' | 'cancelled' | null>(() => {
+  const payherePendingKey = `tz_payhere_pending_${slug}_${tableCode}`;
+  const joinPinStorageKey = `tz_join_pin_${slug}_${tableCode}`;
+  const [payhereBanner, setPayhereBanner] = useState<'paid' | 'cancelled' | 'interrupted' | null>(() => {
     if (typeof window === 'undefined') return null;
     const params = new URLSearchParams(window.location.search);
     if (params.get('paid') === '1') return 'paid';
     if (params.get('cancelled') === '1') return 'cancelled';
+    try {
+      const pendingAt = Number(window.sessionStorage.getItem(`tz_payhere_pending_${slug}_${tableCode}`) || 0);
+      if (pendingAt > 0 && Date.now() - pendingAt < 30 * 60 * 1000) {
+        return 'interrupted';
+      }
+    } catch {
+      // ignore storage errors
+    }
     return null;
   });
   const [payhereCompleting, setPayhereCompleting] = useState(false);
@@ -275,12 +285,19 @@ export function GuestMenuView({
 
   useEffect(() => {
     if (typeof window === 'undefined' || !payhereBanner) return;
+    if (payhereBanner === 'paid' || payhereBanner === 'cancelled') {
+      try {
+        window.sessionStorage.removeItem(payherePendingKey);
+      } catch {
+        // ignore storage errors
+      }
+    }
     setActiveTab('orders');
     const url = new URL(window.location.href);
     url.searchParams.delete('paid');
     url.searchParams.delete('cancelled');
     window.history.replaceState({}, '', url.toString());
-  }, [payhereBanner, setActiveTab]);
+  }, [payhereBanner, payherePendingKey, setActiveTab]);
   const [feedbackSheetOpen, setFeedbackSheetOpen] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
@@ -303,8 +320,29 @@ export function GuestMenuView({
   const mobileCartBtnRef = useRef<HTMLButtonElement | null>(null);
   const desktopCartBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  // Table verification state
-  const [codeInput, setCodeInput] = useState('');
+  // Table verification state (PIN draft survives tab switches / 2FA copy flows)
+  const [codeInput, setCodeInput] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return (window.sessionStorage.getItem(`tz_join_pin_${slug}_${tableCode}`) ?? '')
+        .replace(/\D+/g, '')
+        .slice(0, 4);
+    } catch {
+      return '';
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (codeInput) {
+        window.sessionStorage.setItem(joinPinStorageKey, codeInput);
+      } else {
+        window.sessionStorage.removeItem(joinPinStorageKey);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [codeInput, joinPinStorageKey]);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const joinHandledRef = useRef(false);
@@ -2227,17 +2265,35 @@ export function GuestMenuView({
                     guestBill.roomCharge > 0 || guestBill.serviceCharge > 0 || guestBill.vat > 0;
                   return (
                     <>
-                      {payhereBanner === 'cancelled' && (
-                        <div className="rounded-2xl bg-amber-500/12 border border-amber-500/30 p-3.5 flex items-center justify-between gap-3 text-xs text-black">
+                      {(payhereBanner === 'cancelled' || payhereBanner === 'interrupted') && (
+                        <div className="rounded-2xl bg-amber-500/12 border border-amber-500/30 p-3.5 flex items-center justify-between gap-3 text-xs text-black dark:text-amber-100">
                           <span>
-                            <strong>Payment Cancelled:</strong> Your table bill is still open. You
-                            can retry <strong>Pay Online</strong> or tap <strong>Request Bill</strong>.
+                            {payhereBanner === 'cancelled' ? (
+                              <>
+                                <strong>Payment Cancelled:</strong> No charge was made, and your
+                                bill is still open. Retry <strong>Pay Online</strong> or tap{' '}
+                                <strong>Request Bill</strong>.
+                              </>
+                            ) : (
+                              <>
+                                <strong>Payment Not Completed:</strong> Your checkout was
+                                interrupted. No charge was taken here, and your bill is still open.
+                                You can retry <strong>Pay Online</strong> or ask the waiter.
+                              </>
+                            )}
                           </span>
                           <button
                             type="button"
-                            onClick={() => setPayhereBanner(null)}
+                            onClick={() => {
+                              try {
+                                window.sessionStorage.removeItem(payherePendingKey);
+                              } catch {
+                                // ignore storage errors
+                              }
+                              setPayhereBanner(null);
+                            }}
                             aria-label="Dismiss payment notice"
-                            className="w-7 h-7 rounded-full bg-black/8 flex items-center justify-center shrink-0 cursor-pointer"
+                            className="w-7 h-7 rounded-full bg-black/8 dark:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -2292,9 +2348,7 @@ export function GuestMenuView({
                                     void loadMenu();
                                   } catch (err) {
                                     setError(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Could not complete sandbox settlement.',
+                                      "We couldn't confirm this settlement yet. Please show your screen to the waiter so they can mark it paid.",
                                     );
                                   } finally {
                                     setPayhereCompleting(false);
@@ -2410,13 +2464,21 @@ export function GuestMenuView({
                             input.value = v;
                             form.appendChild(input);
                           }
+                          try {
+                            window.sessionStorage.setItem(payherePendingKey, String(Date.now()));
+                          } catch {
+                            // ignore storage errors
+                          }
                           document.body.appendChild(form);
                           form.submit();
                         } catch (err) {
+                          try {
+                            window.sessionStorage.removeItem(payherePendingKey);
+                          } catch {
+                            // ignore storage errors
+                          }
                           setError(
-                            err instanceof Error
-                              ? err.message
-                              : 'Unable to start PayHere checkout.',
+                            "We couldn't open checkout right now. No payment was taken. Please try again or tap Request Bill.",
                           );
                           setPayhereCompleting(false);
                         }

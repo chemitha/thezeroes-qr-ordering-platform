@@ -141,24 +141,30 @@ export function BillOptionsSheet({
 
         <div className="space-y-2.5">
           {canPayOnline && (
-            <button
-              type="button"
-              disabled={payOnlineBusy}
-              onClick={onPayOnline}
-              className="w-full h-11 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ios-press"
-            >
-              {payOnlineBusy ? (
-                <>
-                  <ButtonSpinner />
-                  <span>Opening PayHere...</span>
-                </>
-              ) : (
-                <>
-                  <CreditCard className="w-4 h-4" />
-                  <span>Pay Online (Card / QR)</span>
-                </>
-              )}
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={payOnlineBusy}
+                onClick={onPayOnline}
+                className="w-full h-11 rounded-full bg-[#34C759] hover:bg-[#2EB850] text-black text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ios-press"
+              >
+                {payOnlineBusy ? (
+                  <>
+                    <ButtonSpinner />
+                    <span>Opening PayHere... Please don&apos;t tap twice</span>
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="w-4 h-4" />
+                    <span>Pay Online (Card / QR)</span>
+                  </>
+                )}
+              </button>
+              <p className="text-[11px] text-center text-[#3C3C43]/70 dark:text-white/60">
+                One-time payment of {formatLkr(bill.grandTotal)} · No auto-renewal · You&apos;ll
+                return here for your receipt.
+              </p>
+            </div>
           )}
 
           <button
