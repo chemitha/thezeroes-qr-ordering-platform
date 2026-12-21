@@ -345,8 +345,8 @@ export function ReservationsPanel({
         body: {
           tableId: formRoomId,
           guestName: formName,
-          guestPhone: formPhone,
-          guestIdRef: formIdRef,
+          guestPhone: formPhone.trim().replace(/\s+/g, ' '),
+          guestIdRef: formIdRef.trim().replace(/[\s-]+/g, ''),
           customValues: formCustom,
           checkInAt: `${formCheckIn}T14:00:00.000Z`,
           checkOutAt: `${formCheckOut}T11:00:00.000Z`,
@@ -951,6 +951,11 @@ export function ReservationsPanel({
                 {submitting ? 'Creating…' : 'Create & Generate Pass'}
               </button>
             </div>
+            {!pdpaAccepted && (
+              <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                Tick the privacy notice box above to continue.
+              </p>
+            )}
         </form>
       </IosSheet>
 
@@ -1107,6 +1112,11 @@ export function ReservationsPanel({
                 {checkInBusy ? 'Activating…' : 'Activate Room'}
               </button>
             </div>
+            {(!verifiedIdManually || !verifyInput.trim()) && (
+              <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                Enter the pass code and tick ID verified to activate.
+              </p>
+            )}
           </form>
         )}
       </IosSheet>
@@ -1336,7 +1346,16 @@ export function ReservationsPanel({
                 </div>
                 <div className="px-4 py-2.5 flex justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">Phone</span>
-                  <span className="font-medium text-slate-900 dark:text-white">{drawerReservation.guestPhone || '-'}</span>
+                  {drawerReservation.guestPhone ? (
+                    <a
+                      href={`tel:${drawerReservation.guestPhone.replace(/(?!^\+)[^\d]/g, '')}`}
+                      className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      {drawerReservation.guestPhone}
+                    </a>
+                  ) : (
+                    <span className="font-medium text-slate-900 dark:text-white">-</span>
+                  )}
                 </div>
                 <div className="px-4 py-2.5 flex justify-between gap-2">
                   <span className="text-slate-500 dark:text-slate-400">NIC / Passport</span>

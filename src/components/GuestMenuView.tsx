@@ -1521,7 +1521,10 @@ export function GuestMenuView({
                 </span>
               )}
             </div>
-            <form onSubmit={handleVerifyCode} className="flex items-center gap-2">
+            <form
+              onSubmit={handleVerifyCode}
+              className={`flex items-center gap-2 ${verifyError ? 'tz-shake' : ''}`}
+            >
               <input
                 type="text"
                 inputMode="numeric"

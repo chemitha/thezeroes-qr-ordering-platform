@@ -588,7 +588,7 @@ export function CashierView({
         )}
 
         {/* Cashier Mode Switcher */}
-        <div className="w-full overflow-x-auto no-scrollbar">
+        <div className="w-full overflow-x-auto no-scrollbar scroll-fade-x px-1">
           <div className="inline-flex items-center gap-0.5 flex-nowrap rounded-full bg-white dark:bg-[#1C1C1E] border border-black/8 dark:border-white/10 p-1 shadow-2xs">
             <button
               type="button"

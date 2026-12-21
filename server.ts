@@ -386,6 +386,15 @@ function normalizePublicAppDomain(raw: unknown): string {
   }
 }
 
+function isSafeDataImageUrl(raw: string, maxChars: number): boolean {
+  const cleaned = raw.trim();
+  if (!cleaned || cleaned.length > maxChars) return false;
+  if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(cleaned)) return false;
+  const b64 = cleaned.slice(cleaned.indexOf(',') + 1);
+  if (!b64 || b64.length % 4 !== 0) return false;
+  return /^[A-Za-z0-9+/]*={0,2}$/.test(b64);
+}
+
 function resolvePublicAppOrigin(req: Request, db: { platformConfig?: { publicAppDomain?: string } }): string {
   const configured = normalizePublicAppDomain(db.platformConfig?.publicAppDomain);
   if (configured) return configured;
@@ -7744,22 +7753,22 @@ ${compactItems}`;
         const cleanedLogo = patch.logoUrl.trim();
         if (!cleanedLogo) {
           restaurant.logoUrl = '';
-        } else if (
-          cleanedLogo.startsWith('data:image/') &&
-          cleanedLogo.length <= 600_000
-        ) {
+        } else if (isSafeDataImageUrl(cleanedLogo, 600_000)) {
           restaurant.logoUrl = cleanedLogo;
+        } else {
+          res.status(400).json({ error: 'Logo must be a valid PNG, JPEG, or WebP image.' });
+          return;
         }
       }
       if (typeof patch.bannerUrl === 'string') {
         const cleanedBanner = patch.bannerUrl.trim();
         if (!cleanedBanner) {
           restaurant.bannerUrl = '';
-        } else if (
-          cleanedBanner.startsWith('data:image/') &&
-          cleanedBanner.length <= 1_200_000
-        ) {
+        } else if (isSafeDataImageUrl(cleanedBanner, 1_200_000)) {
           restaurant.bannerUrl = cleanedBanner;
+        } else {
+          res.status(400).json({ error: 'Banner must be a valid PNG, JPEG, or WebP image.' });
+          return;
         }
       }
       if (typeof patch.isOpen === 'boolean') {

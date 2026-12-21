@@ -1,7 +1,7 @@
 {
   "name": "thezeroes-qr-saas",
   "private": true,
-  "version": "1.16.2",
+  "version": "1.17.0",
   "author": {
     "name": "TheZeroes Hospitality Systems",
     "email": "support@thezeroes.lk"
@@ -68,6 +68,9 @@
     ]
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@google/genai": "^2.4.0",
     "@neondatabase/serverless": "^1.2.2",
     "@simplewebauthn/browser": "^14.2.0",

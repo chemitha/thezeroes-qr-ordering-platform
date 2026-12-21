@@ -410,3 +410,27 @@ html.dark .password-eye-btn:hover {
   animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   animation-iteration-count: infinite;
 }
+
+@keyframes tz-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.tz-shake {
+  animation: tz-shake 0.35s ease-in-out;
+}
+
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, black 12px, black calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, black 12px, black calc(100% - 16px), transparent 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tz-shake,
+  .tz-confetti-piece {
+    animation: none !important;
+  }
+}
