@@ -29,6 +29,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { fuzzyFilterMenuItems } from '../shared/fuzzySearch';
 import { GUEST_COPY } from '../shared/i18n';
 import { LocalHubTopBanner } from './LocalHubTopBanner';
 import { isLocalhostBrowser } from '../utils/localHostGate';
@@ -1221,14 +1222,7 @@ export function GuestMenuView({
       ? data.menuItems
       : data.menuItems.filter((item) => item.categoryId === selectedCategoryId);
   const q = searchQuery.trim().toLowerCase();
-  const visibleItems = !q
-    ? byCategory
-    : byCategory.filter(
-        (item) =>
-          item.name.toLowerCase().includes(q) ||
-          item.nameSi.toLowerCase().includes(q) ||
-          item.description.toLowerCase().includes(q),
-      );
+  const visibleItems = !q ? byCategory : fuzzyFilterMenuItems(byCategory, q);
 
   const activeOrderCount = data.orders.filter(
     (o) => o.status !== 'served' && o.status !== 'cancelled',
@@ -1774,7 +1768,8 @@ export function GuestMenuView({
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[#3C3C43]/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
-                    type="search"
+                    type="text"
+                    enterKeyHint="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search dishes, coffee, desserts..."

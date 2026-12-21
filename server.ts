@@ -102,6 +102,10 @@ import {
   verifyToken,
 } from './server/auth.js';
 import {
+  extractSearchTokens,
+  fuzzyFilterMenuItems,
+} from './src/shared/fuzzySearch.js';
+import {
   formatSafeGuestHistory,
   SAFE_AI_CHAT_FALLBACK,
   sanitizeAiChatReply,
@@ -2058,37 +2062,48 @@ export function createApiApp(): express.Express {
       };
     }
 
-    const words = qLower
-      .split(/\s+/)
-      .filter((w) => w.length > 2 && !['the', 'and', 'for', 'with', 'what', 'are', 'any', 'have'].includes(w));
+    const words = extractSearchTokens(qLower, true);
     const available = items.filter((i) => !i.soldOut);
 
-    // Budget filter e.g. "under 1000"
-    const budgetMatch = qLower.match(/(?:under|below|less than|<)\s*(?:lkr|rs\.?)?\s*(\d+)/);
+    // Budget filter e.g. "under 1000" / "below 750"
+    const budgetMatch = qLower.match(/(?:under|below|less\s*than|<)\s*(?:lkr|rs\.?)?\s*(\d+)/);
     const maxBudget = budgetMatch ? Number(budgetMatch[1]) : null;
 
-    const matched = available
-      .filter((i) => {
-        if (maxBudget !== null && i.price > maxBudget) return false;
-        if (words.length === 0) return maxBudget !== null;
-        const hay = [
-          i.name,
-          i.description,
-          ...(i.ingredients ?? []),
-          ...(i.dietaryTags ?? []),
-        ]
-          .join(' ')
-          .toLowerCase();
-        return words.some((w) => hay.includes(w));
-      })
-      .slice(0, 3);
+    const withinBudget =
+      maxBudget !== null ? available.filter((i) => i.price <= maxBudget) : available;
+
+    const fuzzyKeywordMatches =
+      words.length > 0 ? fuzzyFilterMenuItems(withinBudget, words.join(' '), { dropStopWords: true }) : withinBudget;
+
+    let reply = `Here are the best matches from ${restaurant.name}:`;
+    let matched = fuzzyKeywordMatches.slice(0, 3);
+
+    if (matched.length === 0 && maxBudget !== null && words.length > 0) {
+      // Relax budget first so we can suggest closest matching dishes
+      const relaxed = fuzzyFilterMenuItems(available, words.join(' '), { dropStopWords: true })
+        .sort((a, b) => a.price - b.price)
+        .slice(0, 3);
+      if (relaxed.length > 0) {
+        matched = relaxed;
+        reply = `Nothing matched under LKR ${maxBudget.toLocaleString()}, but here are the closest options:`;
+      } else if (withinBudget.length > 0) {
+        matched = [...withinBudget].sort((a, b) => a.price - b.price).slice(0, 3);
+        reply = `I couldn't find an exact match under LKR ${maxBudget.toLocaleString()}, so here are popular picks within your budget:`;
+      }
+    } else if (matched.length === 0 && available.length > 0) {
+      const popular = available.filter((i) => i.featured);
+      matched = (popular.length > 0 ? popular : available).slice(0, 3);
+      reply = `I couldn't find an exact match for that. Here are a few popular picks from ${restaurant.name}:`;
+    }
 
     const matchedCat =
-      categories.find((c) => words.some((w) => c.name.toLowerCase().includes(w))) ?? null;
+      words.length > 0
+        ? (categories.find((c) => words.some((w) => c.name.toLowerCase().includes(w))) ?? null)
+        : null;
     return {
       reply:
         matched.length > 0
-          ? `Here are the best matches from ${restaurant.name}:`
+          ? reply
           : `I couldn't find a direct menu match for that. Try asking about Coffee, Hoppers, Kottu, Vegetarian dishes, or a budget like "under 1000".`,
       suggestedItemIds: matched.map((m) => m.id),
       suggestedCategoryId: matchedCat?.id ?? null,
