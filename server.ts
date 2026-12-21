@@ -2237,7 +2237,7 @@ ${compactItems}`;
         const configuredModel = process.env.AI_MODEL?.trim();
         const model =
           configuredModel ||
-          (isOpenRouter ? 'google/gemini-3.8-flash' : 'gpt-4o-mini');
+          (isOpenRouter ? 'google/gemini-3.5-flash-lite' : 'gpt-4o-mini');
 
         const apiRes = await fetch(endpoint, {
           method: 'POST',
@@ -2252,14 +2252,14 @@ ${compactItems}`;
             ...(isOpenRouter && !configuredModel
               ? {
                   models: [
-                    'google/gemini-3.8-flash',
+                    'google/gemini-3.5-flash-lite',
                     'openai/gpt-4o-mini',
-                    'openrouter/free',
+                    'google/gemini-3.8-flash',
                   ],
                 }
               : {}),
             temperature: 0.4,
-            max_tokens: 320,
+            max_tokens: 1024,
             response_format: { type: 'json_object' },
             messages: [
               { role: 'system', content: systemInstruction },
@@ -2290,7 +2290,7 @@ ${compactItems}`;
           contents: userPrompt,
           config: {
             systemInstruction,
-            maxOutputTokens: 320,
+            maxOutputTokens: 1024,
             temperature: 0.4,
             responseMimeType: 'application/json',
           },
