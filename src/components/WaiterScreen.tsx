@@ -632,6 +632,45 @@ export function WaiterScreen({
     return true;
   });
 
+  const activeViewScope: 'all' | 'table' | 'room' =
+    effectiveScope === 'both'
+      ? channelTab === 'table' || channelTab === 'room'
+        ? channelTab
+        : 'all'
+      : effectiveScope === 'rooms'
+        ? 'room'
+        : 'table';
+  const verifyHeading =
+    activeViewScope === 'table'
+      ? 'Verify Table Guests'
+      : activeViewScope === 'room'
+        ? 'Verify Room Guests'
+        : 'Verify Guests';
+  const verifyEmptyText =
+    activeViewScope === 'table'
+      ? 'No guests waiting for table verification.'
+      : activeViewScope === 'room'
+        ? 'No guests waiting for room verification.'
+        : 'No guests waiting for verification.';
+  const activeCodesHeading =
+    activeViewScope === 'table'
+      ? 'Active Table Codes'
+      : activeViewScope === 'room'
+        ? 'Active Room Codes'
+        : 'Active Codes';
+  const activeCodesEmptyText =
+    activeViewScope === 'table'
+      ? 'No active table codes yet. Accept a guest request to issue a code.'
+      : activeViewScope === 'room'
+        ? 'No active room codes yet. Accept a guest request to issue a code.'
+        : 'No active codes yet. Accept a guest request to issue a code.';
+  const callsHeading =
+    activeViewScope === 'table'
+      ? 'Guest Table Calls'
+      : activeViewScope === 'room'
+        ? 'Guest Room Calls'
+        : 'Guest Table & Room Calls';
+
   const tableAlertsCount =
     orders.filter(
       (o) =>
@@ -1021,7 +1060,7 @@ export function WaiterScreen({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-950">
-                Verify Table Guests
+                {verifyHeading}
               </h2>
               <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
                 {pendingAccessRequests.length} waiting
@@ -1030,7 +1069,7 @@ export function WaiterScreen({
 
             {pendingAccessRequests.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs text-slate-500">
-                No guests waiting for table verification.
+                {verifyEmptyText}
               </div>
             ) : (
               <div className="space-y-3">
@@ -1137,7 +1176,7 @@ export function WaiterScreen({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-950">
-                Active Table Codes
+                {activeCodesHeading}
               </h2>
               <span className="font-mono text-xs font-semibold text-emerald-700 tabular-nums">
                 {scopedSessions.length} active
@@ -1146,7 +1185,7 @@ export function WaiterScreen({
 
             {scopedSessions.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-xl p-5 text-center text-xs text-slate-500">
-                No active table codes yet. Accept a guest request to issue a code.
+                {activeCodesEmptyText}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -1227,7 +1266,7 @@ export function WaiterScreen({
           <div className="space-y-3">
             <div className="flex items-center justify-between pt-1">
               <h2 className="text-base font-bold text-black">
-                Guest Table &amp; Room Calls
+                {callsHeading}
               </h2>
               <span className="font-mono text-xs font-semibold text-[#007AFF] tabular-nums">
                 {openRequests.length} open
