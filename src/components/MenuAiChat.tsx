@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUp, ChevronRight, Sparkles, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, RotateCcw, Sparkles, X } from 'lucide-react';
 import { formatLkr, pickLocalizedText } from '../shared/orderLogic';
 import type { Category, Language, MenuItem } from '../shared/types';
 import { apiRequest } from '../utils/api';
@@ -26,6 +26,64 @@ interface MenuAiChatProps {
   categories: Category[];
   onSelectItem: (item: MenuItem) => void;
   onSelectCategory: (categoryId: string) => void;
+}
+
+function extractSessionSummary(messages: ChatMessage[]): string {
+  let name = '';
+  const allergies = new Set<string>();
+  const preferences = new Set<string>();
+  const dislikes = new Set<string>();
+  let budget = '';
+
+  for (const m of messages) {
+    if (m.role !== 'user') continue;
+    const text = m.content.trim();
+    const lower = text.toLowerCase();
+
+    const nameMatch = text.match(/(?:i'?m|i am|my name is|call me)\s+([A-Z][a-z]{1,20})\b/);
+    if (nameMatch) {
+      const candidate = nameMatch[1];
+      if (!/^(Allergic|Looking|Hungry|Trying|Here|Just|Not|Really|Mildly|Very)$/i.test(candidate)) {
+        name = candidate;
+      }
+    }
+
+    const allergyMatch = lower.match(/(?:allergic to|allergy to|intolerant to)\s+([a-z\s]{2,25}?)(?:[.,!?;]|$|\s+(?:and|but|so|can|please|btw)\b)/i);
+    if (allergyMatch) {
+      allergies.add(allergyMatch[1].trim());
+    }
+    const dairyMatch = lower.match(/\b(dairy|peanut|peanuts|nut|nuts|gluten|shellfish|egg|eggs|soy|lactose)\s+allerg/i);
+    if (dairyMatch) {
+      allergies.add(dairyMatch[1].trim());
+    }
+
+    const dislikeMatch = lower.match(/(?:don'?t like|do not like|hate|avoid|no)\s+([a-z\s]{2,20}?)(?:[.,!?;]|$|\s+(?:and|but|so|because|please)\b)/i);
+    if (dislikeMatch) {
+      const item = dislikeMatch[1].trim();
+      if (!/^(thanks|thank you|worries|problem|idea|allerg)$/i.test(item)) {
+        dislikes.add(item);
+      }
+    }
+
+    const budgetMatch = lower.match(/(?:under|below|less than|only have|budget(?: of)?)\s*(?:lkr|rs\.?)?\s*(\d{2,6})/i);
+    if (budgetMatch) {
+      budget = `LKR ${budgetMatch[1]}`;
+    }
+
+    for (const tag of ['vegan', 'vegetarian', 'halal', 'spicy', 'sweet', 'gluten-free']) {
+      if (lower.includes(tag) && !lower.includes(`not ${tag}`) && !lower.includes(`no ${tag}`)) {
+        preferences.add(tag);
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  if (name) parts.push(`Name: ${name}`);
+  if (allergies.size > 0) parts.push(`Allergies: ${Array.from(allergies).slice(0, 4).join(', ')}`);
+  if (dislikes.size > 0) parts.push(`Dislikes/avoid: ${Array.from(dislikes).slice(0, 4).join(', ')}`);
+  if (preferences.size > 0) parts.push(`Preferences: ${Array.from(preferences).slice(0, 4).join(', ')}`);
+  if (budget) parts.push(`Budget: under ${budget}`);
+  return parts.join('; ').slice(0, 240);
 }
 
 const PROMPT_SUGGESTIONS = [
@@ -134,6 +192,8 @@ export function MenuAiChat({
     setIsMultiline(false);
     setSending(true);
 
+    const sessionSummary = extractSessionSummary(messages);
+
     try {
       const res = await apiRequest<{
         reply: string;
@@ -145,6 +205,7 @@ export function MenuAiChat({
           slug,
           tableCode,
           message: clean,
+          ...(sessionSummary ? { sessionSummary } : {}),
           history: messages.slice(-8).map((m) => ({
             role: m.role,
             content: m.content,
@@ -232,14 +293,32 @@ export function MenuAiChat({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close menu assistant"
-          className="w-8 h-8 rounded-full bg-[#767680]/12 flex items-center justify-center text-black cursor-pointer ios-press shrink-0"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setMessages([]);
+                setInput('');
+                setIsMultiline(false);
+                if (textareaRef.current) textareaRef.current.style.height = '44px';
+              }}
+              title="New chat"
+              aria-label="Start new chat session"
+              className="w-8 h-8 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 dark:bg-white/10 dark:hover:bg-white/20 flex items-center justify-center text-black dark:text-white cursor-pointer ios-press shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close menu assistant"
+            className="w-8 h-8 rounded-full bg-[#767680]/12 hover:bg-[#767680]/20 dark:bg-white/10 dark:hover:bg-white/20 flex items-center justify-center text-black dark:text-white cursor-pointer ios-press shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* ChatMessages Area */}

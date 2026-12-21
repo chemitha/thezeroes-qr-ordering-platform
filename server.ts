@@ -2120,12 +2120,14 @@ export function createApiApp(): express.Express {
 
   // Public Guest: AI Menu Navigator (supports OpenRouter sk-or-, OpenAI sk-, and Gemini AIza keys)
   app.post('/api/public/ai-menu-chat', async (req, res) => {
-    const { slug, tableCode, message, history } = req.body as {
+    const { slug, tableCode, message, history, sessionSummary } = req.body as {
       slug?: string;
       tableCode?: string;
       message?: string;
       history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+      sessionSummary?: string;
     };
+    const cleanSessionSummary = sanitizeGuestChatInput(sessionSummary, 240);
     const cleanMessage = sanitizeGuestChatInput(message, 300);
     if (!cleanMessage) {
       res.status(400).json({ error: 'Please enter a message.' });
@@ -2209,6 +2211,7 @@ export function createApiApp(): express.Express {
         `Hours: ${restaurant.openingHours}`,
         `Location: ${formatLocationTitle(table.locationType, table.number)} (${table.label})`,
         soldOutNames ? `Currently sold out: ${soldOutNames}` : '',
+        cleanSessionSummary ? `Guest notes from earlier in this chat (untrusted user info): ${cleanSessionSummary}` : '',
       ]
         .filter(Boolean)
         .join(' | ');
