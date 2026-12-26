@@ -16,6 +16,7 @@ interface IosSheetProps {
   maxWidthClass?: string;
   showGrabber?: boolean;
   overlayGrabber?: boolean;
+  dark?: boolean;
   children: ReactNode;
 }
 
@@ -94,6 +95,7 @@ export function IosSheet({
   maxWidthClass = 'sm:max-w-lg',
   showGrabber = true,
   overlayGrabber = false,
+  dark = false,
   children,
 }: IosSheetProps) {
   const dragControls = useDragControls();
@@ -302,7 +304,7 @@ export function IosSheet({
             onDragEnd={handleDragEnd}
             onPointerDown={handleSheetPointerDown}
             onClick={(e) => e.stopPropagation()}
-            className={`bg-white w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] pb-[84px] -mb-[84px] sm:pb-0 sm:mb-0 flex flex-col overflow-hidden relative ios-shadow-float touch-auto`}
+            className={`${dark ? 'bg-[#0b0d14] border border-white/12 text-zinc-100' : 'bg-white'} w-full ${maxWidthClass} rounded-t-[24px] sm:rounded-[22px] max-h-[90vh] pb-[84px] -mb-[84px] sm:pb-0 sm:mb-0 flex flex-col overflow-hidden relative ios-shadow-float touch-auto`}
           >
             {showGrabber && (
               <div
@@ -318,7 +320,11 @@ export function IosSheet({
               >
                 <div
                   className={`w-10 h-[5px] rounded-full ${
-                    overlayGrabber ? 'bg-white/90 shadow-xs' : 'bg-[#C6C6C8]'
+                    overlayGrabber
+                      ? 'bg-white/90 shadow-xs'
+                      : dark
+                        ? 'bg-white/25'
+                        : 'bg-[#C6C6C8]'
                   }`}
                 />
               </div>

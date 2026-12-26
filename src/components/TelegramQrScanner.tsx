@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { motion } from 'motion/react';
 import jsQR from 'jsqr';
-import { ArrowLeft, CheckCircle2, ImagePlus, RefreshCw, Zap, ZapOff } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, ImagePlus, RefreshCw, Zap, ZapOff } from 'lucide-react';
 
 interface TelegramQrScannerProps {
   onDetected: (path: string) => void;
@@ -47,6 +47,8 @@ export function TelegramQrScanner({ onDetected, onBack }: TelegramQrScannerProps
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraState, setCameraState] = useState<'starting' | 'active' | 'unavailable'>('starting');
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [scanSuccess, setScanSuccess] = useState(false);
@@ -121,6 +123,7 @@ export function TelegramQrScanner({ onDetected, onBack }: TelegramQrScannerProps
           await videoRef.current.play().catch(() => {});
         }
         setCameraState('active');
+        setPermissionDenied(false);
 
         const tick = (ts: number) => {
           if (cancelled || detectedLockRef.current) return;
@@ -151,8 +154,10 @@ export function TelegramQrScanner({ onDetected, onBack }: TelegramQrScannerProps
           rafId = window.requestAnimationFrame(tick);
         };
         rafId = window.requestAnimationFrame(tick);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
+          const name = err instanceof Error ? err.name : '';
+          setPermissionDenied(name === 'NotAllowedError' || name === 'PermissionDeniedError');
           setCameraState('unavailable');
         }
       }
@@ -165,7 +170,7 @@ export function TelegramQrScanner({ onDetected, onBack }: TelegramQrScannerProps
       if (rafId) window.cancelAnimationFrame(rafId);
       stopStream();
     };
-  }, [facingMode, handleDecodedText]);
+  }, [facingMode, retryNonce, handleDecodedText]);
 
   const toggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks()[0];
@@ -327,14 +332,29 @@ export function TelegramQrScanner({ onDetected, onBack }: TelegramQrScannerProps
             </motion.div>
           )}
 
-          {/* Unavailable Fallback Message inside Viewfinder */}
+          {/* Unavailable / Permission Fallback Message inside Viewfinder */}
           {cameraState === 'unavailable' && !scanSuccess && (
-            <div className="absolute inset-0 rounded-[28px] bg-white/6 backdrop-blur-sm flex flex-col items-center justify-center p-5 text-center gap-2">
-              <ImagePlus className="w-8 h-8 text-white/70" />
-              <p className="text-xs font-semibold text-white/90">Camera unavailable</p>
-              <p className="text-[11px] text-white/65 leading-relaxed">
-                Allow camera access or upload a QR photo below.
+            <div className="absolute inset-0 rounded-[28px] bg-white/6 backdrop-blur-sm flex flex-col items-center justify-center p-5 text-center gap-2.5">
+              <Camera className="w-8 h-8 text-white/80" />
+              <p className="text-xs font-semibold text-white/95">
+                {permissionDenied ? 'Camera access needed' : 'Camera unavailable'}
               </p>
+              <p className="text-[11px] text-white/65 leading-relaxed">
+                {permissionDenied
+                  ? 'Enable camera permission in your browser settings, then tap below.'
+                  : 'Allow camera access or upload a QR photo below.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setRetryNonce((n) => n + 1);
+                }}
+                className="mt-1 h-9 px-4 rounded-full bg-[#007AFF] hover:bg-[#0A84FF] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ios-press"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Allow Camera</span>
+              </button>
             </div>
           )}
         </div>

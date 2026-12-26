@@ -24,6 +24,7 @@ import { apiRequest } from '../utils/api';
 import { CustomDropdown } from './ui/CustomDropdown';
 import { CountBubble } from './ui/CountBubble';
 import { UniversalProfileMenu } from './ui/UniversalProfileMenu';
+import { ProductionLanding } from './marketing/ProductionLanding';
 
 interface PublicRestaurantSummary {
   slug: string;
@@ -188,6 +189,33 @@ export function PortalLanding({
         : session?.user.role === 'waiter'
           ? '/waiter'
           : '/admin';
+
+  const handleInstallPwa = async () => {
+    if (pwaPrompt) {
+      await pwaPrompt.prompt();
+      const res = await pwaPrompt.userChoice;
+      if (res.outcome === 'accepted') {
+        setPwaInstalledMsg('App installed! You can launch TheZeroes from your home screen or desktop.');
+        setPwaPrompt(null);
+      }
+    } else {
+      setPwaInstalledMsg('Tip: In Chrome/Edge click the Install icon in the address bar, or in Safari tap Share → Add to Home Screen.');
+    }
+  };
+
+  if (!demoMode) {
+    return (
+      <ProductionLanding
+        session={session}
+        business={business}
+        pwaPrompt={pwaPrompt}
+        pwaInstalledMsg={pwaInstalledMsg}
+        onInstallPwa={handleInstallPwa}
+        onNavigate={onNavigate}
+        onLogout={onLogout}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F2F2F7] text-black flex flex-col">

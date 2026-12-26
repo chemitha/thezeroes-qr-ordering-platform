@@ -16,6 +16,7 @@ import type {
   Order,
   PlatformConfig,
   PrivacyRequest,
+  ShopRequest,
   PushSubscriptionRecord,
   Restaurant,
   RoomReservation,
@@ -112,6 +113,7 @@ export interface DatabaseState {
   webauthnChallenges?: Record<string, { challenge: string; expiresAt: number }>;
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
+  shopRequests?: ShopRequest[];
   saNotifications?: SuperAdminNotification[];
   adminNotifications?: AdminNotification[];
   backupSnapshots?: Array<BackupMeta & { contentJson: string }>;
@@ -1271,6 +1273,7 @@ function createInitialSeedState(): DatabaseState {
       dpoContact: 'privacy@thezeroes.lk',
     },
     privacyRequests: [],
+    shopRequests: [],
   };
 }
 
@@ -1292,6 +1295,21 @@ function migrateAndNormalizeDb(state: DatabaseState): boolean {
   if (!Array.isArray(state.privacyRequests)) {
     state.privacyRequests = [];
     changed = true;
+  }
+  if (!Array.isArray(state.shopRequests)) {
+    state.shopRequests = [];
+    changed = true;
+  } else {
+    // Auto-prune denied shop requests older than 90 days
+    const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - ninetyDaysMs;
+    const before = state.shopRequests.length;
+    state.shopRequests = state.shopRequests.filter((r) => {
+      if (r.status !== 'denied') return true;
+      const ts = Date.parse(r.updatedAt || r.createdAt || '');
+      return !Number.isFinite(ts) || ts >= cutoff;
+    });
+    if (state.shopRequests.length !== before) changed = true;
   }
 
   if (!Array.isArray(state.tableSessions)) {

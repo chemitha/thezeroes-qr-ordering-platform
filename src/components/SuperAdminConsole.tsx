@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { startRegistration } from '@simplewebauthn/browser';
+import { SuperAdminAnalytics } from './SuperAdminAnalytics';
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   Bell,
   CheckCheck,
   CheckCircle2,
@@ -40,6 +42,8 @@ import type {
   ErrorLogEntry,
   PlatformConfig,
   PrivacyRequest,
+  ShopRequest,
+  ShopRequestStatus,
   Restaurant,
   ServiceMode,
   StaffUser,
@@ -82,6 +86,7 @@ interface SuperOverviewResponse {
   backups: BackupMeta[];
   platformConfig?: PlatformConfig;
   privacyRequests?: PrivacyRequest[];
+  shopRequests?: ShopRequest[];
   saNotifications?: SuperAdminNotification[];
 }
 
@@ -136,11 +141,13 @@ export function SuperAdminConsole({
   const isCoSuper = Boolean(session.user.isCoSuperAdmin);
   const [data, setData] = useState<SuperOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'tenants' | 'admins' | 'notifications' | 'backups' | 'logs' | 'legal'>(() => {
+  const [tab, setTab] = useState<'tenants' | 'requests' | 'analytics' | 'admins' | 'notifications' | 'backups' | 'logs' | 'legal'>(() => {
     try {
       const saved = sessionStorage.getItem('tz_tab_superadmin');
       if (
         saved === 'tenants' ||
+        saved === 'requests' ||
+        saved === 'analytics' ||
         saved === 'admins' ||
         saved === 'notifications' ||
         saved === 'backups' ||
@@ -244,6 +251,9 @@ export function SuperAdminConsole({
   });
   const [bizBusy, setBizBusy] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [convertingRequestId, setConvertingRequestId] = useState<string | null>(null);
+  const [shopRequestFilter, setShopRequestFilter] = useState<'all' | 'pending' | 'denied' | 'converted'>('pending');
+  const [selectedShopRequest, setSelectedShopRequest] = useState<ShopRequest | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -985,6 +995,60 @@ export function SuperAdminConsole({
     }
   };
 
+  const handleDeleteShopRequest = async (reqItem: ShopRequest) => {
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/super/shop-requests/${encodeURIComponent(reqItem.id)}`, {
+        method: 'DELETE',
+        token: session.token,
+      });
+      setBanner(`Deleted shop request "${reqItem.shopName}".`);
+      setSelectedShopRequest(null);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete shop request.');
+    }
+  };
+
+  const handleUpdateShopRequestStatus = async (
+    reqItem: ShopRequest,
+    nextStatus: ShopRequestStatus,
+  ) => {
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/super/shop-requests/${encodeURIComponent(reqItem.id)}`, {
+        method: 'PATCH',
+        token: session.token,
+        body: { status: nextStatus },
+      });
+      setBanner(`Shop request "${reqItem.shopName}" marked as ${nextStatus}.`);
+      await loadOverview();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update shop request.');
+    }
+  };
+
+  const handleCreateShopFromRequest = (reqItem: ShopRequest) => {
+    const autoSlug = reqItem.shopName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    setName(reqItem.shopName);
+    setSlug(autoSlug);
+    setAddress(reqItem.address ?? '');
+    setContactPhone(reqItem.phone);
+    setOwnerName(reqItem.ownerName);
+    setOwnerEmail(reqItem.ownerEmail);
+    setOwnerPassword(generateStrongPassword());
+    setServiceMode(reqItem.serviceMode ?? 'tables_rooms');
+    setConvertingRequestId(reqItem.id);
+    setTenantsViewMode('properties');
+    setTab('tenants');
+    setCreateOpen(true);
+    setBanner(`Pre-filled details from "${reqItem.shopName}". Review remaining fields and click Create Property.`);
+  };
+
   const handleTogglePrivacyRequest = async (reqItem: PrivacyRequest) => {
     const nextStatus = reqItem.status === 'open' ? 'completed' : 'open';
     try {
@@ -1055,6 +1119,18 @@ export function SuperAdminConsole({
           phone: submittedPhone,
           actionUrl: res.unlockUrl,
         });
+      }
+      if (convertingRequestId) {
+        try {
+          await apiRequest(`/api/super/shop-requests/${encodeURIComponent(convertingRequestId)}`, {
+            method: 'PATCH',
+            token: session.token,
+            body: { status: 'converted', convertedRestaurantId: res.restaurant.id },
+          });
+        } catch {
+          // Non-fatal: restaurant is already created
+        }
+        setConvertingRequestId(null);
       }
       await Promise.all([loadOverview(), loadOwnerAccounts()]);
     } catch (err) {
@@ -1253,6 +1329,18 @@ export function SuperAdminConsole({
           : `Updated "${editForm.name}".`,
       );
       setEditTarget(null);
+      if (convertingRequestId) {
+        try {
+          await apiRequest(`/api/super/shop-requests/${encodeURIComponent(convertingRequestId)}`, {
+            method: 'PATCH',
+            token: session.token,
+            body: { status: 'converted', convertedRestaurantId: res.restaurant.id },
+          });
+        } catch {
+          // Non-fatal: restaurant is already created
+        }
+        setConvertingRequestId(null);
+      }
       await Promise.all([loadOverview(), loadOwnerAccounts()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to update property.');
@@ -1624,6 +1712,7 @@ export function SuperAdminConsole({
             </div>
           </div>
         )}
+
         {banner && (
           <StatusBanner
             message={banner}
@@ -1733,6 +1822,13 @@ export function SuperAdminConsole({
               onSelect={setTab}
               tabs={[
                 { id: 'tenants', label: 'Properties & Trials' },
+                {
+                  id: 'requests',
+                  label: 'Shop Requests',
+                  count: (data?.shopRequests ?? []).filter((r) => r.status === 'pending').length,
+                  hideZero: true,
+                },
+                { id: 'analytics', label: 'Analytics' },
                 {
                   id: 'notifications',
                   label: 'Activity',
@@ -2691,6 +2787,182 @@ export function SuperAdminConsole({
         )}
 
         {/* Legal & PDPA Compliance Tab (Primary Super Admin) */}
+        {/* Shop Requests Tab (positioned below tabs bar like other tabs) */}
+        {tab === 'requests' && (
+          <div className="bg-white border border-black/8 rounded-[22px] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-black flex items-center gap-2">
+                  <Store className="w-4 h-4 text-[#007AFF]" />
+                  Incoming Shop Requests ({data?.shopRequests?.length ?? 0})
+                </h2>
+                <p className="text-xs text-[#3C3C43]/70 mt-0.5">
+                  Tap any request to view full details, call the owner, deny spam, or pre-fill Create Shop.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['pending', 'converted', 'denied', 'all'] as const).map((f) => {
+                  const active = shopRequestFilter === f;
+                  const count =
+                    f === 'all'
+                      ? (data?.shopRequests ?? []).length
+                      : (data?.shopRequests ?? []).filter((r) => r.status === f).length;
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setShopRequestFilter(f)}
+                      className={`h-8 px-3 rounded-full text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-black text-white'
+                          : 'bg-[#F2F2F7] text-[#3C3C43] hover:bg-[#E5E5EA]'
+                      }`}
+                    >
+                      {f} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {(() => {
+              const allReqs = data?.shopRequests ?? [];
+              const visible =
+                shopRequestFilter === 'all'
+                  ? allReqs
+                  : allReqs.filter((r) => r.status === shopRequestFilter);
+              if (visible.length === 0) {
+                return (
+                  <p className="text-xs text-[#3C3C43]/70 py-8 text-center">
+                    {shopRequestFilter === 'pending'
+                      ? 'No pending shop requests right now.'
+                      : `No ${shopRequestFilter} shop requests.`}
+                  </p>
+                );
+              }
+              return (
+                <div className="divide-y divide-black/6 max-h-[60vh] overflow-y-auto pr-1">
+                  {visible.map((item) => {
+                    const dialPhone = item.phone.replace(/[^\d+]/g, '');
+                    return (
+                      <div
+                        key={item.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedShopRequest(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedShopRequest(item);
+                          }
+                        }}
+                        className="py-4 px-2 -mx-2 rounded-xl hover:bg-[#F2F2F7]/60 transition-colors cursor-pointer flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-black">{item.shopName}</span>
+                            <span
+                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                item.status === 'pending'
+                                  ? 'bg-[#FF9500]/15 text-[#9A5800]'
+                                  : item.status === 'converted'
+                                    ? 'bg-[#34C759]/15 text-[#1B6B30]'
+                                    : item.status === 'approved'
+                                      ? 'bg-[#007AFF]/15 text-[#0055B3]'
+                                      : 'bg-[#FF3B30]/12 text-[#B82018]'
+                              }`}
+                            >
+                              {item.status}
+                            </span>
+                            {item.serviceMode && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[#3C3C43]">
+                                {item.serviceMode === 'tables_rooms'
+                                  ? 'Tables + Rooms'
+                                  : item.serviceMode === 'rooms'
+                                    ? 'Rooms'
+                                    : 'Tables'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#3C3C43] truncate">
+                            <span className="font-semibold text-black">{item.ownerName}</span> ·{' '}
+                            <span className="font-mono text-[#007AFF]">{item.phone}</span> ·{' '}
+                            <span className="font-mono text-[#3C3C43]/80">{item.ownerEmail}</span>
+                          </p>
+                          {(item.address || item.tableCount) && (
+                            <p className="text-[11px] text-[#3C3C43]/75 truncate">
+                              {[item.address, item.tableCount].filter(Boolean).join(' · ')}
+                            </p>
+                          )}
+                          {item.notes && (
+                            <p className="text-xs text-[#3C3C43]/80 line-clamp-2 break-words">
+                              {item.notes}
+                            </p>
+                          )}
+                          <p className="text-[10px] font-mono text-[#3C3C43]/55">
+                            {new Date(item.createdAt).toLocaleString()} · {item.id}
+                          </p>
+                        </div>
+
+                        <div
+                          className="flex flex-wrap items-center gap-2 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <a
+                            href={`tel:${dialPhone}`}
+                            className="h-9 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center gap-1.5"
+                          >
+                            Call
+                          </a>
+                          {item.status !== 'converted' && (
+                            <button
+                              type="button"
+                              onClick={() => handleCreateShopFromRequest(item)}
+                              className="h-9 px-3.5 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              Create Shop
+                            </button>
+                          )}
+                          {item.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdateShopRequestStatus(item, 'denied')}
+                              className="h-9 px-3 rounded-full bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-xs font-semibold text-[#B82018] cursor-pointer"
+                            >
+                              Deny
+                            </button>
+                          )}
+                          {item.status === 'denied' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdateShopRequestStatus(item, 'pending')}
+                              className="h-9 px-3 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer"
+                            >
+                              Reopen
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Platform Analytics Tab */}
+        {tab === 'analytics' && (
+          <SuperAdminAnalytics
+            restaurants={data?.restaurants ?? []}
+            shopRequests={data?.shopRequests ?? []}
+            errorLogs={data?.errorLogs ?? []}
+            isDark={theme === 'dark'}
+            onOpenShopRequests={() => setTab('requests')}
+            onOpenLogs={() => setTab('logs')}
+          />
+        )}
+
         {tab === 'legal' && !isCoSuper && (
           <div className="grid lg:grid-cols-12 gap-6">
             <form
@@ -4140,6 +4412,146 @@ export function SuperAdminConsole({
         </div>
       </IosSheet>
 
+      {/* Shop Request Detail Drawer */}
+      <IosSheet
+        open={selectedShopRequest !== null}
+        onClose={() => setSelectedShopRequest(null)}
+        ariaLabel="Shop request details"
+        maxWidthClass="sm:max-w-lg"
+      >
+        {selectedShopRequest && (() => {
+          const r = selectedShopRequest;
+          const dialPhone = r.phone.replace(/[^\d+]/g, '');
+          return (
+            <div className="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[82vh]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-[#007AFF]">
+                    Shop Request · {r.id}
+                  </p>
+                  <h3 className="text-lg font-bold text-black mt-0.5 break-words">{r.shopName}</h3>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close request details"
+                  onClick={() => setSelectedShopRequest(null)}
+                  className="w-8 h-8 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[#3C3C43] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Owner Name</div>
+                  <div className="font-semibold text-black mt-0.5">{r.ownerName}</div>
+                </div>
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Status</div>
+                  <div className="font-semibold text-black capitalize mt-0.5">{r.status}</div>
+                </div>
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Phone / WhatsApp</div>
+                  <a href={`tel:${dialPhone}`} className="font-mono font-semibold text-[#007AFF] hover:underline block mt-0.5">
+                    {r.phone}
+                  </a>
+                </div>
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Email</div>
+                  <a href={`mailto:${r.ownerEmail}`} className="font-mono font-semibold text-[#007AFF] hover:underline block mt-0.5 break-all">
+                    {r.ownerEmail}
+                  </a>
+                </div>
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Service Setup</div>
+                  <div className="font-semibold text-black mt-0.5">
+                    {r.serviceMode === 'tables_rooms'
+                      ? 'Tables + Rooms'
+                      : r.serviceMode === 'rooms'
+                        ? 'Hotel Rooms'
+                        : 'Dining Tables'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[#F2F2F7] p-3">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Approx. Scale</div>
+                  <div className="font-semibold text-black mt-0.5">{r.tableCount || 'Not specified'}</div>
+                </div>
+              </div>
+
+              {r.address && (
+                <div className="rounded-xl bg-[#F2F2F7] p-3 text-xs">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Address</div>
+                  <div className="text-black mt-0.5">{r.address}</div>
+                </div>
+              )}
+
+              {r.notes && (
+                <div className="rounded-xl bg-[#F2F2F7] p-3 text-xs">
+                  <div className="text-[10px] font-semibold uppercase text-[#3C3C43]/60">Notes</div>
+                  <div className="text-black mt-1 whitespace-pre-wrap leading-relaxed">{r.notes}</div>
+                </div>
+              )}
+
+              <p className="text-[11px] font-mono text-[#3C3C43]/60">
+                Submitted: {new Date(r.createdAt).toLocaleString()}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/8">
+                <a
+                  href={`tel:${dialPhone}`}
+                  className="h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black inline-flex items-center"
+                >
+                  Call Owner
+                </a>
+                {r.status !== 'converted' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedShopRequest(null);
+                      handleCreateShopFromRequest(r);
+                    }}
+                    className="flex-1 h-10 px-4 rounded-full bg-[#007AFF] hover:bg-[#0066D6] text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Create Shop (Pre-filled)
+                  </button>
+                )}
+                {r.status === 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleUpdateShopRequestStatus(r, 'denied');
+                      setSelectedShopRequest(null);
+                    }}
+                    className="h-10 px-4 rounded-full bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-xs font-semibold text-[#B82018] cursor-pointer"
+                  >
+                    Deny
+                  </button>
+                )}
+                {r.status === 'denied' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleUpdateShopRequestStatus(r, 'pending');
+                      setSelectedShopRequest(null);
+                    }}
+                    className="h-10 px-4 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-xs font-semibold text-black cursor-pointer"
+                  >
+                    Reopen
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteShopRequest(r)}
+                  className="h-10 px-3.5 rounded-full bg-[#FF3B30]/12 hover:bg-[#FF3B30]/20 text-xs font-semibold text-[#B82018] cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </IosSheet>
+
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Super Admin navigation"
@@ -4147,6 +4559,13 @@ export function SuperAdminConsole({
       >
         {[
           { id: 'tenants' as const, label: 'Properties', icon: Store },
+          {
+            id: 'requests' as const,
+            label: 'Requests',
+            icon: Bell,
+            badge: (data?.shopRequests ?? []).filter((r) => r.status === 'pending').length,
+          },
+          { id: 'analytics' as const, label: 'Analytics', icon: BarChart3 },
           ...(!isCoSuper
             ? [{ id: 'admins' as const, label: 'Admins', icon: Users }]
             : []),
@@ -4158,12 +4577,13 @@ export function SuperAdminConsole({
         ].map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
+          const badge = 'badge' in item ? (item.badge ?? 0) : 0;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl text-[10px] font-semibold transition-colors cursor-pointer ${
                 active
                   ? 'text-[#007AFF]'
                   : 'text-[#3C3C43]/70 dark:text-[#EBEBF5]/60'
@@ -4171,6 +4591,11 @@ export function SuperAdminConsole({
             >
               <Icon className="w-4 h-4" />
               <span>{item.label}</span>
+              {badge > 0 && (
+                <span className="absolute top-0.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF3B30] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {badge}
+                </span>
+              )}
             </button>
           );
         })}

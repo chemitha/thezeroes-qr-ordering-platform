@@ -239,8 +239,10 @@ export const CredentialHandoffModal: React.FC<CredentialHandoffModalProps> = ({
               href={whatsappUrl}
               target="_blank"
               rel="noreferrer"
-              onClick={() => setCopiedAll(true)}
-              className="h-11 px-4 rounded-full bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#128C7E] text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+              onClick={() => {
+                void handleCopyAll();
+              }}
+              className="h-11 px-4 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm transition-colors ios-press"
             >
               <MessageCircle className="w-4 h-4" />
               WhatsApp

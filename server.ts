@@ -1148,6 +1148,7 @@ export function createApiApp(): express.Express {
       '/api/public/feedback',
       '/api/public/ai-menu-chat',
       '/api/public/privacy-request',
+      '/api/public/shop-request',
     ],
     publicWriteLimiter
   );
@@ -1295,6 +1296,101 @@ export function createApiApp(): express.Express {
         to: supportEmail,
         subject: `[TheZeroes PDPA/CAA Request] ${type.toUpperCase()} from ${entry.requesterName}`,
         html: `<p><strong>Type:</strong> ${type}</p><p><strong>Name:</strong> ${entry.requesterName}</p><p><strong>Email:</strong> ${entry.requesterEmail}</p><p><strong>Details:</strong> ${entry.details}</p>`,
+      });
+    }
+    res.status(201).json({ ok: true, request: entry });
+  });
+
+  app.post('/api/public/shop-request', async (req, res) => {
+    const {
+      ownerName,
+      ownerEmail,
+      phone,
+      shopName,
+      address,
+      serviceMode,
+      tableCount,
+      notes,
+    } = (req.body ?? {}) as {
+      ownerName?: string;
+      ownerEmail?: string;
+      phone?: string;
+      shopName?: string;
+      address?: string;
+      serviceMode?: 'tables' | 'rooms' | 'tables_rooms';
+      tableCount?: string;
+      notes?: string;
+    };
+    const cleanName = String(ownerName ?? '').trim();
+    const cleanEmail = String(ownerEmail ?? '').trim().toLowerCase();
+    const cleanPhone = String(phone ?? '').trim();
+    const cleanShop = String(shopName ?? '').trim();
+    const cleanAddress = String(address ?? '').trim();
+    const cleanTableCount = String(tableCount ?? '').trim();
+    const cleanNotes = String(notes ?? '').trim();
+    const validModes = new Set(['tables', 'rooms', 'tables_rooms']);
+    const cleanMode = serviceMode && validModes.has(serviceMode) ? serviceMode : 'tables_rooms';
+
+    if (cleanName.length < 2) {
+      res.status(400).json({ error: 'Please enter your full name.' });
+      return;
+    }
+    if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (cleanPhone.replace(/[^\d]/g, '').length < 7) {
+      res.status(400).json({ error: 'Please enter a valid phone number.' });
+      return;
+    }
+    if (cleanShop.length < 2) {
+      res.status(400).json({ error: 'Please enter your shop, cafe, or hotel name.' });
+      return;
+    }
+
+    const db = loadDb();
+    const nowIso = new Date().toISOString();
+    const entry = {
+      id: `sreq-${crypto.randomBytes(5).toString('hex')}`,
+      ownerName: cleanName.slice(0, 80),
+      ownerEmail: cleanEmail.slice(0, 120),
+      phone: cleanPhone.slice(0, 32),
+      shopName: cleanShop.slice(0, 100),
+      ...(cleanAddress ? { address: cleanAddress.slice(0, 180) } : {}),
+      serviceMode: cleanMode,
+      ...(cleanTableCount ? { tableCount: cleanTableCount.slice(0, 24) } : {}),
+      ...(cleanNotes ? { notes: cleanNotes.slice(0, 600) } : {}),
+      status: 'pending' as const,
+      createdAt: nowIso,
+    };
+    db.shopRequests = [entry, ...(db.shopRequests ?? [])].slice(0, 250);
+    db.saNotifications = [
+      {
+        id: `san-${crypto.randomBytes(5).toString('hex')}`,
+        kind: 'tenant_event' as const,
+        severity: 'info' as const,
+        title: `New Shop Request: ${entry.shopName}`,
+        message: `${entry.ownerName} (${entry.phone} · ${entry.ownerEmail}) requested onboarding.`,
+        restaurantName: entry.shopName,
+        contactPhone: entry.phone,
+        actorEmail: entry.ownerEmail,
+        actorRole: 'restaurant_owner' as const,
+        read: false,
+        actionRequired: true,
+        createdAt: nowIso,
+      },
+      ...(db.saNotifications ?? []),
+    ].slice(0, 200);
+    saveDb(db);
+
+    const supportEmail = db.platformConfig?.supportEmail;
+    if (supportEmail) {
+      const esc = (v: string) =>
+        v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      void sendPlatformEmail({
+        to: supportEmail,
+        subject: `[TheZeroes] New Shop Request: ${entry.shopName}`,
+        html: `<p><strong>Shop:</strong> ${esc(entry.shopName)}</p><p><strong>Owner:</strong> ${esc(entry.ownerName)}</p><p><strong>Email:</strong> ${esc(entry.ownerEmail)}</p><p><strong>Phone:</strong> ${esc(entry.phone)}</p><p><strong>Mode:</strong> ${esc(entry.serviceMode)}</p>${entry.notes ? `<p><strong>Notes:</strong> ${esc(entry.notes)}</p>` : ''}`,
       });
     }
     res.status(201).json({ ok: true, request: entry });
@@ -9852,6 +9948,7 @@ ${compactItems}`;
         backups: listBackups(db),
         platformConfig: db.platformConfig,
         privacyRequests: db.privacyRequests ?? [],
+        shopRequests: db.shopRequests ?? [],
         saNotifications: (db.saNotifications ?? []).slice(0, 200),
       });
     },
@@ -10808,6 +10905,55 @@ ${compactItems}`;
       target.resolvedAt = status === 'completed' ? new Date().toISOString() : undefined;
       saveDb(db);
       res.json({ request: target });
+    },
+  );
+
+  app.patch(
+    '/api/super/shop-requests/:id',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const target = (db.shopRequests ?? []).find((r) => r.id === req.params.id);
+      if (!target) {
+        res.status(404).json({ error: 'Shop request not found.' });
+        return;
+      }
+      const { status, convertedRestaurantId } = req.body as {
+        status?: 'pending' | 'approved' | 'denied' | 'converted';
+        convertedRestaurantId?: string;
+      };
+      const valid = new Set(['pending', 'approved', 'denied', 'converted']);
+      if (!status || !valid.has(status)) {
+        res.status(400).json({ error: 'Invalid status.' });
+        return;
+      }
+      target.status = status;
+      target.updatedAt = new Date().toISOString();
+      if (status === 'converted') {
+        target.convertedAt = target.updatedAt;
+        if (convertedRestaurantId) {
+          target.convertedRestaurantId = String(convertedRestaurantId).slice(0, 80);
+        }
+      }
+      target.handledBy = req.sessionUser?.name || req.sessionUser?.email || 'Super Admin';
+      saveDb(db);
+      res.json({ request: target });
+    },
+  );
+
+  app.delete(
+    '/api/super/shop-requests/:id',
+    requireAuth(['super_admin']),
+    (req: AuthedRequest, res) => {
+      const db = loadDb();
+      const before = (db.shopRequests ?? []).length;
+      db.shopRequests = (db.shopRequests ?? []).filter((r) => r.id !== req.params.id);
+      if (db.shopRequests.length === before) {
+        res.status(404).json({ error: 'Shop request not found.' });
+        return;
+      }
+      saveDb(db);
+      res.json({ ok: true });
     },
   );
 

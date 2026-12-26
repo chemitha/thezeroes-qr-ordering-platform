@@ -602,6 +602,26 @@ export interface PrivacyRequest {
   resolvedAt?: string;
 }
 
+export type ShopRequestStatus = 'pending' | 'approved' | 'denied' | 'converted';
+
+export interface ShopRequest {
+  id: string;
+  ownerName: string;
+  ownerEmail: string;
+  phone: string;
+  shopName: string;
+  address?: string;
+  serviceMode?: ServiceMode;
+  tableCount?: string;
+  notes?: string;
+  status: ShopRequestStatus;
+  createdAt: string;
+  updatedAt?: string;
+  convertedAt?: string;
+  convertedRestaurantId?: string;
+  handledBy?: string;
+}
+
 export type SyncOutboxEventKind =
   | 'order_upsert'
   | 'session_close'
